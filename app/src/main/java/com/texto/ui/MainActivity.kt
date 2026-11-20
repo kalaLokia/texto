@@ -1,18 +1,30 @@
 package com.texto.ui
 
+import android.content.ClipboardManager
+import android.content.ContentResolver
+import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.TypedValue
 import android.view.GestureDetector
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -20,7 +32,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.texto.R
@@ -29,16 +43,11 @@ import com.texto.core.NativeLib
 import com.texto.data.CloseAction
 import com.texto.data.DraftStore
 import com.texto.data.RecentFilesStore
+import com.texto.data.SettingsStore
 import com.texto.data.Tab
 import com.texto.data.TabManager
 import com.texto.editor.EditorView
 import com.texto.editor.ExtraKeyRow
-import android.view.Gravity
-import android.view.WindowManager
-import android.widget.LinearLayout
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import com.texto.data.SettingsStore
 import com.texto.editor.ViewportMath
 import com.texto.theme.EditorTheme
 import kotlin.math.abs
@@ -49,14 +58,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var editorView: EditorView
     private lateinit var extraKeyRow: ExtraKeyRow
     private lateinit var btnTabs: TextView
+    private lateinit var titleContainer: View
     private lateinit var titleText: TextView
+    private lateinit var dotModified: TextView
+    private lateinit var iconReadOnly: ImageView
     private lateinit var tvStatusPos: TextView
     private lateinit var tvStatusEncoding: TextView
     private lateinit var tvStatusLineEnding: TextView
     private lateinit var tvStatusLanguage: TextView
-    private lateinit var tvStatusModified: TextView
     private lateinit var btnMore: ImageButton
-    private lateinit var btnModeToggle: Button
+    private lateinit var btnModeToggle: ImageButton
     private lateinit var topBar: View
     private lateinit var tabDropdownOverlay: View
     private lateinit var tabDropdownPanel: View
@@ -121,6 +132,55 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private var onStoragePermissionGranted: (() -> Unit)? = null
+
+    private val storagePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+            val allGranted = permissions.values.all { it }
+            if (allGranted) {
+                onStoragePermissionGranted?.invoke()
+            } else {
+                Toast.makeText(this, "Storage permission is required to access files", Toast.LENGTH_SHORT).show()
+            }
+            onStoragePermissionGranted = null
+        }
+
+    fun checkStoragePermission(onGranted: () -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            if (android.os.Environment.isExternalStorageManager()) {
+                onGranted()
+            } else {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Storage Permission Required")
+                    .setMessage("Texto requires storage access to browse, open, and save files directly on your device storage.")
+                    .setPositiveButton("Grant Access") { _, _ ->
+                        try {
+                            val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                            startActivity(intent)
+                        } catch (_: Exception) {
+                            val intent = Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                            startActivity(intent)
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        } else {
+            val readPerm = android.Manifest.permission.READ_EXTERNAL_STORAGE
+            val writePerm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            if (checkSelfPermission(readPerm) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(writePerm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                onGranted()
+            } else {
+                onStoragePermissionGranted = onGranted
+                storagePermissionLauncher.launch(arrayOf(readPerm, writePerm))
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -153,12 +213,14 @@ class MainActivity : AppCompatActivity() {
         editorView = findViewById(R.id.editorView)
         extraKeyRow = findViewById(R.id.extraKeyRow)
         btnTabs = findViewById(R.id.btnTabs)
+        titleContainer = findViewById(R.id.titleContainer)
         titleText = findViewById(R.id.titleText)
+        dotModified = findViewById(R.id.dotModified)
+        iconReadOnly = findViewById(R.id.iconReadOnly)
         tvStatusPos = findViewById(R.id.tvStatusPos)
         tvStatusEncoding = findViewById(R.id.tvStatusEncoding)
         tvStatusLineEnding = findViewById(R.id.tvStatusLineEnding)
         tvStatusLanguage = findViewById(R.id.tvStatusLanguage)
-        tvStatusModified = findViewById(R.id.tvStatusModified)
         btnMore = findViewById(R.id.btnMore)
         btnModeToggle = findViewById(R.id.btnModeToggle)
         topBar = findViewById(R.id.topBar)
@@ -170,8 +232,11 @@ class MainActivity : AppCompatActivity() {
             editorView.insertTextAtCursor(text)
         }
 
-        val btnOpen = findViewById<Button>(R.id.btnOpen)
-        val btnSave = findViewById<Button>(R.id.btnSave)
+        editorView.onFindRequestListener = { query ->
+            showFindBar(expandReplace = false)
+            etFindQuery.setText(query)
+            etFindQuery.selectAll()
+        }
 
         tvStatusPos.setOnClickListener {
             showGotoLineDialog()
@@ -197,23 +262,8 @@ class MainActivity : AppCompatActivity() {
             showTabSwitcher()
         }
 
-        titleText.setOnClickListener {
+        titleContainer.setOnClickListener {
             showTabSwitcher()
-        }
-
-        btnOpen.setOnClickListener {
-            openDocumentLauncher.launch(arrayOf("*/*"))
-        }
-
-        btnSave.setOnClickListener {
-            val current = tabManager.activeTab ?: return@setOnClickListener
-            if (current.uri != null) {
-                saveTabToUri(current, current.uri!!)
-            } else {
-                pendingSaveAsTab = current
-                isPendingCloseAfterSave = false
-                saveDocumentLauncher.launch("${current.title}.txt")
-            }
         }
 
         btnModeToggle.setOnClickListener {
@@ -414,9 +464,7 @@ class MainActivity : AppCompatActivity() {
         val restoredCount = tabManager.restoreDrafts(draftStore)
         if (restoredCount == 0) {
             // First run: initialize with Welcome document
-            val initialDoc = DocumentWrapper.createEmpty()
-            initialDoc.insert(
-                0,
+            val initialDoc = DocumentWrapper.fromText(
                 """// Welcome to Texto!
 // Fast, phone-first plain text editor powered by Rust.
 //
@@ -431,6 +479,7 @@ fn main() {
 }
 """
             )
+            initialDoc.setModified(false)
             val welcomeTab = Tab(
                 document = initialDoc,
                 title = "Welcome.rs"
@@ -463,7 +512,7 @@ fn main() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         when (intent.action) {
-            Intent.ACTION_VIEW -> {
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
                 val uri = intent.data ?: return
                 openUriInTab(uri)
             }
@@ -493,6 +542,41 @@ fn main() {
         }
     }
 
+    private fun getDisplayNameFromUri(uri: Uri): String {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val name = uri.lastPathSegment
+            if (!name.isNullOrBlank()) return name
+        }
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            try {
+                contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex != -1) {
+                            val name = cursor.getString(nameIndex)
+                            if (!name.isNullOrBlank()) {
+                                return name
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        val seg = uri.lastPathSegment
+        return if (!seg.isNullOrBlank()) {
+            if (seg.contains("/")) seg.substringAfterLast("/") else seg
+        } else {
+            "Document.txt"
+        }
+    }
+
     fun openUriInTab(uri: Uri) {
         saveCurrentTabState()
         val existing = tabManager.getTabForUri(uri)
@@ -503,8 +587,17 @@ fn main() {
         }
 
         try {
+            // Attempt persistable permission if granted
+            try {
+                val flags = (intent?.flags ?: 0) and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                if (flags != 0) {
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                }
+            } catch (_: Exception) {
+            }
+
             val doc = DocumentWrapper.openUri(this, uri)
-            val fileName = uri.lastPathSegment ?: "Document"
+            val fileName = getDisplayNameFromUri(uri)
             doc.autoDetectLanguage(fileName)
             val tab = Tab(
                 document = doc,
@@ -516,7 +609,14 @@ fn main() {
             recentFilesStore.addRecent(uri, fileName)
             Toast.makeText(this, "Opened ${doc.getLineCount()} lines", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "Failed to open: ${e.message}", Toast.LENGTH_LONG).show()
+            val msg = e.message ?: ""
+            if (msg.contains("PermissionDenied", ignoreCase = true) || msg.contains("Permission denied", ignoreCase = true)) {
+                checkStoragePermission {
+                    openUriInTab(uri)
+                }
+            } else {
+                Toast.makeText(this, "Failed to open: $msg", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -525,7 +625,7 @@ fn main() {
             val success = tab.document.saveToUri(this, uri)
             if (success) {
                 tab.uri = uri
-                tab.title = uri.lastPathSegment ?: "document.txt"
+                tab.title = getDisplayNameFromUri(uri)
                 recentFilesStore.addRecent(uri, tab.title)
                 draftStore.deleteDraft(tab.id)
                 updateTitleUI()
@@ -537,7 +637,14 @@ fn main() {
                 false
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Failed to save: ${e.message}", Toast.LENGTH_LONG).show()
+            val msg = e.message ?: ""
+            if (msg.contains("PermissionDenied", ignoreCase = true) || msg.contains("Permission denied", ignoreCase = true)) {
+                checkStoragePermission {
+                    saveTabToUri(tab, uri)
+                }
+            } else {
+                Toast.makeText(this, "Failed to save: $msg", Toast.LENGTH_LONG).show()
+            }
             false
         }
     }
@@ -715,8 +822,9 @@ fn main() {
 
     private fun updateTitleUI() {
         val current = tabManager.activeTab ?: return
-        val modIndicator = if (current.isModified) " •" else ""
-        titleText.text = "${current.title}$modIndicator"
+        titleText.text = current.title
+        dotModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
+        iconReadOnly.visibility = if (current.isReadOnly) View.VISIBLE else View.GONE
         updateTabStripUI()
     }
 
@@ -729,14 +837,16 @@ fn main() {
     private fun updateModeToggleUI() {
         val current = tabManager.activeTab
         if (current != null && current.isReadOnly) {
-            btnModeToggle.text = "Locked"
-            btnModeToggle.isEnabled = false
-        } else if (editorView.isEditable) {
-            btnModeToggle.text = "View"
-            btnModeToggle.isEnabled = true
+            btnModeToggle.visibility = View.GONE
         } else {
-            btnModeToggle.text = "Edit"
-            btnModeToggle.isEnabled = true
+            btnModeToggle.visibility = View.VISIBLE
+            if (editorView.isEditable) {
+                btnModeToggle.setImageResource(R.drawable.ic_mode_view)
+                btnModeToggle.contentDescription = "Switch to view mode"
+            } else {
+                btnModeToggle.setImageResource(R.drawable.ic_mode_edit)
+                btnModeToggle.contentDescription = "Switch to edit mode"
+            }
         }
         updateExtraKeyRowVisibility()
     }
@@ -759,7 +869,6 @@ fn main() {
         tvStatusEncoding.text = encoding
         tvStatusLineEnding.text = lineEnding
         tvStatusLanguage.text = doc.getLanguage()
-        tvStatusModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
     }
 
     fun applySettings() {
@@ -828,12 +937,20 @@ fn main() {
             }
 
             val tvTitle = TextView(this).apply {
-                val mod = if (tab.isModified) " •" else ""
-                text = "${tab.title}$mod"
+                text = tab.title
                 textSize = 12f
                 setTextColor(if (isActive) Color.parseColor("#BB86FC") else Color.parseColor("#CCCCCC"))
             }
             chip.addView(tvTitle)
+
+            if (tab.isModified) {
+                val tvDot = TextView(this).apply {
+                    text = " ●"
+                    textSize = 10f
+                    setTextColor(Color.parseColor("#FFA000"))
+                }
+                chip.addView(tvDot)
+            }
 
             val btnClose = TextView(this).apply {
                 text = " ×"
@@ -1008,31 +1125,208 @@ fn main() {
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
     }
 
-    private fun showOverflowMenu(anchor: View) {
-        val popup = androidx.appcompat.widget.PopupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, "Find (Ctrl+F)")
-        popup.menu.add(0, 2, 1, "Replace (Ctrl+H)")
-        popup.menu.add(0, 3, 2, "Go to line (Ctrl+G)")
-        popup.menu.add(0, 4, 3, "Theme")
-        popup.menu.add(0, 5, 4, "Syntax Highlighting")
-        popup.menu.add(0, 6, 5, "Encoding")
-        popup.menu.add(0, 7, 6, "Line Ending")
-        popup.menu.add(0, 8, 7, "Settings")
+    internal var lastOverflowPopupView: View? = null
 
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> showFindBar(expandReplace = false)
-                2 -> showFindBar(expandReplace = true)
-                3 -> showGotoLineDialog()
-                4 -> showThemeDialog()
-                5 -> showLanguageDialog()
-                6 -> showEncodingDialog()
-                7 -> showLineEndingDialog()
-                8 -> startActivity(Intent(this, SettingsActivity::class.java))
-            }
+    private fun showOverflowMenu(anchor: View) {
+        val popupView = LayoutInflater.from(this).inflate(R.layout.popup_overflow_menu, null)
+        lastOverflowPopupView = popupView
+        val popupWidth = dpToPx(220)
+        val popupWindow = PopupWindow(
+            popupView,
+            popupWidth,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
             true
+        ).apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dpToPx(8).toFloat()
+            isOutsideTouchable = true
+            isFocusable = true
         }
-        popup.show()
+
+        fun dismissAnd(action: () -> Unit) {
+            popupWindow.dismiss()
+            action()
+        }
+
+        popupView.findViewById<View>(R.id.menuNewTab).setOnClickListener {
+            dismissAnd {
+                saveCurrentTabState()
+                tabManager.createNewTab()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuOpen).setOnClickListener {
+            dismissAnd {
+                openDocumentLauncher.launch(arrayOf("*/*"))
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuSave).setOnClickListener {
+            dismissAnd {
+                val current = tabManager.activeTab ?: return@dismissAnd
+                if (current.uri != null) {
+                    saveTabToUri(current, current.uri!!)
+                } else {
+                    pendingSaveAsTab = current
+                    isPendingCloseAfterSave = false
+                    saveDocumentLauncher.launch("${current.title}.txt")
+                }
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuSaveAs).setOnClickListener {
+            dismissAnd {
+                val current = tabManager.activeTab ?: return@dismissAnd
+                pendingSaveAsTab = current
+                isPendingCloseAfterSave = false
+                saveDocumentLauncher.launch("${current.title}.txt")
+            }
+        }
+
+        val outValue = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+        val selectableBgRes = outValue.resourceId
+
+        fun setMenuItemState(
+            layoutId: Int,
+            titleId: Int,
+            shortcutId: Int?,
+            enabled: Boolean,
+            action: () -> Unit
+        ) {
+            val layout = popupView.findViewById<LinearLayout>(layoutId) ?: return
+            val title = popupView.findViewById<TextView>(titleId)
+            val shortcut = shortcutId?.let { popupView.findViewById<TextView>(it) }
+
+            layout.isEnabled = enabled
+            layout.isFocusable = enabled
+
+            if (enabled) {
+                if (selectableBgRes != 0) {
+                    layout.setBackgroundResource(selectableBgRes)
+                }
+                title?.setTextColor(Color.parseColor("#E0E0E0"))
+                shortcut?.setTextColor(Color.parseColor("#888888"))
+                layout.setOnClickListener {
+                    dismissAnd(action)
+                }
+            } else {
+                layout.setOnClickListener(null)
+                layout.isClickable = false
+                layout.background = null
+                title?.setTextColor(Color.parseColor("#555555"))
+                shortcut?.setTextColor(Color.parseColor("#444444"))
+            }
+        }
+
+        val activeTab = tabManager.activeTab
+        val isEditable = editorView.isEditable && (activeTab?.isReadOnly != true)
+        val hasSelection = editorView.selectionManager.hasSelection
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val hasClipText = clipboard?.hasPrimaryClip() == true &&
+            (clipboard.primaryClip?.let { it.itemCount > 0 && !it.getItemAt(0)?.text.isNullOrEmpty() } == true)
+
+        val canUndo = isEditable && (editorView.document?.canUndo() == true)
+        val canRedo = isEditable && (editorView.document?.canRedo() == true)
+        val canCut = isEditable && hasSelection
+        val canCopy = hasSelection
+        val canPaste = isEditable && hasClipText
+
+        setMenuItemState(
+            R.id.menuUndo,
+            R.id.tvMenuUndoTitle,
+            R.id.tvMenuUndoShortcut,
+            canUndo
+        ) {
+            editorView.undo()
+        }
+
+        setMenuItemState(
+            R.id.menuRedo,
+            R.id.tvMenuRedoTitle,
+            R.id.tvMenuRedoShortcut,
+            canRedo
+        ) {
+            editorView.redo()
+        }
+
+        setMenuItemState(
+            R.id.menuCut,
+            R.id.tvMenuCutTitle,
+            R.id.tvMenuCutShortcut,
+            canCut
+        ) {
+            editorView.cutSelection()
+        }
+
+        setMenuItemState(
+            R.id.menuCopy,
+            R.id.tvMenuCopyTitle,
+            R.id.tvMenuCopyShortcut,
+            canCopy
+        ) {
+            editorView.copySelection()
+        }
+
+        setMenuItemState(
+            R.id.menuPaste,
+            R.id.tvMenuPasteTitle,
+            R.id.tvMenuPasteShortcut,
+            canPaste
+        ) {
+            editorView.pasteFromClipboard()
+        }
+
+        popupView.findViewById<View>(R.id.menuFind).setOnClickListener {
+            dismissAnd {
+                showFindBar(expandReplace = false)
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuReplace).setOnClickListener {
+            dismissAnd {
+                showFindBar(expandReplace = true)
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuGotoLine).setOnClickListener {
+            dismissAnd {
+                showGotoLineDialog()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuTheme).setOnClickListener {
+            dismissAnd {
+                showThemeDialog()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuSyntax).setOnClickListener {
+            dismissAnd {
+                showLanguageDialog()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuEncoding).setOnClickListener {
+            dismissAnd {
+                showEncodingDialog()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuLineEnding).setOnClickListener {
+            dismissAnd {
+                showLineEndingDialog()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuSettings).setOnClickListener {
+            dismissAnd {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+        }
+
+        val xOffset = -(popupWidth - anchor.width)
+        popupWindow.showAsDropDown(anchor, xOffset, dpToPx(4))
     }
 
     fun showFindBar(expandReplace: Boolean = false) {
@@ -1279,6 +1573,44 @@ fn main() {
                     KeyEvent.KEYCODE_T -> {
                         saveCurrentTabState()
                         tabManager.createNewTab()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_O -> {
+                        openDocumentLauncher.launch(arrayOf("*/*"))
+                        return true
+                    }
+                    KeyEvent.KEYCODE_C -> {
+                        if (editorView.selectionManager.hasSelection) {
+                            editorView.copySelection()
+                            return true
+                        }
+                    }
+                    KeyEvent.KEYCODE_X -> {
+                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.selectionManager.hasSelection) {
+                            editorView.cutSelection()
+                            return true
+                        }
+                    }
+                    KeyEvent.KEYCODE_V -> {
+                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true)) {
+                            editorView.pasteFromClipboard()
+                            return true
+                        }
+                    }
+                    KeyEvent.KEYCODE_A -> {
+                        editorView.selectAll()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_Z -> {
+                        if (event.isShiftPressed) {
+                            editorView.redo()
+                        } else {
+                            editorView.undo()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_Y -> {
+                        editorView.redo()
                         return true
                     }
                     KeyEvent.KEYCODE_W -> {

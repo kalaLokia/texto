@@ -17,12 +17,66 @@
         android:orientation="horizontal"
         android:paddingHorizontal="8dp">
 
+        <LinearLayout
+            android:id="@+id/titleContainer"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="?attr/selectableItemBackground"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <TextView
+                android:id="@+id/titleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="middle"
+                android:singleLine="true"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:text="Untitled" />
+
+            <TextView
+                android:id="@+id/dotModified"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="●"
+                android:textColor="#FFA000"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/iconReadOnly"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="6dp"
+                android:src="@drawable/ic_lock"
+                android:contentDescription="Read only"
+                app:tint="#888888"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnModeToggle"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_mode_view"
+            android:contentDescription="Switch to view mode"
+            app:tint="#03DAC6" />
+
         <TextView
             android:id="@+id/btnTabs"
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:gravity="center"
-            android:layout_marginStart="4dp"
             android:layout_marginEnd="6dp"
             android:clickable="true"
             android:focusable="true"
@@ -33,55 +87,12 @@
             android:textStyle="bold"
             android:text="1" />
 
-        <TextView
-            android:id="@+id/titleText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="middle"
-            android:singleLine="true"
-            android:paddingHorizontal="4dp"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:text="Untitled" />
-
-        <Button
-            android:id="@+id/btnModeToggle"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
-            android:textColor="#03DAC6"
-            android:text="Edit" />
-
-        <Button
-            android:id="@+id/btnOpen"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
-            android:textColor="#BB86FC"
-            android:text="Open" />
-
-        <Button
-            android:id="@+id/btnSave"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
-            android:textColor="#BB86FC"
-            android:text="Save" />
-
         <ImageButton
             android:id="@+id/btnMore"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_more"
+            android:src="@drawable/ic_more_vert"
             android:contentDescription="More options"
             app:tint="#BB86FC" />
 
@@ -212,7 +223,7 @@
         android:background="#1A1A1A"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp">
+        android:paddingHorizontal="16dp">
 
         <TextView
             android:id="@+id/tvStatusPos"
@@ -226,13 +237,10 @@
             android:paddingHorizontal="4dp"
             android:text="Ln 1, Col 1" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#555555"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:text=" · " />
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/tvStatusEncoding"
@@ -246,13 +254,10 @@
             android:paddingHorizontal="4dp"
             android:text="UTF-8" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#555555"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:text=" · " />
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/tvStatusLineEnding"
@@ -266,13 +271,10 @@
             android:paddingHorizontal="4dp"
             android:text="LF" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#555555"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:text=" · " />
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/tvStatusLanguage"
@@ -285,17 +287,6 @@
             android:background="?attr/selectableItemBackground"
             android:paddingHorizontal="4dp"
             android:text="Plain Text" />
-
-        <TextView
-            android:id="@+id/tvStatusModified"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#BB86FC"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:paddingStart="4dp"
-            android:visibility="gone"
-            android:text=" · Modified" />
 
     </LinearLayout>
 

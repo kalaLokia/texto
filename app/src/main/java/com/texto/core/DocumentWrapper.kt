@@ -268,10 +268,33 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
 
     fun saveToUri(context: android.content.Context, uri: android.net.Uri): Boolean {
         checkValid()
-        val pfd = context.contentResolver.openFileDescriptor(uri, "wt")
-            ?: throw java.io.IOException("Cannot open file descriptor for writing: $uri")
-        return pfd.use {
-            save("/proc/self/fd/${it.fd}")
+        if (uri.scheme == "file") {
+            val path = uri.path ?: return false
+            return save(path)
+        }
+
+        try {
+            val pfd = context.contentResolver.openFileDescriptor(uri, "wt")
+            if (pfd != null) {
+                return pfd.use {
+                    save("/proc/self/fd/${it.fd}")
+                }
+            }
+        } catch (_: Exception) {
+            // Fallback to stream writing below
+        }
+
+        return try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
+                val totalLen = getUtf16Length()
+                val text = if (totalLen > 0) getTextSlice(0, totalLen) else ""
+                stream.write(text.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                setModified(false)
+                true
+            } ?: false
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -305,11 +328,27 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         }
 
         fun openUri(context: android.content.Context, uri: android.net.Uri): DocumentWrapper {
-            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-                ?: throw java.io.IOException("Cannot open file descriptor for: $uri")
-            return pfd.use {
-                openFile("/proc/self/fd/${it.fd}")
+            if (uri.scheme == "file") {
+                val path = uri.path ?: throw java.io.IOException("Empty file path for: $uri")
+                return openFile(path)
             }
+
+            try {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                if (pfd != null) {
+                    return pfd.use {
+                        openFile("/proc/self/fd/${it.fd}")
+                    }
+                }
+            } catch (_: Exception) {
+                // Fallback to reading stream below
+            }
+
+            return context.contentResolver.openInputStream(uri)?.use { stream ->
+                val bytes = stream.readBytes()
+                val text = String(bytes, Charsets.UTF_8)
+                fromText(text)
+            } ?: throw java.io.IOException("Cannot open input stream for: $uri")
         }
     }
 }
