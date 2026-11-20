@@ -37,6 +37,16 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:label="Settings" />
+
+        <activity
+            android:name=".ui.KeyRowCustomizerActivity"
+            android:exported="false"
+            android:label="Key row" />
     </application>
 
 </manifest>

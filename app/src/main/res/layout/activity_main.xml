@@ -87,6 +87,24 @@
 
     </LinearLayout>
 
+    <!-- Optional Horizontal Tab Strip (shown when tabStripEnabled = true) -->
+    <HorizontalScrollView
+        android:id="@+id/tabStripScrollView"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:background="#181818"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/tabStripContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp" />
+    </HorizontalScrollView>
+
     <!-- Canvas Editor View & Top Dropdown Container -->
     <FrameLayout
         android:layout_width="match_parent"

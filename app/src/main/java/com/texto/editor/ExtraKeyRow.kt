@@ -22,6 +22,7 @@ class ExtraKeyRow @JvmOverloads constructor(
 ) : HorizontalScrollView(context, attrs, defStyleAttr) {
 
     var onKeyAction: ((KeyAction) -> Unit)? = null
+    var onInsertText: ((String) -> Unit)? = null
 
     var ctrlState: ModifierState = ModifierState.OFF
         private set
@@ -34,8 +35,11 @@ class ExtraKeyRow @JvmOverloads constructor(
         setPadding(dpToPx(4), dpToPx(2), dpToPx(4), dpToPx(2))
     }
 
-    private lateinit var btnCtrl: Button
-    private lateinit var btnAlt: Button
+    private var btnCtrl: Button? = null
+    private var btnAlt: Button? = null
+
+    var currentKeys: List<String> = emptyList()
+        private set
 
     enum class KeyAction {
         TAB,
@@ -60,39 +64,49 @@ class ExtraKeyRow @JvmOverloads constructor(
             container,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
         )
-        buildKeyButtons()
+        configureKeys(com.texto.data.SettingsStore.DEFAULT_KEY_ROW_KEYS)
     }
 
-    private fun buildKeyButtons() {
+    fun configureKeys(keys: List<String>) {
+        currentKeys = keys
         container.removeAllViews()
+        btnCtrl = null
+        btnAlt = null
 
-        addKeyButton("Tab") { onKeyAction?.invoke(KeyAction.TAB) }
-
-        btnCtrl = addKeyButton("Ctrl") {
-            ctrlState = nextModifierState(ctrlState)
-            updateModifierButtonStyles()
+        for (key in keys) {
+            when (key) {
+                "Tab" -> addKeyButton("Tab") { onKeyAction?.invoke(KeyAction.TAB) }
+                "Ctrl" -> {
+                    btnCtrl = addKeyButton("Ctrl") {
+                        ctrlState = nextModifierState(ctrlState)
+                        updateModifierButtonStyles()
+                    }
+                }
+                "Alt" -> {
+                    btnAlt = addKeyButton("Alt") {
+                        altState = nextModifierState(altState)
+                        updateModifierButtonStyles()
+                    }
+                }
+                "←" -> addKeyButton("←") { onKeyAction?.invoke(KeyAction.ARROW_LEFT) }
+                "↑" -> addKeyButton("↑") { onKeyAction?.invoke(KeyAction.ARROW_UP) }
+                "↓" -> addKeyButton("↓") { onKeyAction?.invoke(KeyAction.ARROW_DOWN) }
+                "→" -> addKeyButton("→") { onKeyAction?.invoke(KeyAction.ARROW_RIGHT) }
+                "Home" -> addKeyButton("Home") { onKeyAction?.invoke(KeyAction.HOME) }
+                "End" -> addKeyButton("End") { onKeyAction?.invoke(KeyAction.END) }
+                "Del" -> addKeyButton("Del") { onKeyAction?.invoke(KeyAction.FORWARD_DELETE) }
+                "PgUp" -> addKeyButton("PgUp") { onKeyAction?.invoke(KeyAction.PAGE_UP) }
+                "PgDn" -> addKeyButton("PgDn") { onKeyAction?.invoke(KeyAction.PAGE_DOWN) }
+                "Undo" -> addKeyButton("Undo") { onKeyAction?.invoke(KeyAction.UNDO) }
+                "Redo" -> addKeyButton("Redo") { onKeyAction?.invoke(KeyAction.REDO) }
+                "Find" -> addKeyButton("Find") { onKeyAction?.invoke(KeyAction.FIND) }
+                else -> {
+                    // Symbol or custom key
+                    addKeyButton(key) { onInsertText?.invoke(key) }
+                }
+            }
         }
-
-        btnAlt = addKeyButton("Alt") {
-            altState = nextModifierState(altState)
-            updateModifierButtonStyles()
-        }
-
-        addKeyButton("←") { onKeyAction?.invoke(KeyAction.ARROW_LEFT) }
-        addKeyButton("↑") { onKeyAction?.invoke(KeyAction.ARROW_UP) }
-        addKeyButton("↓") { onKeyAction?.invoke(KeyAction.ARROW_DOWN) }
-        addKeyButton("→") { onKeyAction?.invoke(KeyAction.ARROW_RIGHT) }
-
-        addKeyButton("Home") { onKeyAction?.invoke(KeyAction.HOME) }
-        addKeyButton("End") { onKeyAction?.invoke(KeyAction.END) }
-        addKeyButton("Del") { onKeyAction?.invoke(KeyAction.FORWARD_DELETE) }
-
-        addKeyButton("PgUp") { onKeyAction?.invoke(KeyAction.PAGE_UP) }
-        addKeyButton("PgDn") { onKeyAction?.invoke(KeyAction.PAGE_DOWN) }
-
-        addKeyButton("Undo") { onKeyAction?.invoke(KeyAction.UNDO) }
-        addKeyButton("Redo") { onKeyAction?.invoke(KeyAction.REDO) }
-        addKeyButton("Find") { onKeyAction?.invoke(KeyAction.FIND) }
+        updateModifierButtonStyles()
     }
 
     private fun addKeyButton(label: String, onClick: (View) -> Unit): Button {
@@ -131,27 +145,31 @@ class ExtraKeyRow @JvmOverloads constructor(
     }
 
     private fun updateModifierButtonStyles() {
-        btnCtrl.setBackgroundColor(
-            when (ctrlState) {
-                ModifierState.OFF -> Color.parseColor("#2A2A2A")
-                ModifierState.ONCE -> Color.parseColor("#3700B3")
-                ModifierState.LOCKED -> Color.parseColor("#BB86FC")
-            }
-        )
-        btnCtrl.setTextColor(
-            if (ctrlState == ModifierState.LOCKED) Color.BLACK else Color.WHITE
-        )
+        btnCtrl?.let { btn ->
+            btn.setBackgroundColor(
+                when (ctrlState) {
+                    ModifierState.OFF -> Color.parseColor("#2A2A2A")
+                    ModifierState.ONCE -> Color.parseColor("#3700B3")
+                    ModifierState.LOCKED -> Color.parseColor("#BB86FC")
+                }
+            )
+            btn.setTextColor(
+                if (ctrlState == ModifierState.LOCKED) Color.BLACK else Color.WHITE
+            )
+        }
 
-        btnAlt.setBackgroundColor(
-            when (altState) {
-                ModifierState.OFF -> Color.parseColor("#2A2A2A")
-                ModifierState.ONCE -> Color.parseColor("#3700B3")
-                ModifierState.LOCKED -> Color.parseColor("#BB86FC")
-            }
-        )
-        btnAlt.setTextColor(
-            if (altState == ModifierState.LOCKED) Color.BLACK else Color.WHITE
-        )
+        btnAlt?.let { btn ->
+            btn.setBackgroundColor(
+                when (altState) {
+                    ModifierState.OFF -> Color.parseColor("#2A2A2A")
+                    ModifierState.ONCE -> Color.parseColor("#3700B3")
+                    ModifierState.LOCKED -> Color.parseColor("#BB86FC")
+                }
+            )
+            btn.setTextColor(
+                if (altState == ModifierState.LOCKED) Color.BLACK else Color.WHITE
+            )
+        }
     }
 
     fun consumeModifiersAfterKey() {

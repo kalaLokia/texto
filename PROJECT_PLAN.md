@@ -303,7 +303,7 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 
 **Done when:** colors appear only on visible lines, with no scroll lag.
 
-### Phase 7: Settings and polish
+### Phase 7: Settings and polish ✅
 - All settings from section 3.10, including the key row customizer
 - Fullscreen mode, keep screen on, and the optional tab strip
 - R8 and shrinking, benchmarks against the budgets, and bug fixing

@@ -80,6 +80,63 @@ class EditorView @JvmOverloads constructor(
             invalidate()
         }
 
+    var showLineNumbers: Boolean = true
+        set(value) {
+            field = value
+            gutterRenderer.isVisible = value
+            updateMetrics()
+            clampScroll()
+            invalidate()
+        }
+
+    var highlightCurrentLine: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var showWhitespace: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var wordWrap: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var tabWidth: Int = 4
+    var useSpacesForTab: Boolean = true
+
+    var fontFamily: String = "Monospace"
+        set(value) {
+            field = value
+            val tf = when (value.lowercase()) {
+                "sans-serif", "sans_serif", "sans" -> Typeface.SANS_SERIF
+                "serif" -> Typeface.SERIF
+                else -> Typeface.MONOSPACE
+            }
+            textPaint.typeface = tf
+            whitespacePaint.typeface = tf
+            for (paint in tokenPaints) {
+                paint.typeface = tf
+            }
+            updateMetrics()
+            invalidate()
+        }
+
+    private val currentLineHighlightPaint = Paint().apply {
+        color = theme.currentLineHighlightColor
+        style = Paint.Style.FILL
+    }
+
+    private val whitespacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        color = theme.whitespaceColor
+    }
+
     private val tokenPaints: Array<Paint> = Array(DocumentWrapper.TokenType.entries.size) { idx ->
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.MONOSPACE
@@ -92,6 +149,8 @@ class EditorView @JvmOverloads constructor(
         textPaint.color = t.textColor
         cursorPaint.color = t.cursorColor
         selectionPaint.color = t.selectionColor
+        currentLineHighlightPaint.color = t.currentLineHighlightColor
+        whitespacePaint.color = t.whitespaceColor
         gutterRenderer.applyTheme(t)
         for (tokenType in DocumentWrapper.TokenType.entries) {
             tokenPaints[tokenType.id].color = t.getColorForToken(tokenType)
@@ -333,6 +392,7 @@ class EditorView @JvmOverloads constructor(
     private fun updateMetrics() {
         val fontSizePx = spToPx(fontSizeSp)
         textPaint.textSize = fontSizePx
+        whitespacePaint.textSize = fontSizePx
         for (paint in tokenPaints) {
             paint.textSize = fontSizePx
         }
@@ -468,6 +528,18 @@ class EditorView @JvmOverloads constructor(
             activeLine = activeLine
         )
 
+        // 3.5. Highlight current line
+        if (highlightCurrentLine && activeLine in firstVisible..lastVisible) {
+            val lineTop = (activeLine * lineHeight) - scrollYOffset
+            canvas.drawRect(
+                gutterRenderer.gutterWidth,
+                lineTop,
+                width.toFloat(),
+                lineTop + lineHeight,
+                currentLineHighlightPaint
+            )
+        }
+
         // 4. Draw text area & cursor (clipped to right of gutter)
         canvas.save()
         canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
@@ -549,6 +621,19 @@ class EditorView @JvmOverloads constructor(
                 if (currentCol < lineLength) {
                     val x = textStartX + (currentCol * charWidth)
                     canvas.drawText(line, currentCol, lineLength, x, lineY, textPaint)
+                }
+            }
+
+            if (showWhitespace) {
+                for (cIdx in line.indices) {
+                    val c = line[cIdx]
+                    if (c == ' ') {
+                        val x = textStartX + (cIdx * charWidth)
+                        canvas.drawText("·", x, lineY, whitespacePaint)
+                    } else if (c == '\t') {
+                        val x = textStartX + (cIdx * charWidth)
+                        canvas.drawText("→", x, lineY, whitespacePaint)
+                    }
                 }
             }
         }

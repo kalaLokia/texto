@@ -25,7 +25,9 @@ data class EditorTheme(
     val punctuationColor: Int,
     val tagColor: Int,
     val attributeColor: Int,
-    val preprocessorColor: Int
+    val preprocessorColor: Int,
+    val currentLineHighlightColor: Int = Color.parseColor("#12FFFFFF"),
+    val whitespaceColor: Int = Color.parseColor("#556E7681")
 ) {
     fun getColorForToken(tokenType: TokenType): Int {
         return when (tokenType) {
@@ -65,7 +67,9 @@ data class EditorTheme(
             punctuationColor = Color.parseColor("#8B949E"),
             tagColor = Color.parseColor("#7EE787"),
             attributeColor = Color.parseColor("#79C0FF"),
-            preprocessorColor = Color.parseColor("#FFA657")
+            preprocessorColor = Color.parseColor("#FFA657"),
+            currentLineHighlightColor = Color.parseColor("#15FFFFFF"),
+            whitespaceColor = Color.parseColor("#558B949E")
         )
 
         val AMOLED = EditorTheme(
@@ -88,7 +92,9 @@ data class EditorTheme(
             punctuationColor = Color.parseColor("#8B949E"),
             tagColor = Color.parseColor("#7EE787"),
             attributeColor = Color.parseColor("#79C0FF"),
-            preprocessorColor = Color.parseColor("#FFA657")
+            preprocessorColor = Color.parseColor("#FFA657"),
+            currentLineHighlightColor = Color.parseColor("#1EFFFFFF"),
+            whitespaceColor = Color.parseColor("#558B949E")
         )
 
         val LIGHT = EditorTheme(
@@ -111,7 +117,9 @@ data class EditorTheme(
             punctuationColor = Color.parseColor("#586069"),
             tagColor = Color.parseColor("#22863A"),
             attributeColor = Color.parseColor("#005CC5"),
-            preprocessorColor = Color.parseColor("#E36209")
+            preprocessorColor = Color.parseColor("#E36209"),
+            currentLineHighlightColor = Color.parseColor("#0C000000"),
+            whitespaceColor = Color.parseColor("#55959DA5")
         )
 
         fun resolve(context: Context, themeId: String): EditorTheme {

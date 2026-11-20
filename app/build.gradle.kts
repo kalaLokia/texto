@@ -23,6 +23,29 @@ android {
         }
     }
 
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            isMinifyEnabled = false
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -43,6 +66,8 @@ android {
 
 tasks.register("cargoNdkBuild") {
     description = "Compile Rust core for Android ABIs using cargo-ndk"
+    val isRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+    inputs.property("isRelease", isRelease)
     inputs.dir(file("../core-rs/src"))
     inputs.file(file("../core-rs/Cargo.toml"))
     outputs.dir(file("src/main/jniLibs"))
@@ -54,7 +79,6 @@ tasks.register("cargoNdkBuild") {
         val jniLibsDir = file("src/main/jniLibs")
         jniLibsDir.mkdirs()
 
-        val isRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
         val targets = listOf(
             "arm64-v8a" to "aarch64-linux-android",
             "x86_64" to "x86_64-linux-android"

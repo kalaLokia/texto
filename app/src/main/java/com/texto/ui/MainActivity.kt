@@ -33,7 +33,14 @@ import com.texto.data.Tab
 import com.texto.data.TabManager
 import com.texto.editor.EditorView
 import com.texto.editor.ExtraKeyRow
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.LinearLayout
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.texto.data.SettingsStore
 import com.texto.editor.ViewportMath
+import com.texto.theme.EditorTheme
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -60,6 +67,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var draftStore: DraftStore
     private lateinit var recentFilesStore: RecentFilesStore
     lateinit var tabManager: TabManager
+    lateinit var settingsStore: SettingsStore
+    private lateinit var statusBar: View
+    private lateinit var tabStripScrollView: View
+    private lateinit var tabStripContainer: LinearLayout
 
     // Find / Replace
     private lateinit var findReplaceBar: View
@@ -118,6 +129,10 @@ class MainActivity : AppCompatActivity() {
         draftStore = DraftStore(this)
         recentFilesStore = RecentFilesStore(this)
         tabManager = TabManager(draftStore)
+        settingsStore = SettingsStore(this)
+        settingsStore.onSettingsChangedListener = {
+            runOnUiThread { applySettings() }
+        }
 
         val rootLayout = findViewById<View>(R.id.rootLayout)
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { view, insets ->
@@ -147,6 +162,13 @@ class MainActivity : AppCompatActivity() {
         btnMore = findViewById(R.id.btnMore)
         btnModeToggle = findViewById(R.id.btnModeToggle)
         topBar = findViewById(R.id.topBar)
+        statusBar = findViewById(R.id.statusBar)
+        tabStripScrollView = findViewById(R.id.tabStripScrollView)
+        tabStripContainer = findViewById(R.id.tabStripContainer)
+
+        extraKeyRow.onInsertText = { text ->
+            editorView.insertTextAtCursor(text)
+        }
 
         val btnOpen = findViewById<Button>(R.id.btnOpen)
         val btnSave = findViewById<Button>(R.id.btnSave)
@@ -223,7 +245,10 @@ class MainActivity : AppCompatActivity() {
 
         extraKeyRow.onKeyAction = { action ->
             when (action) {
-                ExtraKeyRow.KeyAction.TAB -> editorView.insertTextAtCursor("    ")
+                ExtraKeyRow.KeyAction.TAB -> {
+                    val tabStr = if (settingsStore.useSpacesForTab) " ".repeat(settingsStore.tabWidth) else "\t"
+                    editorView.insertTextAtCursor(tabStr)
+                }
                 ExtraKeyRow.KeyAction.ARROW_LEFT -> editorView.moveCursorLeft()
                 ExtraKeyRow.KeyAction.ARROW_RIGHT -> editorView.moveCursorRight()
                 ExtraKeyRow.KeyAction.ARROW_UP -> editorView.moveCursorUp()
@@ -382,6 +407,7 @@ class MainActivity : AppCompatActivity() {
         tabManager.onTabsChangedListener = {
             btnTabs.text = tabManager.tabs.size.toString()
             updateDropdownUI()
+            updateTabStripUI()
         }
 
         // Restore crash recovery drafts if present
@@ -415,6 +441,17 @@ fn main() {
 
         // Handle opening file from Intent if any
         handleIntent(intent)
+
+        applySettings()
+        if (settingsStore.openInViewMode) {
+            editorView.isEditable = false
+            updateModeToggleUI()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applySettings()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -672,6 +709,7 @@ fn main() {
         updateTitleUI()
         updateModeToggleUI()
         updateStatusUI()
+        updateTabStripUI()
         editorView.invalidate()
     }
 
@@ -679,6 +717,7 @@ fn main() {
         val current = tabManager.activeTab ?: return
         val modIndicator = if (current.isModified) " •" else ""
         titleText.text = "${current.title}$modIndicator"
+        updateTabStripUI()
     }
 
     private fun updateExtraKeyRowVisibility() {
@@ -722,6 +761,96 @@ fn main() {
         tvStatusLanguage.text = doc.getLanguage()
         tvStatusModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
     }
+
+    fun applySettings() {
+        if (!::settingsStore.isInitialized) return
+        editorView.showLineNumbers = settingsStore.showLineNumbers
+        statusBar.visibility = if (settingsStore.showStatusBar) View.VISIBLE else View.GONE
+        editorView.wordWrap = settingsStore.wordWrap
+        editorView.highlightCurrentLine = settingsStore.highlightCurrentLine
+        editorView.showWhitespace = settingsStore.showWhitespace
+        editorView.fontSizeSp = settingsStore.fontSizeSp
+        editorView.fontFamily = settingsStore.fontFamily
+        editorView.tabWidth = settingsStore.tabWidth
+        editorView.useSpacesForTab = settingsStore.useSpacesForTab
+        editorView.theme = EditorTheme.resolve(this, settingsStore.theme)
+
+        tabStripScrollView.visibility = if (settingsStore.tabStripEnabled) View.VISIBLE else View.GONE
+        updateTabStripUI()
+
+        extraKeyRow.configureKeys(settingsStore.keyRowKeys)
+
+        if (settingsStore.keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        if (settingsStore.fullscreenMode) {
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            insetsController.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        }
+        editorView.invalidate()
+    }
+
+    private fun updateTabStripUI() {
+        if (!::settingsStore.isInitialized || !settingsStore.tabStripEnabled) return
+        tabStripContainer.removeAllViews()
+        val active = tabManager.activeTab
+
+        for (tab in tabManager.tabs) {
+            val isActive = tab == active
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val bgRes = if (isActive) Color.parseColor("#2E2E3E") else Color.parseColor("#222222")
+                setBackgroundColor(bgRes)
+                setPadding(dpToPx(10), dpToPx(4), dpToPx(8), dpToPx(4))
+
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply {
+                    marginEnd = dpToPx(4)
+                }
+                layoutParams = lp
+
+                setOnClickListener {
+                    if (tab != tabManager.activeTab) {
+                        saveCurrentTabState()
+                        tabManager.selectTab(tab)
+                    }
+                }
+            }
+
+            val tvTitle = TextView(this).apply {
+                val mod = if (tab.isModified) " •" else ""
+                text = "${tab.title}$mod"
+                textSize = 12f
+                setTextColor(if (isActive) Color.parseColor("#BB86FC") else Color.parseColor("#CCCCCC"))
+            }
+            chip.addView(tvTitle)
+
+            val btnClose = TextView(this).apply {
+                text = " ×"
+                textSize = 14f
+                setTextColor(Color.parseColor("#888888"))
+                setPadding(dpToPx(4), 0, dpToPx(2), 0)
+                setOnClickListener {
+                    requestCloseTab(tab)
+                }
+            }
+            chip.addView(btnClose)
+
+            tabStripContainer.addView(chip)
+        }
+    }
+
+    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
     fun showEncodingDialog() {
         val currentTab = tabManager.activeTab ?: return
@@ -888,6 +1017,7 @@ fn main() {
         popup.menu.add(0, 5, 4, "Syntax Highlighting")
         popup.menu.add(0, 6, 5, "Encoding")
         popup.menu.add(0, 7, 6, "Line Ending")
+        popup.menu.add(0, 8, 7, "Settings")
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -898,6 +1028,7 @@ fn main() {
                 5 -> showLanguageDialog()
                 6 -> showEncodingDialog()
                 7 -> showLineEndingDialog()
+                8 -> startActivity(Intent(this, SettingsActivity::class.java))
             }
             true
         }
