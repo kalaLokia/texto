@@ -48,7 +48,7 @@ class EditorView @JvmOverloads constructor(
 
     private enum class DragMode { NONE, SELECTION, START_HANDLE, END_HANDLE }
     private var activeDragMode = DragMode.NONE
-    private var actionMode: ActionMode? = null
+    internal var actionMode: ActionMode? = null
 
     // Gutter touch & drag tracking (Spec Section 18)
     private var isGutterTouch: Boolean = false
@@ -247,6 +247,11 @@ class EditorView @JvmOverloads constructor(
             invalidate()
         }
 
+    private var lastLongPressX: Float = -1f
+    private var lastLongPressY: Float = -1f
+    var showFirstStartTips: Boolean = false
+    var onFirstStartTipsDismissed: (() -> Unit)? = null
+
     private val scroller = OverScroller(context)
 
     var lineHeight: Float = 0f
@@ -408,6 +413,8 @@ class EditorView @JvmOverloads constructor(
 
         override fun onLongPress(e: MotionEvent) {
             val doc = document ?: return
+            lastLongPressX = e.x
+            lastLongPressY = e.y
             val tapY = e.y + scrollYOffset
             val totalLines = doc.getLineCount().coerceAtLeast(1)
             val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight).coerceIn(0, totalLines - 1)
@@ -425,7 +432,17 @@ class EditorView @JvmOverloads constructor(
             } else {
                 selectionManager.setCursor(offset, doc.getUtf16Length())
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                showCursorActionMode()
+                if (doc.getUtf16Length() == 0) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val hasClip = clipboard?.hasPrimaryClip() == true &&
+                            (clipboard.primaryClip?.itemCount ?: 0) > 0 &&
+                            !clipboard.primaryClip?.getItemAt(0)?.text.isNullOrEmpty()
+                    if (hasClip && isEditable && !doc.isReadOnly()) {
+                        showCursorActionMode()
+                    }
+                } else {
+                    showCursorActionMode()
+                }
             }
             notifySelectionChanged()
             invalidate()
@@ -717,6 +734,10 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun onTextOrSelectionChanged() {
+        if (showFirstStartTips && (document?.getUtf16Length() ?: 0) > 0) {
+            showFirstStartTips = false
+            onFirstStartTipsDismissed?.invoke()
+        }
         updateMetrics()
         ensureCursorVisible()
         notifySelectionChanged()
@@ -892,15 +913,18 @@ class EditorView @JvmOverloads constructor(
                         .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
                 } else {
                     // Spec Section 18 Cursor toolbar priority: Paste, Select line, Select all
+                    val docLen = document?.getUtf16Length() ?: 0
                     var order = 1
                     if (canEdit && hasClip) {
                         menu.add(Menu.NONE, ID_PASTE, order++, "Paste")
                             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
                     }
-                    menu.add(Menu.NONE, ID_SELECT_LINE, order++, "Select line")
-                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-                    menu.add(Menu.NONE, ID_SELECT_ALL, order++, "Select all")
-                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                    if (docLen > 0) {
+                        menu.add(Menu.NONE, ID_SELECT_LINE, order++, "Select line")
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                        menu.add(Menu.NONE, ID_SELECT_ALL, order++, "Select all")
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                    }
                 }
             }
 
@@ -953,17 +977,27 @@ class EditorView @JvmOverloads constructor(
                         bottomY.toInt().coerceAtMost(height)
                     )
                 } else {
-                    val (cLine, cCol) = doc.offsetToLineCol(selectionManager.cursorOffset)
-                    val topY = (cLine * lineHeight) - scrollYOffset
-                    val bottomY = topY + lineHeight
-                    val cX = (textStartX + (cCol * charWidth)).coerceIn(0f, width.toFloat())
-                    val pad = dpToPx(16f)
-                    outRect.set(
-                        (cX - pad).toInt().coerceAtLeast(0),
-                        topY.toInt().coerceAtLeast(0),
-                        (cX + pad).toInt().coerceAtMost(width),
-                        bottomY.toInt().coerceAtMost(height)
-                    )
+                    if (doc.getUtf16Length() == 0 && lastLongPressX >= 0f && lastLongPressY >= 0f) {
+                        val pad = dpToPx(16f)
+                        outRect.set(
+                            (lastLongPressX - pad).toInt().coerceAtLeast(0),
+                            (lastLongPressY - pad).toInt().coerceAtLeast(0),
+                            (lastLongPressX + pad).toInt().coerceAtMost(width),
+                            (lastLongPressY + pad).toInt().coerceAtMost(height)
+                        )
+                    } else {
+                        val (cLine, cCol) = doc.offsetToLineCol(selectionManager.cursorOffset)
+                        val topY = (cLine * lineHeight) - scrollYOffset
+                        val bottomY = topY + lineHeight
+                        val cX = (textStartX + (cCol * charWidth)).coerceIn(0f, width.toFloat())
+                        val pad = dpToPx(16f)
+                        outRect.set(
+                            (cX - pad).toInt().coerceAtLeast(0),
+                            topY.toInt().coerceAtLeast(0),
+                            (cX + pad).toInt().coerceAtMost(width),
+                            bottomY.toInt().coerceAtMost(height)
+                        )
+                    }
                 }
             }
         }
@@ -1197,7 +1231,14 @@ class EditorView @JvmOverloads constructor(
             val lineTokens = visibleTokens[lineIndex]
             if (lineTokens.isNullOrEmpty()) {
                 if (doc.getUtf16Length() == 0 && lineIndex == 0) {
-                    canvas.drawText("Start typing, or open a file", textStartX, lineY, placeholderPaint)
+                    if (showFirstStartTips) {
+                        canvas.drawText("Texto", textStartX, lineY + (lineHeight * 1.5f), placeholderPaint)
+                        canvas.drawText("• Start typing anywhere to begin", textStartX, lineY + (lineHeight * 2.8f), placeholderPaint)
+                        canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, lineY + (lineHeight * 4.1f), placeholderPaint)
+                        canvas.drawText("• Double tap to select word, triple tap to select line", textStartX, lineY + (lineHeight * 5.4f), placeholderPaint)
+                    } else {
+                        canvas.drawText("Start typing, or open a file", textStartX, lineY, placeholderPaint)
+                    }
                 } else {
                     canvas.drawText(line, textStartX, lineY, textPaint)
                 }

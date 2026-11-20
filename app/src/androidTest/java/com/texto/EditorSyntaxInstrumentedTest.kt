@@ -38,11 +38,16 @@ class EditorSyntaxInstrumentedTest {
             val doc = editorView.document
             assertNotNull(doc)
 
-            // Welcome.rs should be set to Rust
-            assertEquals("Rust", doc!!.getLanguage())
+            // Initial document is Plain Text
+            assertEquals("Plain Text", doc!!.getLanguage())
+
+            // Create a Rust document to test tokenization
+            val rustTab = activity.tabManager.createNewTab("Sample.rs", "fn main() {\n    println!(\"hello\");\n}\n")
+            rustTab.document.autoDetectLanguage("Sample.rs")
+            assertEquals("Rust", rustTab.document.getLanguage())
 
             // Visible tokens
-            val tokens = doc.getVisibleTokens(0, 10)
+            val tokens = rustTab.document.getVisibleTokens(0, 10)
             assertTrue(tokens.isNotEmpty())
 
             // Apply light theme

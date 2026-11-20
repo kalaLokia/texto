@@ -106,17 +106,17 @@ class EditorSettingsInstrumentedTest {
 
             assertNotNull(pillActive)
             assertNotNull(tvActiveTitle)
-            assertTrue(tvActiveTitle.text.contains("Welcome.rs"))
+            assertTrue(tvActiveTitle.text.contains("Untitled"))
 
             // With 1 tab: second pill and chip are GONE
             assertEquals(View.GONE, pillSecond.visibility)
             assertEquals(View.GONE, chipTabList.visibility)
 
-            // Add second tab: second pill VISIBLE, chip GONE
+            // Add second tab: both second pill and counter chip are VISIBLE (Spec: counter always there if > 1)
             activity.tabManager.createNewTab("File2.txt")
             activity.updateTabsUI()
             assertEquals(View.VISIBLE, pillSecond.visibility)
-            assertEquals(View.GONE, chipTabList.visibility)
+            assertEquals(View.VISIBLE, chipTabList.visibility)
 
             // Add third tab: both second pill and chip VISIBLE
             activity.tabManager.createNewTab("File3.txt")

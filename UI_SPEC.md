@@ -379,3 +379,49 @@ Quick selection gestures (no toolbar needed):
 - Tap a gutter line number again: deselect.
 
 Hardware keyboard: Ctrl+L selects the current line.
+- [x] Double tap selects word, triple tap selects line.
+- [x] Tap gutter line number selects line, tap again deselects, drag selects lines passed over.
+- [x] Hardware Ctrl+L selects the current line.
+- [x] Selection toolbar priority: Cut, Copy, Paste, Select all, Select line.
+- [x] Cursor toolbar priority: Paste, Select line, Select all.
+
+---
+
+## 19 (amendment). Header, Tab Constraints, More Menu & First Start Polish
+
+### Bottom Status Bar
+- Status items (`Ln/Col`, `Encoding`, `Line ending`, `Language`) are right-aligned.
+- [x] Bottom status bar right-aligned.
+
+### Overflow Menu & Header Actions
+- Save moved from header into the 8-item More menu (with Ctrl+S shortcut). Disabled/greyed out when clean, enabled when modified.
+- Document option removed from More menu (encoding, line endings, and syntax accessible directly from bottom status bar).
+- Edit/View mode toggle condensed into a single 36dp toggle icon button (`[pencil]` when editing, `[eye]` when viewing) to free header space.
+- [x] Save moved to More menu.
+- [x] Document removed from More menu.
+- [x] Single Edit/View mode toggle button.
+
+### Long Press on Empty Document
+- Long press on empty/new document with clipboard content shows floating action mode with only the **Paste** button anchored near touch location.
+- [x] Long press on empty document shows Paste when clipboard has text.
+
+### Tab Constraints & Lifecycle
+- Tab has a maximum allowed fixed length (~180dp single tab, ~110dp dual tabs) preventing header overflow.
+- If document title is long (> 14 characters), second tab pill drops from header and editor relies on tab counter chip.
+- Tab counter chip (`chipTabList`) is ALWAYS shown whenever `tabCount > 1`.
+- Small close button `[x]` on the right of each header tab pill.
+- Subtitle in tab list shows real file path for opened files (never internal draft cache location), and shows `"Draft"` for untitled/draft tabs.
+- Long tab titles marquee smoothly in the dropdown tab list.
+- Unsaved drafts are deleted immediately upon closing the tab unsaved.
+- Reopening the app restores previously unclosed tabs with their content.
+- [x] Tab max length and dual-tab drop on long titles.
+- [x] Tab counter always present when tabs > 1.
+- [x] Small close button on tab pills.
+- [x] Real file path / Draft display and draft cleanup on close.
+- [x] Marquee for long titles in tab list.
+
+### First Start Onboarding
+- When app opens for the first time with a clean start (no saved drafts), it starts with an empty untitled document in plain text.
+- Clean, non-intrusive tips are showcased on the empty page, and disappear as soon as typing begins.
+- [x] First start clean untitled page in Plain text.
+- [x] Onboarding tips dismiss on typing.

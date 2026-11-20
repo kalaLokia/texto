@@ -79,14 +79,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSecondTitle: TextView
     private lateinit var dotSecondModified: TextView
     private lateinit var iconSecondLock: ImageView
+    private lateinit var btnCloseActiveTab: ImageView
+    private lateinit var btnCloseSecondTab: ImageView
     private lateinit var chipTabList: LinearLayout
     private lateinit var tvTabCountChip: TextView
     private lateinit var ivTabListChevron: ImageView
 
-    private lateinit var modeToggleGroup: LinearLayout
-    private lateinit var btnModeEdit: ImageView
-    private lateinit var btnModeView: ImageView
-    private lateinit var btnSave: ImageView
+    private lateinit var btnModeToggleView: ImageView
     private lateinit var btnMore: ImageView
 
     // Backwards compatibility accessors for test suites & helpers
@@ -95,7 +94,7 @@ class MainActivity : AppCompatActivity() {
     val iconReadOnly: ImageView get() = iconActiveLock
     val btnTabs: View get() = chipTabList
     val titleContainer: View get() = pillActive
-    val btnModeToggle: View get() = modeToggleGroup
+    val btnModeToggle: ImageView get() = btnModeToggleView
 
     private lateinit var statusBar: View
     private lateinit var tvStatusPos: TextView
@@ -262,14 +261,13 @@ class MainActivity : AppCompatActivity() {
         tvSecondTitle = findViewById(R.id.tvSecondTitle)
         dotSecondModified = findViewById(R.id.dotSecondModified)
         iconSecondLock = findViewById(R.id.iconSecondLock)
+        btnCloseActiveTab = findViewById(R.id.btnCloseActiveTab)
+        btnCloseSecondTab = findViewById(R.id.btnCloseSecondTab)
         chipTabList = findViewById(R.id.chipTabList)
         tvTabCountChip = findViewById(R.id.tvTabCountChip)
         ivTabListChevron = findViewById(R.id.ivTabListChevron)
 
-        modeToggleGroup = findViewById(R.id.modeToggleGroup)
-        btnModeEdit = findViewById(R.id.btnModeEdit)
-        btnModeView = findViewById(R.id.btnModeView)
-        btnSave = findViewById(R.id.btnSave)
+        btnModeToggleView = findViewById(R.id.btnModeToggle)
         btnMore = findViewById(R.id.btnMore)
 
         statusBar = findViewById(R.id.statusBar)
@@ -296,20 +294,13 @@ class MainActivity : AppCompatActivity() {
             toggleTabSwitcher()
         }
 
-        btnSave.setOnClickListener {
-            saveActiveTabOrSaveAs()
-        }
-
-        modeToggleGroup.setOnClickListener {
+        btnModeToggleView.setOnClickListener {
+            val current = tabManager.activeTab ?: return@setOnClickListener
+            if (current.isReadOnly) {
+                Toast.makeText(this, "Document is read-only", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             if (editorView.isEditable) switchToViewMode() else switchToEditMode()
-        }
-
-        btnModeEdit.setOnClickListener {
-            switchToEditMode()
-        }
-
-        btnModeView.setOnClickListener {
-            switchToViewMode()
         }
 
         btnMore.setOnClickListener {
@@ -558,29 +549,25 @@ class MainActivity : AppCompatActivity() {
         // Restore crash recovery drafts if present
         val restoredCount = tabManager.restoreDrafts(draftStore)
         if (restoredCount == 0) {
-            // First run: initialize with Welcome document
-            val initialDoc = DocumentWrapper.fromText(
-                """// Welcome to Texto!
-// Fast, phone-first plain text editor powered by Rust.
-//
-// Phase 4 Tabs & File Lifecycle:
-// - Tab switcher: tap the [ 1 ] button to switch or close tabs
-// - Swipe horizontally across the top bar to switch between tabs
-// - Close rules: prompts when closing unsaved edits or untitled notes
-// - Draft recovery: tabs & unsaved edits survive app restart or crash!
-
-fn main() {
-    println!("Type anywhere to edit this file!");
-}
-"""
-            )
+            // First run on a phone: start with empty untitled page in plain text
+            val initialDoc = DocumentWrapper.createEmpty()
+            initialDoc.setLanguage("Plain text")
             initialDoc.setModified(false)
-            val welcomeTab = Tab(
+            val initialTab = Tab(
                 document = initialDoc,
-                title = "Welcome.rs"
+                title = "Untitled"
             )
-            initialDoc.autoDetectLanguage("Welcome.rs")
-            tabManager.addTab(welcomeTab, makeActive = true)
+            tabManager.addTab(initialTab, makeActive = true)
+
+            // Showcase small tips on clean first start page; goes away as soon as user types
+            val prefs = getSharedPreferences("texto_app_prefs", Context.MODE_PRIVATE)
+            val hasCompletedTip = prefs.getBoolean("has_completed_first_start_tip", false)
+            if (!hasCompletedTip) {
+                editorView.showFirstStartTips = true
+                editorView.onFirstStartTipsDismissed = {
+                    prefs.edit().putBoolean("has_completed_first_start_tip", true).apply()
+                }
+            }
         }
 
         // Handle opening file from Intent if any
@@ -761,6 +748,7 @@ fn main() {
     fun requestCloseTab(tab: Tab) {
         when (tabManager.checkCloseAction(tab)) {
             is CloseAction.CloseSilently -> {
+                draftStore.deleteDraft(tab.id)
                 tabManager.forceCloseTab(tab)
                 if (tabManager.tabs.isEmpty()) {
                     tabManager.createNewTab()
@@ -773,6 +761,7 @@ fn main() {
                     tab = tab,
                     onSave = {
                         tab.uri?.let { saveTabToUri(tab, it) }
+                        draftStore.deleteDraft(tab.id)
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
@@ -781,6 +770,7 @@ fn main() {
                         updateHeaderUI()
                     },
                     onDiscard = {
+                        draftStore.deleteDraft(tab.id)
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
@@ -799,6 +789,7 @@ fn main() {
                         saveDocumentLauncher.launch("${tab.title}.txt")
                     },
                     onDiscard = {
+                        draftStore.deleteDraft(tab.id)
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
@@ -980,8 +971,8 @@ fn main() {
             iconActiveLock.visibility = View.GONE
             pillSecond.visibility = View.GONE
             tvTabCountChip.visibility = View.GONE
-            btnSave.visibility = View.GONE
-            modeToggleGroup.visibility = View.GONE
+            chipTabList.visibility = View.GONE
+            btnModeToggleView.visibility = View.GONE
             return
         }
 
@@ -992,11 +983,25 @@ fn main() {
         tvActiveTitle.text = current.title
         dotActiveModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
         iconActiveLock.visibility = if (current.isReadOnly) View.VISIBLE else View.GONE
+        btnCloseActiveTab.visibility = View.VISIBLE
+        btnCloseActiveTab.setOnClickListener {
+            requestCloseTab(current)
+        }
 
-        // 2. Dual pills container (Spec Section 2)
+        // 2. Tab constraints:
+        // - Tab should have a max allowed fixed length so other elements in header don't overflow
+        // - If doc name is too long (> 14 chars), drop the second tab and rely on tab counter
+        // - Truncate rest with ...
         val isLastActive = (tabs.size >= 2 && activeIdx == tabs.size - 1)
+        val secondTab = if (tabs.size >= 2) {
+            if (isLastActive) tabs[activeIdx - 1] else tabs[activeIdx + 1]
+        } else null
+
+        val isDocNameTooLong = current.title.length > 14
+        val canShowSecondTab = tabs.size >= 2 && !isDocNameTooLong && secondTab != null
+
         pillsContainer.removeAllViews()
-        if (isLastActive) {
+        if (canShowSecondTab && isLastActive) {
             pillsContainer.addView(pillSecond)
             pillsContainer.addView(pillActive)
         } else {
@@ -1004,23 +1009,30 @@ fn main() {
             pillsContainer.addView(pillSecond)
         }
 
-        if (tabs.size >= 2) {
-            val secondTab = if (isLastActive) tabs[activeIdx - 1] else tabs[activeIdx + 1]
-
-            tvSecondTitle.text = secondTab.title
-            dotSecondModified.visibility = if (secondTab.isModified) View.VISIBLE else View.GONE
-            iconSecondLock.visibility = if (secondTab.isReadOnly) View.VISIBLE else View.GONE
+        if (canShowSecondTab) {
+            val second = secondTab!!
+            tvSecondTitle.text = second.title
+            dotSecondModified.visibility = if (second.isModified) View.VISIBLE else View.GONE
+            iconSecondLock.visibility = if (second.isReadOnly) View.VISIBLE else View.GONE
             pillSecond.visibility = View.VISIBLE
+
+            tvActiveTitle.maxWidth = dpToPx(110)
+            tvSecondTitle.maxWidth = dpToPx(100)
+
             pillSecond.setOnClickListener {
                 saveCurrentTabState()
-                tabManager.selectTab(secondTab)
+                tabManager.selectTab(second)
+            }
+            btnCloseSecondTab.setOnClickListener {
+                requestCloseTab(second)
             }
         } else {
             pillSecond.visibility = View.GONE
+            tvActiveTitle.maxWidth = dpToPx(180)
         }
 
-        // 3. List chip: chevron + count (only if >= 3 tabs)
-        if (tabs.size >= 3) {
+        // 3. Tab counter chip: ALWAYS visible if tab count > 1
+        if (tabs.size > 1) {
             chipTabList.visibility = View.VISIBLE
             tvTabCountChip.text = "${tabs.size}"
             tvTabCountChip.visibility = View.VISIBLE
@@ -1032,26 +1044,25 @@ fn main() {
         chipTabList.isSelected = isDropdownOpen
         ivTabListChevron.setImageResource(if (isDropdownOpen) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down)
 
-        // 4. Mode toggle: [pencil | eye], hidden for read-only
+        // 4. Single mode toggle
+        btnModeToggleView.visibility = View.VISIBLE
         if (current.isReadOnly) {
-            modeToggleGroup.visibility = View.GONE
+            btnModeToggleView.setImageResource(R.drawable.ic_lock)
+            btnModeToggleView.setColorFilter(editorView.theme.textSecondary)
+            btnModeToggleView.contentDescription = "Read only"
+            btnModeToggleView.isEnabled = false
         } else {
-            modeToggleGroup.visibility = View.VISIBLE
+            btnModeToggleView.isEnabled = true
             if (editorView.isEditable) {
-                btnModeEdit.setBackgroundResource(R.drawable.bg_seg_left_active)
-                btnModeEdit.setColorFilter(editorView.theme.accent)
-                btnModeView.setBackgroundResource(android.R.color.transparent)
-                btnModeView.setColorFilter(editorView.theme.textSecondary)
+                btnModeToggleView.setImageResource(R.drawable.ic_mode_edit)
+                btnModeToggleView.setColorFilter(editorView.theme.accent)
+                btnModeToggleView.contentDescription = "Switch to view mode"
             } else {
-                btnModeView.setBackgroundResource(R.drawable.bg_seg_right_active)
-                btnModeView.setColorFilter(editorView.theme.accent)
-                btnModeEdit.setBackgroundResource(android.R.color.transparent)
-                btnModeEdit.setColorFilter(editorView.theme.textSecondary)
+                btnModeToggleView.setImageResource(R.drawable.ic_mode_view)
+                btnModeToggleView.setColorFilter(editorView.theme.textSecondary)
+                btnModeToggleView.contentDescription = "Switch to edit mode"
             }
         }
-
-        // 5. Save button: visible ONLY when document has unsaved changes
-        btnSave.visibility = if (current.isModified) View.VISIBLE else View.GONE
 
         updateExtraKeyRowVisibility()
     }
@@ -1480,6 +1491,7 @@ fn main() {
         val scVis = if (hasHardwareKeyboard) View.VISIBLE else View.GONE
         popupView.findViewById<View>(R.id.shortcutNewTab)?.visibility = scVis
         popupView.findViewById<View>(R.id.shortcutOpen)?.visibility = scVis
+        popupView.findViewById<View>(R.id.shortcutSave)?.visibility = scVis
         popupView.findViewById<View>(R.id.shortcutSaveAs)?.visibility = scVis
         popupView.findViewById<View>(R.id.shortcutFind)?.visibility = scVis
         popupView.findViewById<View>(R.id.shortcutReplace)?.visibility = scVis
@@ -1496,6 +1508,28 @@ fn main() {
             dismissAnd {
                 openDocumentLauncher.launch(arrayOf("*/*"))
             }
+        }
+
+        val currentTab = tabManager.activeTab
+        val isModified = currentTab?.isModified == true
+        val menuSave = popupView.findViewById<View>(R.id.menuSave)
+        val tvMenuSaveTitle = popupView.findViewById<TextView>(R.id.tvMenuSaveTitle)
+        val shortcutSave = popupView.findViewById<TextView>(R.id.shortcutSave)
+
+        if (isModified) {
+            menuSave.isEnabled = true
+            tvMenuSaveTitle.alpha = 1.0f
+            shortcutSave?.alpha = 1.0f
+            menuSave.setOnClickListener {
+                dismissAnd {
+                    saveActiveTabOrSaveAs()
+                }
+            }
+        } else {
+            menuSave.isEnabled = false
+            tvMenuSaveTitle.alpha = 0.4f
+            shortcutSave?.alpha = 0.4f
+            menuSave.setOnClickListener(null)
         }
 
         popupView.findViewById<View>(R.id.menuSaveAs).setOnClickListener {
@@ -1522,12 +1556,6 @@ fn main() {
         popupView.findViewById<View>(R.id.menuGotoLine).setOnClickListener {
             dismissAnd {
                 showGotoLineBar()
-            }
-        }
-
-        popupView.findViewById<View>(R.id.menuDocument).setOnClickListener {
-            dismissAnd {
-                showDocumentSheet()
             }
         }
 
@@ -1842,24 +1870,24 @@ fn main() {
     override fun onPause() {
         super.onPause()
         saveCurrentTabState()
-        for (tab in tabManager.tabs) {
-            draftStore.saveDraft(tab)
+        tabManager.tabs.forEachIndexed { idx, tab ->
+            draftStore.saveDraft(tab, idx)
         }
     }
 
     override fun onStop() {
         super.onStop()
         saveCurrentTabState()
-        for (tab in tabManager.tabs) {
-            draftStore.saveDraft(tab)
+        tabManager.tabs.forEachIndexed { idx, tab ->
+            draftStore.saveDraft(tab, idx)
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         saveCurrentTabState()
-        for (tab in tabManager.tabs) {
-            draftStore.saveDraft(tab)
+        tabManager.tabs.forEachIndexed { idx, tab ->
+            draftStore.saveDraft(tab, idx)
         }
         editorView.document = null
         tabManager.closeAllTabs()

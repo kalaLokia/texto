@@ -93,39 +93,37 @@ class EditorPolishAndFeaturesInstrumentedTest {
                 val pillActive = activity.findViewById<View>(R.id.pillActive)
                 val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
                 val dotActiveModified = activity.findViewById<View>(R.id.dotActiveModified)
-                val modeToggleGroup = activity.findViewById<View>(R.id.modeToggleGroup)
-                val btnSave = activity.findViewById<View>(R.id.btnSave)
+                val btnModeToggle = activity.findViewById<View>(R.id.btnModeToggle)
+                val btnCloseActiveTab = activity.findViewById<View>(R.id.btnCloseActiveTab)
                 val btnMore = activity.findViewById<View>(R.id.btnMore)
 
                 assertNotNull(pillActive)
                 assertNotNull(tvActiveTitle)
                 assertNotNull(dotActiveModified)
-                assertNotNull(modeToggleGroup)
-                assertNotNull(btnSave)
+                assertNotNull(btnModeToggle)
+                assertNotNull(btnCloseActiveTab)
                 assertNotNull(btnMore)
 
-                // Clean doc: dotActiveModified & btnSave must be GONE
+                // Clean doc: dotActiveModified must be GONE
                 assertEquals(View.GONE, dotActiveModified.visibility)
-                assertEquals(View.GONE, btnSave.visibility)
 
-                // In edit mode: modeToggleGroup is visible
-                assertEquals(View.VISIBLE, modeToggleGroup.visibility)
+                // In edit mode: btnModeToggle is visible
+                assertEquals(View.VISIBLE, btnModeToggle.visibility)
 
-                // Modify document -> dotActiveModified and btnSave must become VISIBLE
+                // Modify document -> dotActiveModified must become VISIBLE
                 val activeTab = activity.tabManager.activeTab
                 assertNotNull(activeTab)
                 activeTab!!.document.insert(0, "// modified\n")
 
                 activity.findViewById<EditorView>(R.id.editorView).onTextOrSelectionChanged()
                 assertEquals(View.VISIBLE, dotActiveModified.visibility)
-                assertEquals(View.VISIBLE, btnSave.visibility)
 
                 // Mode toggle to view mode
-                modeToggleGroup.performClick()
+                btnModeToggle.performClick()
                 assertFalse(activity.findViewById<EditorView>(R.id.editorView).isEditable)
 
                 // Mode toggle back to edit mode
-                modeToggleGroup.performClick()
+                btnModeToggle.performClick()
                 assertTrue(activity.findViewById<EditorView>(R.id.editorView).isEditable)
             }
         }
@@ -190,29 +188,27 @@ class EditorPolishAndFeaturesInstrumentedTest {
                 val popup = activity.lastOverflowPopupView
                 assertNotNull("Overflow popup should open", popup)
 
-                // UI_SPEC Section 5: strictly 8 items
+                // UI_SPEC: strictly 8 items: New tab, Open, Save, Save as, Find, Replace, Go to line, Settings
                 val menuNewTab = popup!!.findViewById<View>(R.id.menuNewTab)
                 val menuOpen = popup.findViewById<View>(R.id.menuOpen)
+                val menuSave = popup.findViewById<View>(R.id.menuSave)
                 val menuSaveAs = popup.findViewById<View>(R.id.menuSaveAs)
                 val menuFind = popup.findViewById<View>(R.id.menuFind)
                 val menuReplace = popup.findViewById<View>(R.id.menuReplace)
                 val menuGotoLine = popup.findViewById<View>(R.id.menuGotoLine)
-                val menuDocument = popup.findViewById<View>(R.id.menuDocument)
                 val menuSettings = popup.findViewById<View>(R.id.menuSettings)
 
                 assertNotNull(menuNewTab)
                 assertNotNull(menuOpen)
+                assertNotNull(menuSave)
                 assertNotNull(menuSaveAs)
                 assertNotNull(menuFind)
                 assertNotNull(menuReplace)
                 assertNotNull(menuGotoLine)
-                assertNotNull(menuDocument)
                 assertNotNull(menuSettings)
 
-                // Click Document item -> opens Document bottom sheet
-                menuDocument.performClick()
-                assertNotNull("Document bottom sheet should be displayed", activity.currentBottomSheet)
-                assertTrue("Document bottom sheet must be showing", activity.currentBottomSheet!!.isShowing)
+                // Clean doc: Save item is disabled in overflow
+                assertFalse("Save should be disabled when clean", menuSave.isEnabled)
             }
         }
     }
@@ -346,6 +342,80 @@ class EditorPolishAndFeaturesInstrumentedTest {
             assertEquals("line 1\nline 2\nline 3\n", doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length))
 
             doc.close()
+        }
+    }
+
+    @Test
+    fun testLongPressEmptyDocShowsPasteWhenClipboardNotEmpty() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("test", "Copied text content"))
+
+                val editorView = activity.findViewById<EditorView>(R.id.editorView)
+                val doc = editorView.document
+                assertNotNull(doc)
+                if (doc!!.getUtf16Length() > 0) {
+                    doc.delete(0, doc.getUtf16Length())
+                }
+                editorView.isEditable = true
+
+                editorView.showCursorActionMode()
+                assertNotNull("Floating action mode should start when clipboard has text", editorView.actionMode)
+            }
+        }
+    }
+
+    @Test
+    fun testFirstStartCleanTipsDismissOnTyping() {
+        val prefs = context.getSharedPreferences("texto_app_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().apply()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val editorView = activity.findViewById<EditorView>(R.id.editorView)
+                assertTrue("Tips should show on first start with clean state", editorView.showFirstStartTips)
+
+                // Typing dismisses tips
+                val activeTab = activity.tabManager.activeTab
+                assertNotNull(activeTab)
+                activeTab!!.document.insert(0, "H")
+                editorView.onTextOrSelectionChanged()
+
+                assertFalse("Tips must be dismissed upon typing", editorView.showFirstStartTips)
+                assertTrue(prefs.getBoolean("has_completed_first_start_tip", false))
+            }
+        }
+    }
+
+    @Test
+    fun testTabConstraintsDropSecondTabWhenNameTooLong() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val pillActive = activity.findViewById<View>(R.id.pillActive)
+                val pillSecond = activity.findViewById<View>(R.id.pillSecond)
+                val chipTabList = activity.findViewById<View>(R.id.chipTabList)
+                val tvTabCountChip = activity.findViewById<TextView>(R.id.tvTabCountChip)
+
+                // Add short tab 2: both pills fit, counter chip visible
+                activity.tabManager.createNewTab("notes.txt")
+                activity.updateTabsUI()
+                assertEquals(View.VISIBLE, pillActive.visibility)
+                assertEquals(View.VISIBLE, pillSecond.visibility)
+                assertEquals(View.VISIBLE, chipTabList.visibility)
+                assertEquals("2", tvTabCountChip.text.toString())
+
+                // Set very long name on active tab: second tab drops
+                val active = activity.tabManager.activeTab
+                assertNotNull(active)
+                active!!.title = "super_extra_long_document_name_exceeding_tab_limit.txt"
+                activity.updateHeaderUI()
+
+                assertEquals(View.VISIBLE, pillActive.visibility)
+                assertEquals("Second pill must drop when doc name is too long", View.GONE, pillSecond.visibility)
+                assertEquals("Counter chip must remain visible", View.VISIBLE, chipTabList.visibility)
+                assertEquals("2", tvTabCountChip.text.toString())
+            }
         }
     }
 }

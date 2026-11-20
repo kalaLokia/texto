@@ -1,5 +1,9 @@
 package com.texto.ui
 
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -47,21 +51,14 @@ class TabsAdapter(
 
         fun bind(tab: Tab, isActive: Boolean) {
             tvTitle.text = tab.title
+            tvTitle.isSelected = true
             tvModifiedDot.visibility = if (tab.isModified) View.VISIBLE else View.GONE
 
-            val subtitle = when {
-                tab.uri != null -> {
-                    val segments = tab.uri?.pathSegments
-                    if (!segments.isNullOrEmpty() && segments.size > 1) {
-                        "${segments[segments.size - 2]} / ${segments.last()}"
-                    } else {
-                        tab.uri?.lastPathSegment ?: tab.uri.toString()
-                    }
-                }
-                tab.isModified -> "Not saved"
-                else -> "Draft"
+            tvSubtitle.text = if (tab.uri != null) {
+                formatDisplayPath(itemView.context, tab.uri!!)
+            } else {
+                "Draft"
             }
-            tvSubtitle.text = subtitle
 
             if (isActive) {
                 root.setBackgroundResource(R.drawable.bg_tab_item_active)
@@ -88,6 +85,52 @@ class TabsAdapter(
                     onStartDrag?.invoke(this)
                 }
                 false
+            }
+        }
+    }
+
+    companion object {
+        fun formatDisplayPath(context: Context, uri: Uri): String {
+            if (uri.scheme == "file") {
+                return uri.path ?: uri.toString()
+            }
+            try {
+                if (DocumentsContract.isDocumentUri(context, uri)) {
+                    val docId = DocumentsContract.getDocumentId(uri)
+                    if (docId != null) {
+                        if (docId.startsWith("primary:")) {
+                            return "/storage/emulated/0/${docId.removePrefix("primary:")}"
+                        } else if (docId.contains(":") && !docId.startsWith("document:")) {
+                            val parts = docId.split(":", limit = 2)
+                            return "/storage/${parts[0]}/${parts[1]}"
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            try {
+                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                        if (idx >= 0) {
+                            val path = cursor.getString(idx)
+                            if (!path.isNullOrEmpty()) return path
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            val segments = uri.pathSegments
+            return if (!segments.isNullOrEmpty() && segments.size > 1) {
+                val last = Uri.decode(segments.last())
+                val parent = Uri.decode(segments[segments.size - 2])
+                if (last.contains(":") && !last.startsWith("document:")) {
+                    last.replace("primary:", "/storage/emulated/0/")
+                } else {
+                    "$parent / $last"
+                }
+            } else {
+                uri.lastPathSegment?.let { Uri.decode(it) } ?: uri.toString()
             }
         }
     }
