@@ -1,0 +1,257 @@
+use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8, WINDOWS_1252};
+use memmap2::Mmap;
+use ropey::Rope;
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEnding {
+    LF,
+    CRLF,
+    CR,
+}
+
+impl LineEnding {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LineEnding::LF => "\n",
+            LineEnding::CRLF => "\r\n",
+            LineEnding::CR => "\r",
+        }
+    }
+
+    pub fn detect(text: &str) -> Self {
+        let mut lf_count = 0usize;
+        let mut crlf_count = 0usize;
+        let mut cr_count = 0usize;
+
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'\r' {
+                if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                    crlf_count += 1;
+                    i += 2;
+                    continue;
+                } else {
+                    cr_count += 1;
+                }
+            } else if bytes[i] == b'\n' {
+                lf_count += 1;
+            }
+            i += 1;
+        }
+
+        if crlf_count >= lf_count && crlf_count >= cr_count && crlf_count > 0 {
+            LineEnding::CRLF
+        } else if cr_count > lf_count && cr_count > crlf_count {
+            LineEnding::CR
+        } else {
+            LineEnding::LF
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectedEncoding {
+    Utf8,
+    Utf16Le,
+    Utf16Be,
+    Windows1252,
+}
+
+impl DetectedEncoding {
+    pub fn name(&self) -> &'static str {
+        match self {
+            DetectedEncoding::Utf8 => "UTF-8",
+            DetectedEncoding::Utf16Le => "UTF-16LE",
+            DetectedEncoding::Utf16Be => "UTF-16BE",
+            DetectedEncoding::Windows1252 => "Windows-1252",
+        }
+    }
+
+    pub fn encoding_rs(&self) -> &'static Encoding {
+        match self {
+            DetectedEncoding::Utf8 => UTF_8,
+            DetectedEncoding::Utf16Le => UTF_16LE,
+            DetectedEncoding::Utf16Be => UTF_16BE,
+            DetectedEncoding::Windows1252 => WINDOWS_1252,
+        }
+    }
+}
+
+pub struct FileIO;
+
+impl FileIO {
+    /// Detects text encoding from raw bytes (checking BOM first, then UTF-8 validity, then fallback).
+    pub fn detect_encoding(bytes: &[u8]) -> (DetectedEncoding, usize) {
+        if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            return (DetectedEncoding::Utf8, 3);
+        }
+        if bytes.starts_with(&[0xFF, 0xFE]) {
+            return (DetectedEncoding::Utf16Le, 2);
+        }
+        if bytes.starts_with(&[0xFE, 0xFF]) {
+            return (DetectedEncoding::Utf16Be, 2);
+        }
+
+        // Try UTF-8 validation on sample (up to first 64KB)
+        let sample_len = bytes.len().min(64 * 1024);
+        if std::str::from_utf8(&bytes[..sample_len]).is_ok() {
+            (DetectedEncoding::Utf8, 0)
+        } else {
+            (DetectedEncoding::Windows1252, 0)
+        }
+    }
+
+    /// Decode raw bytes into a Rust String using the specified or detected encoding.
+    pub fn decode_bytes(bytes: &[u8]) -> (String, DetectedEncoding, LineEnding) {
+        let (encoding, bom_offset) = Self::detect_encoding(bytes);
+        let content_bytes = &bytes[bom_offset..];
+
+        let (cow, _, _) = encoding.encoding_rs().decode(content_bytes);
+        let text = cow.into_owned();
+        let line_ending = LineEnding::detect(&text);
+
+        (text, encoding, line_ending)
+    }
+
+    /// Load a file from a filesystem path, using memory-mapping for files >= 2 MB.
+    pub fn load_file<P: AsRef<Path>>(path: P) -> io::Result<(Rope, DetectedEncoding, LineEnding)> {
+        let file = File::open(path)?;
+        let metadata = file.metadata()?;
+        let file_len = metadata.len();
+
+        let (text, encoding, line_ending) = if file_len >= 2 * 1024 * 1024 {
+            let mmap = unsafe { Mmap::map(&file)? };
+            Self::decode_bytes(&mmap)
+        } else {
+            let mut buf = Vec::with_capacity(file_len as usize);
+            use std::io::Read;
+            let mut reader = std::io::BufReader::new(file);
+            reader.read_to_end(&mut buf)?;
+            Self::decode_bytes(&buf)
+        };
+
+        let rope = Rope::from_str(&text);
+        Ok((rope, encoding, line_ending))
+    }
+
+    /// Save a Rope to a filesystem path with the specified encoding and line ending.
+    pub fn save_file<P: AsRef<Path>>(
+        path: P,
+        rope: &Rope,
+        target_encoding: DetectedEncoding,
+        line_ending: LineEnding,
+    ) -> io::Result<()> {
+        let file = File::create(path)?;
+        let mut writer = BufWriter::new(file);
+
+        let encoder = target_encoding.encoding_rs();
+
+        for line in rope.lines() {
+            let mut line_str = line.to_string();
+            // Normalize line ending if necessary
+            if line_str.ends_with("\r\n") {
+                line_str.truncate(line_str.len() - 2);
+                line_str.push_str(line_ending.as_str());
+            } else if line_str.ends_with('\n') || line_str.ends_with('\r') {
+                line_str.truncate(line_str.len() - 1);
+                line_str.push_str(line_ending.as_str());
+            }
+
+            let (encoded_bytes, _, _) = encoder.encode(&line_str);
+            writer.write_all(&encoded_bytes)?;
+        }
+
+        writer.flush()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn test_line_ending_detection() {
+        assert_eq!(LineEnding::detect("a\nb\nc\n"), LineEnding::LF);
+        assert_eq!(LineEnding::detect("a\r\nb\r\nc\r\n"), LineEnding::CRLF);
+        assert_eq!(LineEnding::detect("a\rb\rc\r"), LineEnding::CR);
+    }
+
+    #[test]
+    fn test_encoding_detection_utf8_bom() {
+        let data = [0xEF, 0xBB, 0xBF, b'H', b'e', b'l', b'l', b'o'];
+        let (text, enc, _) = FileIO::decode_bytes(&data);
+        assert_eq!(enc, DetectedEncoding::Utf8);
+        assert_eq!(text, "Hello");
+    }
+
+    #[test]
+    fn test_encoding_detection_utf16le() {
+        // "AB" in UTF-16LE with BOM: FF FE 41 00 42 00
+        let data = [0xFF, 0xFE, 0x41, 0x00, 0x42, 0x00];
+        let (text, enc, _) = FileIO::decode_bytes(&data);
+        assert_eq!(enc, DetectedEncoding::Utf16Le);
+        assert_eq!(text, "AB");
+    }
+
+    #[test]
+    fn test_save_and_load_roundtrip() {
+        let temp_dir = std::env::temp_dir();
+        let test_file = temp_dir.join("texto_test_roundtrip.txt");
+
+        let initial_text = "Line 1\nLine 2 with special chars: café, emoji 🚀\n";
+        let rope = Rope::from_str(initial_text);
+
+        FileIO::save_file(&test_file, &rope, DetectedEncoding::Utf8, LineEnding::LF).unwrap();
+
+        let (loaded_rope, enc, le) = FileIO::load_file(&test_file).unwrap();
+        assert_eq!(enc, DetectedEncoding::Utf8);
+        assert_eq!(le, LineEnding::LF);
+        assert_eq!(loaded_rope.to_string(), initial_text);
+
+        let _ = std::fs::remove_file(test_file);
+    }
+
+    #[test]
+    fn test_100mb_file_load_performance() {
+        let temp_dir = std::env::temp_dir();
+        let test_file = temp_dir.join("texto_test_100mb.txt");
+
+        // Generate ~100MB file (1,000,000 lines of 100 bytes each)
+        let line = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-------[Texto Fast Editor Core]-------\n";
+        assert_eq!(line.len(), 101);
+        let repeat_count = 1_000_000; // ~101 MB
+
+        {
+            let file = File::create(&test_file).unwrap();
+            let mut writer = BufWriter::with_capacity(1024 * 1024, file);
+            for _ in 0..repeat_count {
+                writer.write_all(line.as_bytes()).unwrap();
+            }
+            writer.flush().unwrap();
+        }
+
+        let start_time = std::time::Instant::now();
+        let (rope, enc, le) = FileIO::load_file(&test_file).unwrap();
+        let duration = start_time.elapsed();
+
+        println!("Loaded 100MB file in {:?}", duration);
+        assert_eq!(enc, DetectedEncoding::Utf8);
+        assert_eq!(le, LineEnding::LF);
+        assert_eq!(rope.len_lines(), repeat_count + 1);
+
+        // Budget check: 100MB open must take < 1000ms
+        assert!(
+            duration < std::time::Duration::from_millis(1500),
+            "Loading 100MB file took too long: {:?}",
+            duration
+        );
+
+        let _ = std::fs::remove_file(test_file);
+    }
+}

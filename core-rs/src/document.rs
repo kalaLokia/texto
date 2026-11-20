@@ -1,0 +1,253 @@
+use crate::buffer::BufferUtils;
+use crate::io::{DetectedEncoding, FileIO, LineEnding};
+use crate::undo::UndoManager;
+use ropey::Rope;
+use std::io;
+use std::path::Path;
+
+pub struct Document {
+    rope: Rope,
+    undo_mgr: UndoManager,
+    path: Option<String>,
+    encoding: DetectedEncoding,
+    line_ending: LineEnding,
+    is_modified: bool,
+    is_read_only: bool,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self::new_empty()
+    }
+}
+
+impl Document {
+    pub fn new_empty() -> Self {
+        Self {
+            rope: Rope::new(),
+            undo_mgr: UndoManager::default(),
+            path: None,
+            encoding: DetectedEncoding::Utf8,
+            line_ending: LineEnding::LF,
+            is_modified: false,
+            is_read_only: false,
+        }
+    }
+
+    pub fn from_text(text: &str) -> Self {
+        let line_ending = LineEnding::detect(text);
+        Self {
+            rope: Rope::from_str(text),
+            undo_mgr: UndoManager::default(),
+            path: None,
+            encoding: DetectedEncoding::Utf8,
+            line_ending,
+            is_modified: false,
+            is_read_only: false,
+        }
+    }
+
+    pub fn open_file<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+        let path_str = path.as_ref().to_string_lossy().to_string();
+        let is_read_only = match std::fs::metadata(path.as_ref()) {
+            Ok(meta) => meta.permissions().readonly(),
+            Err(_) => false,
+        };
+
+        let (rope, encoding, line_ending) = FileIO::load_file(&path)?;
+        Ok(Self {
+            rope,
+            undo_mgr: UndoManager::default(),
+            path: Some(path_str),
+            encoding,
+            line_ending,
+            is_modified: false,
+            is_read_only,
+        })
+    }
+
+    pub fn save<P: AsRef<Path>>(&mut self, target_path: Option<P>) -> io::Result<()> {
+        let path_to_save = match target_path {
+            Some(p) => p.as_ref().to_path_buf(),
+            None => match &self.path {
+                Some(p) => std::path::PathBuf::from(p),
+                None => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "No file path specified for save",
+                    ))
+                }
+            },
+        };
+
+        FileIO::save_file(&path_to_save, &self.rope, self.encoding, self.line_ending)?;
+        self.path = Some(path_to_save.to_string_lossy().to_string());
+        self.is_modified = false;
+        Ok(())
+    }
+
+    /// Insert text at a UTF-16 code unit offset. Returns the new cursor UTF-16 offset.
+    pub fn insert_utf16(&mut self, utf16_offset: usize, text: &str) -> usize {
+        if self.is_read_only || text.is_empty() {
+            return utf16_offset;
+        }
+
+        let char_idx = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
+        self.rope.insert(char_idx, text);
+        self.undo_mgr.push_insert(char_idx, text);
+        self.is_modified = true;
+
+        let inserted_utf16_len: usize = text.chars().map(|c| c.len_utf16()).sum();
+        utf16_offset + inserted_utf16_len
+    }
+
+    /// Delete text range starting at UTF-16 offset with given length in UTF-16 code units.
+    /// Returns the new cursor UTF-16 offset.
+    pub fn delete_utf16(&mut self, utf16_offset: usize, length_utf16: usize) -> usize {
+        if self.is_read_only || length_utf16 == 0 {
+            return utf16_offset;
+        }
+
+        let start_char = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
+        let end_char =
+            BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset + length_utf16);
+
+        if start_char < end_char && start_char < self.rope.len_chars() {
+            let actual_end = end_char.min(self.rope.len_chars());
+            let deleted_slice = self.rope.slice(start_char..actual_end);
+            let deleted_text = deleted_slice.to_string();
+
+            self.rope.remove(start_char..actual_end);
+            self.undo_mgr.push_delete(start_char, &deleted_text);
+            self.is_modified = true;
+        }
+
+        utf16_offset
+    }
+
+    /// Undo last edit group. Returns new cursor UTF-16 offset if undo succeeded.
+    pub fn undo(&mut self) -> Option<usize> {
+        if self.is_read_only {
+            return None;
+        }
+        let char_cursor = self.undo_mgr.undo(&mut self.rope)?;
+        self.is_modified = true;
+        Some(BufferUtils::char_idx_to_utf16_offset(
+            &self.rope,
+            char_cursor,
+        ))
+    }
+
+    /// Redo last undone edit group. Returns new cursor UTF-16 offset if redo succeeded.
+    pub fn redo(&mut self) -> Option<usize> {
+        if self.is_read_only {
+            return None;
+        }
+        let char_cursor = self.undo_mgr.redo(&mut self.rope)?;
+        self.is_modified = true;
+        Some(BufferUtils::char_idx_to_utf16_offset(
+            &self.rope,
+            char_cursor,
+        ))
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.undo_mgr.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.undo_mgr.can_redo()
+    }
+
+    pub fn len_lines(&self) -> usize {
+        self.rope.len_lines()
+    }
+
+    pub fn len_chars(&self) -> usize {
+        self.rope.len_chars()
+    }
+
+    pub fn len_utf16(&self) -> usize {
+        BufferUtils::total_utf16_len(&self.rope)
+    }
+
+    pub fn get_line(&self, line_idx: usize, trim: bool) -> Option<String> {
+        BufferUtils::get_line(&self.rope, line_idx, trim)
+    }
+
+    pub fn get_lines(&self, start: usize, end: usize, trim: bool) -> Vec<String> {
+        BufferUtils::get_lines(&self.rope, start, end, trim)
+    }
+
+    pub fn is_modified(&self) -> bool {
+        self.is_modified
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.is_read_only
+    }
+
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.is_read_only = read_only;
+    }
+
+    pub fn encoding_name(&self) -> &'static str {
+        self.encoding.name()
+    }
+
+    pub fn line_ending_str(&self) -> &'static str {
+        self.line_ending.as_str()
+    }
+}
+
+impl std::fmt::Display for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.rope)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_document_insert_delete_utf16() {
+        let mut doc = Document::new_empty();
+        assert_eq!(doc.len_chars(), 0);
+        assert!(!doc.is_modified());
+
+        // Insert "Hello 🌍" ("🌍" is 2 UTF-16 code units)
+        let new_cursor = doc.insert_utf16(0, "Hello 🌍");
+        assert_eq!(new_cursor, 8); // "Hello " is 6 + 2 = 8
+        assert_eq!(doc.len_chars(), 7); // 6 + 1 char
+        assert_eq!(doc.len_utf16(), 8);
+        assert!(doc.is_modified());
+
+        // Delete "🌍" at offset 6 (len 2)
+        let cur = doc.delete_utf16(6, 2);
+        assert_eq!(cur, 6);
+        assert_eq!(doc.to_string(), "Hello ");
+
+        // Undo delete -> restores "🌍"
+        let cur = doc.undo();
+        assert_eq!(cur, Some(8));
+        assert_eq!(doc.to_string(), "Hello 🌍");
+
+        // Redo -> removes "🌍" again
+        let cur = doc.redo();
+        assert_eq!(cur, Some(6));
+        assert_eq!(doc.to_string(), "Hello ");
+    }
+
+    #[test]
+    fn test_read_only_document_prevents_edits() {
+        let mut doc = Document::from_text("Read only text");
+        doc.set_read_only(true);
+
+        doc.insert_utf16(0, "prefix ");
+        assert_eq!(doc.to_string(), "Read only text");
+
+        doc.delete_utf16(0, 4);
+        assert_eq!(doc.to_string(), "Read only text");
+    }
+}

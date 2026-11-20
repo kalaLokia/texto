@@ -7,4 +7,31 @@ object NativeLib {
 
     external fun stringFromJNI(): String
     external fun coreVersion(): String
+
+    // Document lifecycle
+    external fun createDocument(initialText: String?): Long
+    external fun openDocument(path: String): Long
+    external fun saveDocument(handle: Long, path: String?): Boolean
+    external fun destroyDocument(handle: Long)
+
+    // Editing
+    external fun insertText(handle: Long, utf16Offset: Int, text: String): Int
+    external fun deleteText(handle: Long, utf16Offset: Int, lengthUtf16: Int): Int
+
+    // Undo / Redo
+    external fun undo(handle: Long): Int
+    external fun redo(handle: Long): Int
+    external fun canUndo(handle: Long): Boolean
+    external fun canRedo(handle: Long): Boolean
+
+    // Lines & Metadata
+    external fun getLineCount(handle: Long): Int
+    external fun getUtf16Length(handle: Long): Int
+    external fun getLine(handle: Long, lineIndex: Int, trimNewline: Boolean): String?
+    external fun getLines(handle: Long, startLine: Int, endLine: Int, trimNewline: Boolean): Array<String>
+    external fun isModified(handle: Long): Boolean
+    external fun isReadOnly(handle: Long): Boolean
+    external fun setReadOnly(handle: Long, readOnly: Boolean)
+    external fun getEncoding(handle: Long): String
+    external fun getLineEnding(handle: Long): String
 }

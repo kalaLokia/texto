@@ -1,0 +1,143 @@
+package com.texto.core
+
+import java.io.Closeable
+import java.util.concurrent.atomic.AtomicBoolean
+
+class DocumentWrapper private constructor(private var handle: Long) : Closeable {
+
+    private val isClosed = AtomicBoolean(false)
+
+    val isValid: Boolean
+        get() = handle != 0L && !isClosed.get()
+
+    private fun checkValid() {
+        check(isValid) { "Document has been closed or handle is invalid" }
+    }
+
+    fun insert(utf16Offset: Int, text: String): Int {
+        checkValid()
+        return NativeLib.insertText(handle, utf16Offset, text)
+    }
+
+    fun delete(utf16Offset: Int, lengthUtf16: Int): Int {
+        checkValid()
+        return NativeLib.deleteText(handle, utf16Offset, lengthUtf16)
+    }
+
+    fun undo(): Int {
+        checkValid()
+        return NativeLib.undo(handle)
+    }
+
+    fun redo(): Int {
+        checkValid()
+        return NativeLib.redo(handle)
+    }
+
+    fun canUndo(): Boolean {
+        checkValid()
+        return NativeLib.canUndo(handle)
+    }
+
+    fun canRedo(): Boolean {
+        checkValid()
+        return NativeLib.canRedo(handle)
+    }
+
+    fun getLineCount(): Int {
+        checkValid()
+        return NativeLib.getLineCount(handle)
+    }
+
+    fun getUtf16Length(): Int {
+        checkValid()
+        return NativeLib.getUtf16Length(handle)
+    }
+
+    fun getLine(lineIndex: Int, trimNewline: Boolean = false): String? {
+        checkValid()
+        return NativeLib.getLine(handle, lineIndex, trimNewline)
+    }
+
+    fun getLines(startLine: Int, endLine: Int, trimNewline: Boolean = false): Array<String> {
+        checkValid()
+        return NativeLib.getLines(handle, startLine, endLine, trimNewline)
+    }
+
+    fun isModified(): Boolean {
+        checkValid()
+        return NativeLib.isModified(handle)
+    }
+
+    fun isReadOnly(): Boolean {
+        checkValid()
+        return NativeLib.isReadOnly(handle)
+    }
+
+    fun setReadOnly(readOnly: Boolean) {
+        checkValid()
+        NativeLib.setReadOnly(handle, readOnly)
+    }
+
+    fun getEncoding(): String {
+        checkValid()
+        return NativeLib.getEncoding(handle)
+    }
+
+    fun getLineEnding(): String {
+        checkValid()
+        return NativeLib.getLineEnding(handle)
+    }
+
+    fun save(path: String? = null): Boolean {
+        checkValid()
+        return NativeLib.saveDocument(handle, path)
+    }
+
+    fun saveToUri(context: android.content.Context, uri: android.net.Uri): Boolean {
+        checkValid()
+        val pfd = context.contentResolver.openFileDescriptor(uri, "wt")
+            ?: throw java.io.IOException("Cannot open file descriptor for writing: $uri")
+        return pfd.use {
+            save("/proc/self/fd/${it.fd}")
+        }
+    }
+
+    override fun close() {
+        if (isClosed.compareAndSet(false, true)) {
+            val h = handle
+            handle = 0L
+            if (h != 0L) {
+                NativeLib.destroyDocument(h)
+            }
+        }
+    }
+
+    companion object {
+        fun createEmpty(): DocumentWrapper {
+            val handle = NativeLib.createDocument(null)
+            check(handle != 0L) { "Failed to create empty Document in native core" }
+            return DocumentWrapper(handle)
+        }
+
+        fun fromText(text: String): DocumentWrapper {
+            val handle = NativeLib.createDocument(text)
+            check(handle != 0L) { "Failed to create Document from text in native core" }
+            return DocumentWrapper(handle)
+        }
+
+        fun openFile(path: String): DocumentWrapper {
+            val handle = NativeLib.openDocument(path)
+            check(handle != 0L) { "Failed to open file '$path' in native core" }
+            return DocumentWrapper(handle)
+        }
+
+        fun openUri(context: android.content.Context, uri: android.net.Uri): DocumentWrapper {
+            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                ?: throw java.io.IOException("Cannot open file descriptor for: $uri")
+            return pfd.use {
+                openFile("/proc/self/fd/${it.fd}")
+            }
+        }
+    }
+}
