@@ -202,6 +202,10 @@ impl Document {
         self.is_modified
     }
 
+    pub fn set_modified(&mut self, modified: bool) {
+        self.is_modified = modified;
+    }
+
     pub fn is_read_only(&self) -> bool {
         self.is_read_only
     }
@@ -216,6 +220,15 @@ impl Document {
 
     pub fn line_ending_str(&self) -> &'static str {
         self.line_ending.as_str()
+    }
+
+    pub fn is_empty_or_whitespace(&self) -> bool {
+        BufferUtils::is_empty_or_whitespace(&self.rope)
+    }
+
+    /// Export a snapshot of the document without altering its modification or path state.
+    pub fn export_snapshot<P: AsRef<Path>>(&self, target_path: P) -> io::Result<()> {
+        FileIO::save_file(target_path.as_ref(), &self.rope, self.encoding, self.line_ending)
     }
 }
 
@@ -268,5 +281,36 @@ mod tests {
 
         doc.delete_utf16(0, 4);
         assert_eq!(doc.to_string(), "Read only text");
+    }
+
+    #[test]
+    fn test_document_empty_or_whitespace() {
+        let empty_doc = Document::new_empty();
+        assert!(empty_doc.is_empty_or_whitespace());
+
+        let mut whitespace_doc = Document::from_text("  \t\n  \r\n ");
+        assert!(whitespace_doc.is_empty_or_whitespace());
+
+        whitespace_doc.insert_utf16(2, "hello");
+        assert!(!whitespace_doc.is_empty_or_whitespace());
+    }
+
+    #[test]
+    fn test_export_snapshot_preserves_modified_state() {
+        let temp_dir = std::env::temp_dir();
+        let snapshot_file = temp_dir.join("texto_test_snapshot.txt");
+
+        let mut doc = Document::new_empty();
+        doc.insert_utf16(0, "Draft content");
+        assert!(doc.is_modified());
+
+        doc.export_snapshot(&snapshot_file).unwrap();
+        // Modification status must NOT be reset by snapshot export
+        assert!(doc.is_modified());
+
+        let content = std::fs::read_to_string(&snapshot_file).unwrap();
+        assert_eq!(content, "Draft content");
+
+        let _ = std::fs::remove_file(snapshot_file);
     }
 }

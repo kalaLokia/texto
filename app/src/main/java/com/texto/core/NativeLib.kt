@@ -12,6 +12,7 @@ object NativeLib {
     external fun createDocument(initialText: String?): Long
     external fun openDocument(path: String): Long
     external fun saveDocument(handle: Long, path: String?): Boolean
+    external fun exportSnapshot(handle: Long, path: String): Boolean
     external fun destroyDocument(handle: Long)
 
     // Editing
@@ -30,6 +31,8 @@ object NativeLib {
     external fun getLine(handle: Long, lineIndex: Int, trimNewline: Boolean): String?
     external fun getLines(handle: Long, startLine: Int, endLine: Int, trimNewline: Boolean): Array<String>
     external fun isModified(handle: Long): Boolean
+    external fun setModified(handle: Long, modified: Boolean)
+    external fun isEmptyOrWhitespace(handle: Long): Boolean
     external fun isReadOnly(handle: Long): Boolean
     external fun setReadOnly(handle: Long, readOnly: Boolean)
     external fun getEncoding(handle: Long): String

@@ -1,0 +1,214 @@
+package com.texto
+
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.texto.core.DocumentWrapper
+import com.texto.data.CloseAction
+import com.texto.data.DraftStore
+import com.texto.data.RecentFilesStore
+import com.texto.data.Tab
+import com.texto.data.TabManager
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class TabManagerInstrumentedTest {
+
+    private lateinit var draftStore: DraftStore
+    private lateinit var tabManager: TabManager
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        draftStore = DraftStore(context)
+        draftStore.clearAllDrafts()
+        tabManager = TabManager(draftStore)
+    }
+
+    @Test
+    fun testTabCreationAndSwitching() {
+        assertEquals(0, tabManager.tabs.size)
+        assertNull(tabManager.activeTab)
+
+        val tab1 = tabManager.createNewTab("Tab 1")
+        assertEquals(1, tabManager.tabs.size)
+        assertEquals(tab1, tabManager.activeTab)
+        assertEquals(0, tabManager.activeTabIndex)
+
+        val tab2 = tabManager.createNewTab("Tab 2")
+        assertEquals(2, tabManager.tabs.size)
+        assertEquals(tab2, tabManager.activeTab)
+        assertEquals(1, tabManager.activeTabIndex)
+
+        // Switch to tab 1
+        assertTrue(tabManager.selectTab(0))
+        assertEquals(tab1, tabManager.activeTab)
+
+        // Swipe next/prev
+        assertTrue(tabManager.nextTab())
+        assertEquals(tab2, tabManager.activeTab)
+
+        assertTrue(tabManager.prevTab())
+        assertEquals(tab1, tabManager.activeTab)
+    }
+
+    @Test
+    fun testCloseRule1_UnmodifiedFile_ClosesSilently() {
+        val tab = tabManager.createNewTab(
+            title = "saved_file.txt",
+            initialText = "Persisted content",
+            uri = Uri.parse("content://com.texto/saved_file.txt")
+        )
+        assertFalse(tab.isModified)
+        assertNotNull(tab.uri)
+
+        val action = tabManager.checkCloseAction(tab)
+        assertEquals(CloseAction.CloseSilently, action)
+
+        val closed = tabManager.closeTab(tab, force = false)
+        assertTrue("Unmodified file should close without prompt", closed)
+        assertEquals(0, tabManager.tabs.size)
+    }
+
+    @Test
+    fun testCloseRule2_ModifiedFile_PromptsSave() {
+        val tab = tabManager.createNewTab(
+            title = "modified_file.txt",
+            initialText = "Original content",
+            uri = Uri.parse("content://com.texto/modified_file.txt")
+        )
+        tab.document.insert(tab.document.getUtf16Length(), " extra edit")
+        assertTrue(tab.isModified)
+        assertNotNull(tab.uri)
+
+        val action = tabManager.checkCloseAction(tab)
+        assertTrue("Modified file must prompt Save", action is CloseAction.PromptSave)
+
+        val closed = tabManager.closeTab(tab, force = false)
+        assertFalse("Close without force should not close modified file", closed)
+        assertEquals(1, tabManager.tabs.size)
+
+        // Force close
+        tabManager.forceCloseTab(tab)
+        assertEquals(0, tabManager.tabs.size)
+    }
+
+    @Test
+    fun testCloseRule3_UntitledBlank_ClosesSilently() {
+        val tabBlank = tabManager.createNewTab(title = "Untitled 1")
+        assertTrue(tabBlank.isEmptyOrWhitespace)
+        assertNull(tabBlank.uri)
+
+        val action = tabManager.checkCloseAction(tabBlank)
+        assertEquals(CloseAction.CloseSilently, action)
+
+        val closed = tabManager.closeTab(tabBlank, force = false)
+        assertTrue("Blank untitled tab should close silently", closed)
+        assertEquals(0, tabManager.tabs.size)
+
+        // Also test tab with only whitespace / newlines
+        val tabWhitespace = tabManager.createNewTab(title = "Untitled 2", initialText = "   \n\t  \r\n")
+        assertTrue(tabWhitespace.isEmptyOrWhitespace)
+        val actionWs = tabManager.checkCloseAction(tabWhitespace)
+        assertEquals(CloseAction.CloseSilently, actionWs)
+
+        val closedWs = tabManager.closeTab(tabWhitespace, force = false)
+        assertTrue("Whitespace-only untitled tab should close silently", closedWs)
+        assertEquals(0, tabManager.tabs.size)
+    }
+
+    @Test
+    fun testCloseRule4_UntitledWithContent_PromptsSaveAs() {
+        val tab = tabManager.createNewTab(title = "Untitled Note", initialText = "My important notes")
+        assertFalse(tab.isEmptyOrWhitespace)
+        assertNull(tab.uri)
+
+        val action = tabManager.checkCloseAction(tab)
+        assertTrue("Untitled tab with content must prompt Save As", action is CloseAction.PromptSaveAs)
+
+        val closed = tabManager.closeTab(tab, force = false)
+        assertFalse("Close without force should not close untitled tab with content", closed)
+        assertEquals(1, tabManager.tabs.size)
+
+        tabManager.forceCloseTab(tab)
+        assertEquals(0, tabManager.tabs.size)
+    }
+
+    @Test
+    fun testDraftStoreCrashRecovery() {
+        val tab1 = tabManager.createNewTab(
+            title = "Unsaved Note.txt",
+            initialText = "First draft content"
+        )
+        tab1.cursorOffset = 5
+        tab1.scrollY = 120f
+
+        val tab2 = tabManager.createNewTab(
+            title = "config.yaml",
+            initialText = "debug: true\nport: 8080",
+            uri = Uri.parse("content://media/external/files/10")
+        )
+        tab2.document.insert(tab2.document.getUtf16Length(), "\nmodified: true")
+        tab2.cursorOffset = 18
+
+        // Save drafts
+        assertTrue(draftStore.saveDraft(tab1))
+        assertTrue(draftStore.saveDraft(tab2))
+
+        // Simulate crash / app termination: create new TabManager and restore drafts
+        val recoveredTabManager = TabManager(draftStore)
+        val count = recoveredTabManager.restoreDrafts(draftStore)
+        assertEquals(2, count)
+        assertEquals(2, recoveredTabManager.tabs.size)
+
+        val recoveredTab1 = recoveredTabManager.tabs[0]
+        assertEquals("Unsaved Note.txt", recoveredTab1.title)
+        assertEquals(5, recoveredTab1.cursorOffset)
+        assertEquals(120f, recoveredTab1.scrollY)
+        val content1 = recoveredTab1.document.getTextSlice(0, recoveredTab1.document.getUtf16Length())
+        assertEquals("First draft content", content1)
+
+        val recoveredTab2 = recoveredTabManager.tabs[1]
+        assertEquals("config.yaml", recoveredTab2.title)
+        assertEquals(Uri.parse("content://media/external/files/10"), recoveredTab2.uri)
+        assertTrue(recoveredTab2.isModified)
+        val content2 = recoveredTab2.document.getTextSlice(0, recoveredTab2.document.getUtf16Length())
+        assertTrue(content2.contains("modified: true"))
+
+        // Cleanup
+        recoveredTabManager.closeAllTabs()
+        draftStore.clearAllDrafts()
+    }
+
+    @Test
+    fun testRecentFilesStore() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val recents = RecentFilesStore(context)
+        recents.clear()
+
+        val uri1 = Uri.parse("content://com.texto/doc1.txt")
+        val uri2 = Uri.parse("content://com.texto/doc2.txt")
+
+        recents.addRecent(uri1, "doc1.txt")
+        recents.addRecent(uri2, "doc2.txt")
+
+        var list = recents.getRecentFiles()
+        assertEquals(2, list.size)
+        assertEquals("doc2.txt", list[0].title)
+        assertEquals("doc1.txt", list[1].title)
+
+        // Re-adding doc1 moves it to top
+        recents.addRecent(uri1, "doc1.txt")
+        list = recents.getRecentFiles()
+        assertEquals(2, list.size)
+        assertEquals("doc1.txt", list[0].title)
+        assertEquals("doc2.txt", list[1].title)
+
+        recents.clear()
+        assertEquals(0, recents.getRecentFiles().size)
+    }
+}

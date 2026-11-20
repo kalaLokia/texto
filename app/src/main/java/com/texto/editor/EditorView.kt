@@ -103,9 +103,13 @@ class EditorView @JvmOverloads constructor(
         private set
 
     var scrollXOffset: Float = 0f
-        private set
     var scrollYOffset: Float = 0f
-        private set
+
+    fun setScrollOffsets(x: Float, y: Float) {
+        scrollXOffset = x.coerceAtLeast(0f)
+        scrollYOffset = y.coerceAtLeast(0f)
+        invalidate()
+    }
 
     private var maxContentWidth: Float = 0f
 

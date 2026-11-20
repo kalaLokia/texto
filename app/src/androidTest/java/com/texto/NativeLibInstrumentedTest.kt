@@ -127,4 +127,39 @@ class NativeLibInstrumentedTest {
 
         testFile.delete()
     }
+
+    @Test
+    fun testIsEmptyOrWhitespace() {
+        DocumentWrapper.createEmpty().use { doc ->
+            assertTrue(doc.isEmptyOrWhitespace())
+        }
+
+        DocumentWrapper.fromText("   \t  \n  \r\n ").use { doc ->
+            assertTrue(doc.isEmptyOrWhitespace())
+        }
+
+        DocumentWrapper.fromText("  hello  ").use { doc ->
+            assertFalse(doc.isEmptyOrWhitespace())
+        }
+    }
+
+    @Test
+    fun testExportSnapshotPreservesModifiedState() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val snapshotFile = File(context.filesDir, "test_snapshot.txt")
+        if (snapshotFile.exists()) snapshotFile.delete()
+
+        DocumentWrapper.createEmpty().use { doc ->
+            doc.insert(0, "Temporary snapshot content")
+            assertTrue("Document should be modified after insert", doc.isModified())
+
+            val success = doc.exportSnapshot(snapshotFile.absolutePath)
+            assertTrue("Snapshot export should succeed", success)
+            assertTrue("Document should REMAIN modified after snapshot export", doc.isModified())
+        }
+
+        assertTrue("Snapshot file should exist", snapshotFile.exists())
+        assertEquals("Temporary snapshot content", snapshotFile.readText())
+        snapshotFile.delete()
+    }
 }

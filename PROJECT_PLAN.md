@@ -248,14 +248,14 @@ texto/
 
 Each phase ends with a working, testable app and clear acceptance criteria. **One phase per agent session.** Commit to git after each phase.
 
-### Phase 0: Toolchain
+### Phase 0: Toolchain ✅
 - Install `rustup`, Android targets (`aarch64-linux-android`, `x86_64-linux-android`), NDK via SDK Manager, and `cargo-ndk`
 - A Hello-World Rust function called from Kotlin through JNI, running on a real device
 - Gradle task that builds the `.so` automatically
 
 **Done when:** `./gradlew assembleDebug` builds the Rust library and the app prints a string from Rust.
 
-### Phase 1: Rust core — buffer and files
+### Phase 1: Rust core — buffer and files ✅
 *(Pure `cargo test`, no Android needed)*
 - `Document` on `ropey`: insert, delete, line and offset conversions, UTF-16 offsets
 - Undo/redo with grouping
@@ -265,13 +265,13 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 
 **Done when:** the crate's tests pass (including a 100 MB file test) and you can open and save a file on the device.
 
-### Phase 2: Viewer
+### Phase 2: Viewer ✅
 - Custom `EditorView` fetches visible lines from Rust, with gutter, fling scroll, pinch zoom, optional word wrap
 - Large file loading (memory-mapped or lazy)
 
 **Done when:** a 100 MB file opens fast and scrolls smoothly.
 
-### Phase 3: Editing
+### Phase 3: Editing ✅
 - Cursor, selection, handles, context menu, `InputConnection` calling Rust insert/delete
 - Undo/redo with grouping
 - Extra key row with sticky Ctrl and Alt
@@ -279,7 +279,7 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 
 **Done when:** typing, selecting, copy/paste, and undo/redo work reliably with the Android keyboard.
 
-### Phase 4: Tabs and file lifecycle
+### Phase 4: Tabs and file lifecycle ✅
 - `TabManager`, the tab switcher, swipe between tabs
 - Close rules and prompts (all cases from section 3.4)
 - `DraftStore` with crash recovery
@@ -430,7 +430,7 @@ Before any code is considered "done" for a phase:
 | Rust (`rustup`, `cargo`) | ✅ Installed | v1.100.0 stable via rustup |
 | `cargo-ndk` | ✅ Installed | v4.1.2 |
 | Rust Android targets | ✅ Added | `aarch64-linux-android`, `x86_64-linux-android` |
-| `android` CLI | ❌ **Not installed** | Optional — for device interaction |
+| `android` CLI | ✅ Installed | v1.1.16919734, at `~/.local/bin/android` — for device interaction |
 | Git | ✅ Installed | v2.54.0, GPG signing enabled |
 
 ---
