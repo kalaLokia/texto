@@ -413,6 +413,19 @@ pub extern "system" fn Java_com_texto_core_NativeLib_isModified(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_setModified(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    modified: jboolean,
+) {
+    with_doc_write(&mut env, handle, (), move |doc| {
+        doc.set_modified(modified == JNI_TRUE);
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_texto_core_NativeLib_isReadOnly(
     mut env: JNIEnv,
     _class: JClass,
@@ -519,5 +532,48 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getTextSlice(
     match env.new_string(slice) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_isEmptyOrWhitespace(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jboolean {
+    let result = with_doc_read(&mut env, handle, true, move |doc| {
+        Ok(doc.is_empty_or_whitespace())
+    });
+    if result {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_exportSnapshot(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    path: JString,
+) -> jboolean {
+    let path_str: String = match env.get_string(&path) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid path string: {e:?}"));
+            return JNI_FALSE;
+        }
+    };
+
+    let result = with_doc_read(&mut env, handle, false, move |doc| {
+        doc.export_snapshot(&path_str).map_err(|e| e.to_string())?;
+        Ok(true)
+    });
+
+    if result {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
     }
 }

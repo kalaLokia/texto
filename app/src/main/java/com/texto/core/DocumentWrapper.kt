@@ -69,6 +69,16 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         return NativeLib.isModified(handle)
     }
 
+    fun setModified(modified: Boolean) {
+        checkValid()
+        NativeLib.setModified(handle, modified)
+    }
+
+    fun isEmptyOrWhitespace(): Boolean {
+        checkValid()
+        return NativeLib.isEmptyOrWhitespace(handle)
+    }
+
     fun isReadOnly(): Boolean {
         checkValid()
         return NativeLib.isReadOnly(handle)
@@ -108,6 +118,11 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
     fun save(path: String? = null): Boolean {
         checkValid()
         return NativeLib.saveDocument(handle, path)
+    }
+
+    fun exportSnapshot(path: String): Boolean {
+        checkValid()
+        return NativeLib.exportSnapshot(handle, path)
     }
 
     fun saveToUri(context: android.content.Context, uri: android.net.Uri): Boolean {

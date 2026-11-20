@@ -94,6 +94,19 @@ impl BufferUtils {
             .filter_map(|idx| Self::get_line(rope, idx, trim_newline))
             .collect()
     }
+
+    /// Check if the rope is empty or contains only whitespace characters.
+    pub fn is_empty_or_whitespace(rope: &Rope) -> bool {
+        if rope.len_chars() == 0 {
+            return true;
+        }
+        for chunk in rope.chunks() {
+            if chunk.chars().any(|c| !c.is_whitespace()) {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 #[cfg(test)]
@@ -159,5 +172,20 @@ mod tests {
         assert_eq!(BufferUtils::line_col_to_offset(&rope, 0, 3), 3);
         assert_eq!(BufferUtils::line_col_to_offset(&rope, 1, 0), 6);
         assert_eq!(BufferUtils::line_col_to_offset(&rope, 1, 6), 12);
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace() {
+        let empty = Rope::new();
+        assert!(BufferUtils::is_empty_or_whitespace(&empty));
+
+        let spaces = Rope::from_str("   \t  \n  \r\n  ");
+        assert!(BufferUtils::is_empty_or_whitespace(&spaces));
+
+        let content = Rope::from_str("   \n  a  \n");
+        assert!(!BufferUtils::is_empty_or_whitespace(&content));
+
+        let single_char = Rope::from_str(".");
+        assert!(!BufferUtils::is_empty_or_whitespace(&single_char));
     }
 }
