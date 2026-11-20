@@ -338,7 +338,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_beginUndoGroup(
     _class: JClass,
     handle: jlong,
 ) {
-    let _ = with_doc_write(&mut env, handle, (), |doc| {
+    with_doc_write(&mut env, handle, (), |doc| {
         doc.begin_undo_group();
         Ok(())
     });
@@ -350,7 +350,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_endUndoGroup(
     _class: JClass,
     handle: jlong,
 ) {
-    let _ = with_doc_write(&mut env, handle, (), |doc| {
+    with_doc_write(&mut env, handle, (), |doc| {
         doc.end_undo_group();
         Ok(())
     });

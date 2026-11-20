@@ -146,9 +146,9 @@ impl FileIO {
             Some(enc) => {
                 let bom = if enc == DetectedEncoding::Utf8 && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
                     3
-                } else if enc == DetectedEncoding::Utf16Le && bytes.starts_with(&[0xFF, 0xFE]) {
-                    2
-                } else if enc == DetectedEncoding::Utf16Be && bytes.starts_with(&[0xFE, 0xFF]) {
+                } else if (enc == DetectedEncoding::Utf16Le && bytes.starts_with(&[0xFF, 0xFE]))
+                    || (enc == DetectedEncoding::Utf16Be && bytes.starts_with(&[0xFE, 0xFF]))
+                {
                     2
                 } else {
                     0

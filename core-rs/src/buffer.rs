@@ -137,7 +137,7 @@ impl BufferUtils {
                 if trimmed_len == 0 {
                     1
                 } else {
-                    ((trimmed_len + max_cols - 1) / max_cols).max(1) as i32
+                    trimmed_len.div_ceil(max_cols).max(1) as i32
                 }
             })
             .collect()
