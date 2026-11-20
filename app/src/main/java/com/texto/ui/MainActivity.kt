@@ -1,11 +1,14 @@
 package com.texto.ui
 
+import android.app.Dialog
 import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -17,8 +20,10 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -36,6 +41,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.texto.R
 import com.texto.core.DocumentWrapper
@@ -55,40 +64,62 @@ import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var editorView: EditorView
+    lateinit var editorView: EditorView
     private lateinit var extraKeyRow: ExtraKeyRow
-    private lateinit var btnTabs: TextView
-    private lateinit var titleContainer: View
-    private lateinit var titleText: TextView
-    private lateinit var dotModified: TextView
-    private lateinit var iconReadOnly: ImageView
+
+    // Top Header Bar (Spec Section 2: 48dp, edge-to-edge)
+    private lateinit var topBar: View
+    private lateinit var headerTabArea: View
+    private lateinit var pillsContainer: LinearLayout
+    private lateinit var pillActive: LinearLayout
+    private lateinit var tvActiveTitle: TextView
+    private lateinit var dotActiveModified: TextView
+    private lateinit var iconActiveLock: ImageView
+    private lateinit var pillSecond: LinearLayout
+    private lateinit var tvSecondTitle: TextView
+    private lateinit var dotSecondModified: TextView
+    private lateinit var iconSecondLock: ImageView
+    private lateinit var chipTabList: LinearLayout
+    private lateinit var tvTabCountChip: TextView
+    private lateinit var ivTabListChevron: ImageView
+
+    private lateinit var modeToggleGroup: LinearLayout
+    private lateinit var btnModeEdit: ImageView
+    private lateinit var btnModeView: ImageView
+    private lateinit var btnSave: ImageView
+    private lateinit var btnMore: ImageView
+
+    // Backwards compatibility accessors for test suites & helpers
+    val titleText: TextView get() = tvActiveTitle
+    val dotModified: TextView get() = dotActiveModified
+    val iconReadOnly: ImageView get() = iconActiveLock
+    val btnTabs: View get() = chipTabList
+    val titleContainer: View get() = pillActive
+    val btnModeToggle: View get() = modeToggleGroup
+
+    private lateinit var statusBar: View
     private lateinit var tvStatusPos: TextView
     private lateinit var tvStatusEncoding: TextView
     private lateinit var tvStatusLineEnding: TextView
     private lateinit var tvStatusLanguage: TextView
-    private lateinit var btnMore: ImageButton
-    private lateinit var btnModeToggle: ImageButton
-    private lateinit var topBar: View
+
     private lateinit var tabDropdownOverlay: View
     private lateinit var tabDropdownPanel: View
     private lateinit var tvTabCountHeader: TextView
-    private lateinit var rvDropdownTabs: androidx.recyclerview.widget.RecyclerView
+    private lateinit var rvDropdownTabs: RecyclerView
     private lateinit var dropdownTabsAdapter: TabsAdapter
 
     private lateinit var draftStore: DraftStore
     private lateinit var recentFilesStore: RecentFilesStore
     lateinit var tabManager: TabManager
     lateinit var settingsStore: SettingsStore
-    private lateinit var statusBar: View
-    private lateinit var tabStripScrollView: View
-    private lateinit var tabStripContainer: LinearLayout
 
-    // Find / Replace
+    // Find / Replace (Spec Section 9)
     private lateinit var findReplaceBar: View
     private lateinit var etFindQuery: EditText
     private lateinit var tvMatchCount: TextView
-    private lateinit var btnFindPrev: TextView
-    private lateinit var btnFindNext: TextView
+    private lateinit var btnFindPrev: ImageView
+    private lateinit var btnFindNext: ImageView
     private lateinit var tvRegexError: TextView
     private lateinit var replaceRow: View
     private lateinit var etReplaceQuery: EditText
@@ -97,8 +128,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleMatchCase: TextView
     private lateinit var btnToggleWholeWord: TextView
     private lateinit var btnToggleRegex: TextView
-    private lateinit var btnToggleReplaceMode: TextView
-    private lateinit var btnCloseFind: TextView
+    private lateinit var btnCloseFind: ImageView
+
+    // Go to line (Spec Section 8)
+    private lateinit var gotoLineBar: View
+    private lateinit var etGotoLine: EditText
+    private lateinit var btnGotoGo: Button
+    private lateinit var btnGotoClose: View
+    private lateinit var tvGotoHelper: TextView
 
     var isFindBarOpen: Boolean = false
         private set
@@ -118,6 +155,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingSaveAsTab: Tab? = null
     private var isPendingCloseAfterSave: Boolean = false
     private var isImeVisible: Boolean = false
+    var currentBottomSheet: BottomSheetDialog? = null
 
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -212,21 +250,33 @@ class MainActivity : AppCompatActivity() {
 
         editorView = findViewById(R.id.editorView)
         extraKeyRow = findViewById(R.id.extraKeyRow)
-        btnTabs = findViewById(R.id.btnTabs)
-        titleContainer = findViewById(R.id.titleContainer)
-        titleText = findViewById(R.id.titleText)
-        dotModified = findViewById(R.id.dotModified)
-        iconReadOnly = findViewById(R.id.iconReadOnly)
+
+        topBar = findViewById(R.id.topBar)
+        headerTabArea = findViewById(R.id.headerTabArea)
+        pillsContainer = findViewById(R.id.pillsContainer)
+        pillActive = findViewById(R.id.pillActive)
+        tvActiveTitle = findViewById(R.id.tvActiveTitle)
+        dotActiveModified = findViewById(R.id.dotActiveModified)
+        iconActiveLock = findViewById(R.id.iconActiveLock)
+        pillSecond = findViewById(R.id.pillSecond)
+        tvSecondTitle = findViewById(R.id.tvSecondTitle)
+        dotSecondModified = findViewById(R.id.dotSecondModified)
+        iconSecondLock = findViewById(R.id.iconSecondLock)
+        chipTabList = findViewById(R.id.chipTabList)
+        tvTabCountChip = findViewById(R.id.tvTabCountChip)
+        ivTabListChevron = findViewById(R.id.ivTabListChevron)
+
+        modeToggleGroup = findViewById(R.id.modeToggleGroup)
+        btnModeEdit = findViewById(R.id.btnModeEdit)
+        btnModeView = findViewById(R.id.btnModeView)
+        btnSave = findViewById(R.id.btnSave)
+        btnMore = findViewById(R.id.btnMore)
+
+        statusBar = findViewById(R.id.statusBar)
         tvStatusPos = findViewById(R.id.tvStatusPos)
         tvStatusEncoding = findViewById(R.id.tvStatusEncoding)
         tvStatusLineEnding = findViewById(R.id.tvStatusLineEnding)
         tvStatusLanguage = findViewById(R.id.tvStatusLanguage)
-        btnMore = findViewById(R.id.btnMore)
-        btnModeToggle = findViewById(R.id.btnModeToggle)
-        topBar = findViewById(R.id.topBar)
-        statusBar = findViewById(R.id.statusBar)
-        tabStripScrollView = findViewById(R.id.tabStripScrollView)
-        tabStripContainer = findViewById(R.id.tabStripContainer)
 
         extraKeyRow.onInsertText = { text ->
             editorView.insertTextAtCursor(text)
@@ -238,46 +288,48 @@ class MainActivity : AppCompatActivity() {
             etFindQuery.selectAll()
         }
 
-        tvStatusPos.setOnClickListener {
-            showGotoLineDialog()
+        pillActive.setOnClickListener {
+            toggleTabSwitcher()
         }
 
-        tvStatusEncoding.setOnClickListener {
-            showEncodingDialog()
+        chipTabList.setOnClickListener {
+            toggleTabSwitcher()
         }
 
-        tvStatusLineEnding.setOnClickListener {
-            showLineEndingDialog()
+        btnSave.setOnClickListener {
+            saveActiveTabOrSaveAs()
         }
 
-        tvStatusLanguage.setOnClickListener {
-            showLanguageDialog()
+        modeToggleGroup.setOnClickListener {
+            if (editorView.isEditable) switchToViewMode() else switchToEditMode()
+        }
+
+        btnModeEdit.setOnClickListener {
+            switchToEditMode()
+        }
+
+        btnModeView.setOnClickListener {
+            switchToViewMode()
         }
 
         btnMore.setOnClickListener {
             showOverflowMenu(it)
         }
 
-        btnTabs.setOnClickListener {
-            showTabSwitcher()
+        tvStatusPos.setOnClickListener {
+            showGotoLineBar()
         }
 
-        titleContainer.setOnClickListener {
-            showTabSwitcher()
+        tvStatusEncoding.setOnClickListener {
+            showEncodingSheet()
         }
 
-        btnModeToggle.setOnClickListener {
-            val current = tabManager.activeTab
-            if (current != null && current.isReadOnly) {
-                Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            editorView.isEditable = !editorView.isEditable
-            if (editorView.isEditable) {
-                editorView.requestFocus()
-                editorView.showKeyboard()
-            }
-            updateModeToggleUI()
+        tvStatusLineEnding.setOnClickListener {
+            showLineEndingSheet()
+        }
+
+        tvStatusLanguage.setOnClickListener {
+            showSyntaxSheet()
         }
 
         editorView.onSelectionChangedListener = { line, col, selectionLen ->
@@ -285,7 +337,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         editorView.onDocumentModifiedListener = {
-            updateTitleUI()
+            updateHeaderUI()
             updateStatusUI()
             tabManager.activeTab?.let { draftStore.saveDraft(it) }
             if (isFindBarOpen) {
@@ -325,13 +377,14 @@ class MainActivity : AppCompatActivity() {
 
         setupSwipeNavigation()
 
+        // Tab Dropdown setup (Spec Section 3)
         tabDropdownOverlay = findViewById(R.id.tabDropdownOverlay)
         tabDropdownPanel = findViewById(R.id.tabDropdownPanel)
         tvTabCountHeader = findViewById(R.id.tvTabCountHeader)
-        val btnCloseDropdown = findViewById<TextView>(R.id.btnCloseDropdown)
-        val btnDropdownNewTab = findViewById<Button>(R.id.btnDropdownNewTab)
+        val btnDropdownNewTab = findViewById<View>(R.id.btnDropdownNewTab)
         rvDropdownTabs = findViewById(R.id.rvDropdownTabs)
 
+        var itemTouchHelper: ItemTouchHelper? = null
         dropdownTabsAdapter = TabsAdapter(
             tabs = tabManager.tabs,
             activeTabIndex = tabManager.activeTabIndex,
@@ -342,16 +395,41 @@ class MainActivity : AppCompatActivity() {
             },
             onTabCloseClick = { tab, _ ->
                 requestCloseTab(tab)
+            },
+            onStartDrag = { holder ->
+                itemTouchHelper?.startDrag(holder)
             }
         )
-        rvDropdownTabs.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        rvDropdownTabs.layoutManager = LinearLayoutManager(this)
         rvDropdownTabs.adapter = dropdownTabsAdapter
 
-        tabDropdownOverlay.setOnClickListener {
-            hideTabSwitcher()
-        }
+        itemTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val fromPos = viewHolder.bindingAdapterPosition
+                val toPos = target.bindingAdapterPosition
+                if (fromPos != RecyclerView.NO_POSITION && toPos != RecyclerView.NO_POSITION) {
+                    tabManager.moveTab(fromPos, toPos)
+                    dropdownTabsAdapter.updateData(tabManager.tabs, tabManager.activeTabIndex)
+                    tabManager.tabs.forEachIndexed { idx, tab ->
+                        draftStore.saveDraft(tab, idx)
+                    }
+                    updateHeaderUI()
+                    return true
+                }
+                return false
+            }
 
-        btnCloseDropdown.setOnClickListener {
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
+        })
+        itemTouchHelper.attachToRecyclerView(rvDropdownTabs)
+
+        tabDropdownOverlay.setOnClickListener {
             hideTabSwitcher()
         }
 
@@ -361,10 +439,34 @@ class MainActivity : AppCompatActivity() {
             tabManager.createNewTab()
         }
 
+        // Setup Go to line bar (Spec Section 8)
+        gotoLineBar = findViewById(R.id.gotoLineBar)
+        etGotoLine = findViewById(R.id.etGotoLine)
+        btnGotoGo = findViewById(R.id.btnGotoGo)
+        btnGotoClose = findViewById(R.id.btnGotoClose)
+        tvGotoHelper = findViewById(R.id.tvGotoHelper)
+
+        btnGotoGo.setOnClickListener {
+            performGotoLine()
+        }
+        btnGotoClose.setOnClickListener {
+            hideGotoLineBar()
+        }
+        etGotoLine.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_GO ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                performGotoLine()
+                true
+            } else false
+        }
+
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (tabDropdownOverlay.visibility == View.VISIBLE) {
                     hideTabSwitcher()
+                } else if (gotoLineBar.visibility == View.VISIBLE) {
+                    hideGotoLineBar()
                 } else if (isFindBarOpen) {
                     hideFindBar()
                 } else {
@@ -375,7 +477,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // Setup Find / Replace Bar
+        // Setup Find / Replace Bar (Spec Section 9)
         findReplaceBar = findViewById(R.id.findReplaceBar)
         etFindQuery = findViewById(R.id.etFindQuery)
         tvMatchCount = findViewById(R.id.tvMatchCount)
@@ -389,8 +491,11 @@ class MainActivity : AppCompatActivity() {
         btnToggleMatchCase = findViewById(R.id.btnToggleMatchCase)
         btnToggleWholeWord = findViewById(R.id.btnToggleWholeWord)
         btnToggleRegex = findViewById(R.id.btnToggleRegex)
-        btnToggleReplaceMode = findViewById(R.id.btnToggleReplaceMode)
         btnCloseFind = findViewById(R.id.btnCloseFind)
+
+        btnCloseFind.setOnClickListener {
+            hideFindBar()
+        }
 
         etFindQuery.doAfterTextChanged {
             if (isFindBarOpen) {
@@ -435,15 +540,6 @@ class MainActivity : AppCompatActivity() {
             executeSearch()
         }
 
-        btnToggleReplaceMode.setOnClickListener {
-            isReplaceModeExpanded = !isReplaceModeExpanded
-            replaceRow.visibility = if (isReplaceModeExpanded) View.VISIBLE else View.GONE
-            btnToggleReplaceMode.text = if (isReplaceModeExpanded) "▲ Find only" else "⇄ Replace"
-            if (isReplaceModeExpanded) {
-                etReplaceQuery.requestFocus()
-            }
-        }
-
         btnReplaceSingle.setOnClickListener { replaceActive() }
         btnReplaceAll.setOnClickListener { replaceAllMatches() }
 
@@ -455,9 +551,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         tabManager.onTabsChangedListener = {
-            btnTabs.text = tabManager.tabs.size.toString()
             updateDropdownUI()
-            updateTabStripUI()
+            updateHeaderUI()
         }
 
         // Restore crash recovery drafts if present
@@ -671,59 +766,115 @@ fn main() {
                     tabManager.createNewTab()
                 }
                 updateDropdownUI()
+                updateHeaderUI()
             }
             is CloseAction.PromptSave -> {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Save changes?")
-                    .setMessage("Your edits to ${tab.title} aren't saved yet.")
-                    .setPositiveButton("Save") { _, _ ->
+                showConfirmCloseDialog(
+                    tab = tab,
+                    onSave = {
                         tab.uri?.let { saveTabToUri(tab, it) }
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
                         }
                         updateDropdownUI()
-                    }
-                    .setNegativeButton("Discard") { _, _ ->
+                        updateHeaderUI()
+                    },
+                    onDiscard = {
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
                         }
                         updateDropdownUI()
+                        updateHeaderUI()
                     }
-                    .setNeutralButton("Cancel", null)
-                    .show()
+                )
             }
             is CloseAction.PromptSaveAs -> {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Save this note?")
-                    .setMessage("It hasn't been saved to a file.")
-                    .setPositiveButton("Save as") { _, _ ->
+                showConfirmCloseDialog(
+                    tab = tab,
+                    onSave = {
                         pendingSaveAsTab = tab
                         isPendingCloseAfterSave = true
                         saveDocumentLauncher.launch("${tab.title}.txt")
-                    }
-                    .setNegativeButton("Discard") { _, _ ->
+                    },
+                    onDiscard = {
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
                         }
                         updateDropdownUI()
+                        updateHeaderUI()
                     }
-                    .setNeutralButton("Cancel", null)
-                    .show()
+                )
             }
         }
     }
 
+    fun showConfirmCloseDialog(
+        tab: Tab,
+        onSave: () -> Unit,
+        onDiscard: () -> Unit,
+        onCancel: (() -> Unit)? = null
+    ) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.5f)
+
+        val tvTitle = view.findViewById<TextView>(R.id.tvConfirmTitle)
+        val tvMsg = view.findViewById<TextView>(R.id.tvConfirmMessage)
+        val btnPrimary = view.findViewById<Button>(R.id.btnConfirmPrimary)
+        val btnDiscard = view.findViewById<Button>(R.id.btnConfirmDiscard)
+        val btnCancel = view.findViewById<Button>(R.id.btnConfirmCancel)
+
+        if (tab.uri == null) {
+            tvTitle.text = "Save this note?"
+            tvMsg.text = "It hasn't been saved to a file."
+            btnPrimary.text = "Save as"
+        } else {
+            tvTitle.text = "Save changes?"
+            tvMsg.text = "Your edits to ${tab.title} aren't saved yet."
+            btnPrimary.text = "Save"
+        }
+
+        btnPrimary.setOnClickListener {
+            dialog.dismiss()
+            onSave()
+        }
+        btnDiscard.setOnClickListener {
+            dialog.dismiss()
+            onDiscard()
+        }
+        btnCancel.setOnClickListener {
+            dialog.dismiss()
+            onCancel?.invoke()
+        }
+        dialog.show()
+    }
+
+    fun toggleTabSwitcher() {
+        if (tabDropdownOverlay.visibility == View.VISIBLE) {
+            hideTabSwitcher()
+        } else {
+            showTabSwitcher()
+        }
+    }
+
     fun showTabSwitcher() {
+        if (isFindBarOpen) hideFindBar()
+        if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
         saveCurrentTabState()
         updateDropdownUI()
         tabDropdownOverlay.visibility = View.VISIBLE
+        updateHeaderUI()
     }
 
     fun hideTabSwitcher() {
         tabDropdownOverlay.visibility = View.GONE
+        updateHeaderUI()
     }
 
     private fun updateDropdownUI() {
@@ -803,8 +954,7 @@ fn main() {
     private fun bindActiveTab(tab: Tab?) {
         if (tab == null) {
             editorView.document = null
-            titleText.text = "No open files"
-            btnTabs.text = "0"
+            updateHeaderUI()
             return
         }
 
@@ -812,43 +962,142 @@ fn main() {
         editorView.selectionManager.setCursor(tab.cursorOffset, tab.document.getUtf16Length())
         editorView.setScrollOffsets(tab.scrollX, tab.scrollY)
 
-        btnTabs.text = tabManager.tabs.size.toString()
-        updateTitleUI()
-        updateModeToggleUI()
+        updateHeaderUI()
         updateStatusUI()
-        updateTabStripUI()
         editorView.invalidate()
     }
 
+    fun updateTabsUI() {
+        updateHeaderUI()
+        updateDropdownUI()
+    }
+
+    fun updateHeaderUI() {
+        val current = tabManager.activeTab
+        if (current == null) {
+            tvActiveTitle.text = "No open files"
+            dotActiveModified.visibility = View.GONE
+            iconActiveLock.visibility = View.GONE
+            pillSecond.visibility = View.GONE
+            tvTabCountChip.visibility = View.GONE
+            btnSave.visibility = View.GONE
+            modeToggleGroup.visibility = View.GONE
+            return
+        }
+
+        val tabs = tabManager.tabs
+        val activeIdx = tabManager.activeTabIndex
+
+        // 1. Active Pill
+        tvActiveTitle.text = current.title
+        dotActiveModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
+        iconActiveLock.visibility = if (current.isReadOnly) View.VISIBLE else View.GONE
+
+        // 2. Dual pills container (Spec Section 2)
+        val isLastActive = (tabs.size >= 2 && activeIdx == tabs.size - 1)
+        pillsContainer.removeAllViews()
+        if (isLastActive) {
+            pillsContainer.addView(pillSecond)
+            pillsContainer.addView(pillActive)
+        } else {
+            pillsContainer.addView(pillActive)
+            pillsContainer.addView(pillSecond)
+        }
+
+        if (tabs.size >= 2) {
+            val secondTab = if (isLastActive) tabs[activeIdx - 1] else tabs[activeIdx + 1]
+
+            tvSecondTitle.text = secondTab.title
+            dotSecondModified.visibility = if (secondTab.isModified) View.VISIBLE else View.GONE
+            iconSecondLock.visibility = if (secondTab.isReadOnly) View.VISIBLE else View.GONE
+            pillSecond.visibility = View.VISIBLE
+            pillSecond.setOnClickListener {
+                saveCurrentTabState()
+                tabManager.selectTab(secondTab)
+            }
+        } else {
+            pillSecond.visibility = View.GONE
+        }
+
+        // 3. List chip: chevron + count (only if >= 3 tabs)
+        if (tabs.size >= 3) {
+            chipTabList.visibility = View.VISIBLE
+            tvTabCountChip.text = "${tabs.size}"
+            tvTabCountChip.visibility = View.VISIBLE
+        } else {
+            chipTabList.visibility = View.GONE
+            tvTabCountChip.visibility = View.GONE
+        }
+        val isDropdownOpen = (tabDropdownOverlay.visibility == View.VISIBLE)
+        chipTabList.isSelected = isDropdownOpen
+        ivTabListChevron.setImageResource(if (isDropdownOpen) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down)
+
+        // 4. Mode toggle: [pencil | eye], hidden for read-only
+        if (current.isReadOnly) {
+            modeToggleGroup.visibility = View.GONE
+        } else {
+            modeToggleGroup.visibility = View.VISIBLE
+            if (editorView.isEditable) {
+                btnModeEdit.setBackgroundResource(R.drawable.bg_seg_left_active)
+                btnModeEdit.setColorFilter(editorView.theme.accent)
+                btnModeView.setBackgroundResource(android.R.color.transparent)
+                btnModeView.setColorFilter(editorView.theme.textSecondary)
+            } else {
+                btnModeView.setBackgroundResource(R.drawable.bg_seg_right_active)
+                btnModeView.setColorFilter(editorView.theme.accent)
+                btnModeEdit.setBackgroundResource(android.R.color.transparent)
+                btnModeEdit.setColorFilter(editorView.theme.textSecondary)
+            }
+        }
+
+        // 5. Save button: visible ONLY when document has unsaved changes
+        btnSave.visibility = if (current.isModified) View.VISIBLE else View.GONE
+
+        updateExtraKeyRowVisibility()
+    }
+
     private fun updateTitleUI() {
+        updateHeaderUI()
+    }
+
+    private fun updateModeToggleUI() {
+        updateHeaderUI()
+    }
+
+    fun switchToEditMode() {
+        val current = tabManager.activeTab
+        if (current != null && current.isReadOnly) {
+            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
+            return
+        }
+        editorView.isEditable = true
+        editorView.requestFocus()
+        editorView.showKeyboard()
+        updateHeaderUI()
+    }
+
+    fun switchToViewMode() {
+        editorView.isEditable = false
+        editorView.hideKeyboard()
+        updateHeaderUI()
+    }
+
+    fun saveActiveTabOrSaveAs() {
         val current = tabManager.activeTab ?: return
-        titleText.text = current.title
-        dotModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
-        iconReadOnly.visibility = if (current.isReadOnly) View.VISIBLE else View.GONE
-        updateTabStripUI()
+        if (current.uri == null) {
+            pendingSaveAsTab = current
+            isPendingCloseAfterSave = false
+            saveDocumentLauncher.launch("${current.title}.txt")
+        } else {
+            saveTabToUri(current, current.uri!!)
+        }
     }
 
     private fun updateExtraKeyRowVisibility() {
         val current = tabManager.activeTab
-        val shouldShow = isImeVisible && editorView.isEditable && (current?.isReadOnly != true)
+        val dockedBarOpen = (isFindBarOpen || (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE))
+        val shouldShow = isImeVisible && editorView.isEditable && (current?.isReadOnly != true) && !dockedBarOpen
         extraKeyRow.visibility = if (shouldShow) View.VISIBLE else View.GONE
-    }
-
-    private fun updateModeToggleUI() {
-        val current = tabManager.activeTab
-        if (current != null && current.isReadOnly) {
-            btnModeToggle.visibility = View.GONE
-        } else {
-            btnModeToggle.visibility = View.VISIBLE
-            if (editorView.isEditable) {
-                btnModeToggle.setImageResource(R.drawable.ic_mode_view)
-                btnModeToggle.contentDescription = "Switch to view mode"
-            } else {
-                btnModeToggle.setImageResource(R.drawable.ic_mode_edit)
-                btnModeToggle.contentDescription = "Switch to edit mode"
-            }
-        }
-        updateExtraKeyRowVisibility()
     }
 
     private fun updateStatusUI(line: Int = 0, col: Int = 0, selectionLen: Int = 0) {
@@ -884,9 +1133,6 @@ fn main() {
         editorView.useSpacesForTab = settingsStore.useSpacesForTab
         editorView.theme = EditorTheme.resolve(this, settingsStore.theme)
 
-        tabStripScrollView.visibility = if (settingsStore.tabStripEnabled) View.VISIBLE else View.GONE
-        updateTabStripUI()
-
         extraKeyRow.configureKeys(settingsStore.keyRowKeys)
 
         if (settingsStore.keepScreenOn) {
@@ -903,226 +1149,307 @@ fn main() {
         } else {
             insetsController.show(WindowInsetsCompat.Type.systemBars())
         }
+        updateHeaderUI()
         editorView.invalidate()
-    }
-
-    private fun updateTabStripUI() {
-        if (!::settingsStore.isInitialized || !settingsStore.tabStripEnabled) return
-        tabStripContainer.removeAllViews()
-        val active = tabManager.activeTab
-
-        for (tab in tabManager.tabs) {
-            val isActive = tab == active
-            val chip = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                val bgRes = if (isActive) Color.parseColor("#2E2E3E") else Color.parseColor("#222222")
-                setBackgroundColor(bgRes)
-                setPadding(dpToPx(10), dpToPx(4), dpToPx(8), dpToPx(4))
-
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.MATCH_PARENT
-                ).apply {
-                    marginEnd = dpToPx(4)
-                }
-                layoutParams = lp
-
-                setOnClickListener {
-                    if (tab != tabManager.activeTab) {
-                        saveCurrentTabState()
-                        tabManager.selectTab(tab)
-                    }
-                }
-            }
-
-            val tvTitle = TextView(this).apply {
-                text = tab.title
-                textSize = 12f
-                setTextColor(if (isActive) Color.parseColor("#BB86FC") else Color.parseColor("#CCCCCC"))
-            }
-            chip.addView(tvTitle)
-
-            if (tab.isModified) {
-                val tvDot = TextView(this).apply {
-                    text = " ●"
-                    textSize = 10f
-                    setTextColor(Color.parseColor("#FFA000"))
-                }
-                chip.addView(tvDot)
-            }
-
-            val btnClose = TextView(this).apply {
-                text = " ×"
-                textSize = 14f
-                setTextColor(Color.parseColor("#888888"))
-                setPadding(dpToPx(4), 0, dpToPx(2), 0)
-                setOnClickListener {
-                    requestCloseTab(tab)
-                }
-            }
-            chip.addView(btnClose)
-
-            tabStripContainer.addView(chip)
-        }
     }
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
-    fun showEncodingDialog() {
-        val currentTab = tabManager.activeTab ?: return
-        val doc = currentTab.document
+    fun showDocumentSheet() {
+        val activeTab = tabManager.activeTab ?: return
+        val doc = activeTab.document
         if (!doc.isValid) return
 
-        val currentEncoding = doc.getEncoding()
-        val encodings = arrayOf("UTF-8", "UTF-16LE", "UTF-16BE", "Windows-1252")
-        val displayNames = arrayOf<CharSequence>(
-            "UTF-8",
-            "UTF-16 LE",
-            "UTF-16 BE",
-            "Latin-1 (Windows-1252)"
-        )
-        var selectedIdx = encodings.indexOfFirst { it.equals(currentEncoding, ignoreCase = true) }.coerceAtLeast(0)
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_document, null)
+        dialog.setContentView(view)
+        dialog.window?.setDimAmount(0.5f)
+        (view.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Encoding")
-            .setSingleChoiceItems(displayNames, selectedIdx) { _: DialogInterface, which: Int ->
-                selectedIdx = which
+        val tvEnc = view.findViewById<TextView>(R.id.tvDocEncodingValue)
+        val tvLine = view.findViewById<TextView>(R.id.tvDocLineEndingValue)
+        val tvSyn = view.findViewById<TextView>(R.id.tvDocSyntaxValue)
+
+        tvEnc.text = doc.getEncoding()
+        tvLine.text = if (doc.getLineEnding() == "\r\n") "CRLF" else if (doc.getLineEnding() == "\r") "CR" else "LF"
+        tvSyn.text = doc.getLanguage()
+
+        view.findViewById<View>(R.id.rowDocEncoding).setOnClickListener {
+            dialog.dismiss()
+            showEncodingSheet()
+        }
+        view.findViewById<View>(R.id.rowDocLineEnding).setOnClickListener {
+            dialog.dismiss()
+            showLineEndingSheet()
+        }
+        view.findViewById<View>(R.id.rowDocSyntax).setOnClickListener {
+            dialog.dismiss()
+            showSyntaxSheet()
+        }
+        currentBottomSheet = dialog
+        dialog.setOnDismissListener { if (currentBottomSheet == dialog) currentBottomSheet = null }
+        dialog.show()
+    }
+
+    fun showEncodingDialog() {
+        showEncodingSheet()
+    }
+
+    fun showEncodingSheet() {
+        val activeTab = tabManager.activeTab ?: return
+        val doc = activeTab.document
+        if (!doc.isValid) return
+
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_encoding, null)
+        dialog.setContentView(view)
+        dialog.window?.setDimAmount(0.5f)
+        (view.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+
+        val btnSegReopen = view.findViewById<TextView>(R.id.btnSegReopen)
+        val btnSegConvert = view.findViewById<TextView>(R.id.btnSegConvert)
+        val tvHelper = view.findViewById<TextView>(R.id.tvEncodingHelper)
+
+        var isReopenMode = activeTab.uri != null
+        if (activeTab.uri == null) {
+            btnSegReopen.visibility = View.GONE
+            isReopenMode = false
+        }
+
+        fun updateModeSegments() {
+            if (isReopenMode) {
+                btnSegReopen.setBackgroundResource(R.drawable.bg_seg_left_active)
+                btnSegReopen.setTextColor(editorView.theme.accent)
+                btnSegConvert.setBackgroundResource(android.R.color.transparent)
+                btnSegConvert.setTextColor(editorView.theme.textSecondary)
+                tvHelper.text = "Reload the file, reading it with the encoding you pick."
+            } else {
+                btnSegConvert.setBackgroundResource(R.drawable.bg_seg_right_active)
+                btnSegConvert.setTextColor(editorView.theme.accent)
+                btnSegReopen.setBackgroundResource(android.R.color.transparent)
+                btnSegReopen.setTextColor(editorView.theme.textSecondary)
+                tvHelper.text = "Keep the text and save it in the encoding you pick."
             }
-            .setPositiveButton("Convert to") { _: DialogInterface, _ ->
-                val chosen = encodings[selectedIdx]
-                doc.setEncoding(chosen)
-                updateStatusUI()
-                updateTitleUI()
-                Toast.makeText(this, "Encoding converted to $chosen", Toast.LENGTH_SHORT).show()
-            }
-            .setNeutralButton("Reopen with") { _: DialogInterface, _ ->
-                val chosen = encodings[selectedIdx]
-                val uri = currentTab.uri
-                if (uri != null) {
-                    try {
-                        val newDoc = DocumentWrapper.openUri(this, uri)
-                        newDoc.setEncoding(chosen)
-                        currentTab.document.close()
-                        currentTab.document = newDoc
-                        editorView.document = newDoc
-                        Toast.makeText(this, "Reopened with $chosen", Toast.LENGTH_SHORT).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(this, "Failed to reopen: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
+        }
+        updateModeSegments()
+
+        btnSegReopen.setOnClickListener {
+            isReopenMode = true
+            updateModeSegments()
+        }
+        btnSegConvert.setOnClickListener {
+            isReopenMode = false
+            updateModeSegments()
+        }
+
+        val currentEncoding = doc.getEncoding().uppercase()
+        view.findViewById<View>(R.id.checkEncUtf8).visibility =
+            if (currentEncoding.contains("UTF-8")) View.VISIBLE else View.GONE
+        view.findViewById<View>(R.id.checkEncUtf16Le).visibility =
+            if (currentEncoding.contains("UTF-16LE") || currentEncoding.contains("UTF-16 LE")) View.VISIBLE else View.GONE
+        view.findViewById<View>(R.id.checkEncUtf16Be).visibility =
+            if (currentEncoding.contains("UTF-16BE") || currentEncoding.contains("UTF-16 BE")) View.VISIBLE else View.GONE
+        view.findViewById<View>(R.id.checkEncLatin1).visibility =
+            if (currentEncoding.contains("1252") || currentEncoding.contains("LATIN")) View.VISIBLE else View.GONE
+
+        fun applyEncodingChoice(chosen: String) {
+            if (isReopenMode) {
+                if (activeTab.isModified) {
+                    showConfirmCloseDialog(
+                        tab = activeTab,
+                        onSave = {
+                            activeTab.uri?.let { saveTabToUri(activeTab, it) }
+                            reopenWithEncoding(activeTab, chosen)
+                            dialog.dismiss()
+                        },
+                        onDiscard = {
+                            reopenWithEncoding(activeTab, chosen)
+                            dialog.dismiss()
+                        }
+                    )
                 } else {
-                    doc.setEncoding(chosen)
-                    Toast.makeText(this, "Encoding set to $chosen", Toast.LENGTH_SHORT).show()
+                    reopenWithEncoding(activeTab, chosen)
+                    dialog.dismiss()
                 }
+            } else {
+                doc.setEncoding(chosen)
+                doc.setModified(true)
                 updateStatusUI()
-                editorView.invalidate()
+                updateHeaderUI()
+                dialog.dismiss()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
 
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#BB86FC"))
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(Color.parseColor("#BB86FC"))
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+        view.findViewById<View>(R.id.rowEncUtf8).setOnClickListener { applyEncodingChoice("UTF-8") }
+        view.findViewById<View>(R.id.rowEncUtf16Le).setOnClickListener { applyEncodingChoice("UTF-16LE") }
+        view.findViewById<View>(R.id.rowEncUtf16Be).setOnClickListener { applyEncodingChoice("UTF-16BE") }
+        view.findViewById<View>(R.id.rowEncLatin1).setOnClickListener { applyEncodingChoice("Windows-1252") }
+
+        currentBottomSheet = dialog
+        dialog.setOnDismissListener { if (currentBottomSheet == dialog) currentBottomSheet = null }
+        dialog.show()
+    }
+
+    private fun reopenWithEncoding(tab: Tab, encoding: String) {
+        val uri = tab.uri ?: return
+        try {
+            val newDoc = DocumentWrapper.openUri(this, uri)
+            newDoc.setEncoding(encoding)
+            tab.document.close()
+            tab.document = newDoc
+            editorView.document = newDoc
+            updateStatusUI()
+            updateHeaderUI()
+            editorView.invalidate()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Failed to reopen: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun showLineEndingDialog() {
-        val currentTab = tabManager.activeTab ?: return
-        val doc = currentTab.document
+        showLineEndingSheet()
+    }
+
+    fun showLineEndingSheet() {
+        val activeTab = tabManager.activeTab ?: return
+        val doc = activeTab.document
         if (!doc.isValid) return
 
-        val lineEndings = arrayOf("LF", "CRLF", "CR")
-        val displayNames = arrayOf<CharSequence>(
-            "LF (\\n) — Unix / macOS",
-            "CRLF (\\r\\n) — Windows",
-            "CR (\\r) — Classic Mac"
-        )
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_line_ending, null)
+        dialog.setContentView(view)
+        dialog.window?.setDimAmount(0.5f)
+        (view.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+
         val currentStr = doc.getLineEnding()
-        val currentEnding = when (currentStr) {
-            "\r\n" -> "CRLF"
-            "\r" -> "CR"
-            else -> "LF"
+        val checkLf = view.findViewById<View>(R.id.checkLineEndingLf)
+        val checkCrlf = view.findViewById<View>(R.id.checkLineEndingCrlf)
+        val checkCr = view.findViewById<View>(R.id.checkLineEndingCr)
+
+        checkLf.visibility = if (currentStr != "\r\n" && currentStr != "\r") View.VISIBLE else View.GONE
+        checkCrlf.visibility = if (currentStr == "\r\n") View.VISIBLE else View.GONE
+        checkCr.visibility = if (currentStr == "\r") View.VISIBLE else View.GONE
+
+        fun applyEnding(ending: String) {
+            doc.convertLineEndings(ending)
+            editorView.onTextOrSelectionChanged()
+            updateStatusUI()
+            updateHeaderUI()
+            dialog.dismiss()
         }
-        val selectedIdx = lineEndings.indexOf(currentEnding).coerceAtLeast(0)
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Line Ending")
-            .setSingleChoiceItems(displayNames, selectedIdx) { d: DialogInterface, which: Int ->
-                val chosen = lineEndings[which]
-                doc.convertLineEndings(chosen)
-                editorView.onTextOrSelectionChanged()
-                updateStatusUI()
-                updateTitleUI()
-                d.dismiss()
-                Toast.makeText(this, "Converted line endings to $chosen", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        view.findViewById<View>(R.id.rowLineEndingLf).setOnClickListener { applyEnding("LF") }
+        view.findViewById<View>(R.id.rowLineEndingCrlf).setOnClickListener { applyEnding("CRLF") }
+        view.findViewById<View>(R.id.rowLineEndingCr).setOnClickListener { applyEnding("CR") }
 
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+        currentBottomSheet = dialog
+        dialog.setOnDismissListener { if (currentBottomSheet == dialog) currentBottomSheet = null }
+        dialog.show()
     }
 
     fun showLanguageDialog() {
-        val currentTab = tabManager.activeTab ?: return
-        val doc = currentTab.document
-        if (!doc.isValid) return
-
-        val languages = arrayOf<CharSequence>(
-            "Auto-detect",
-            "Plain Text",
-            "Rust",
-            "Kotlin / Java",
-            "Python",
-            "JavaScript",
-            "C / C++",
-            "JSON",
-            "Markdown",
-            "XML / HTML",
-            "YAML / INI",
-            "Shell"
-        )
-        val currentLang = doc.getLanguage()
-        val selectedIdx = languages.indexOfFirst { it.toString().equals(currentLang, ignoreCase = true) }.coerceAtLeast(1)
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Syntax Highlighting")
-            .setSingleChoiceItems(languages, selectedIdx) { d: DialogInterface, which: Int ->
-                val chosen = languages[which].toString()
-                if (chosen == "Auto-detect") {
-                    val detected = doc.autoDetectLanguage(currentTab.title)
-                    Toast.makeText(this, "Language: $detected", Toast.LENGTH_SHORT).show()
-                } else {
-                    doc.setLanguage(chosen)
-                    Toast.makeText(this, "Language: $chosen", Toast.LENGTH_SHORT).show()
-                }
-                updateStatusUI()
-                editorView.invalidate()
-                d.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+        showSyntaxSheet()
     }
 
-    fun showThemeDialog() {
-        val themes = arrayOf<CharSequence>("Dark", "AMOLED Black", "Light", "Follow System")
-        val themeIds = arrayOf("dark", "amoled", "light", "system")
-        val currentId = editorView.theme.id
-        val selectedIdx = themeIds.indexOf(currentId).coerceAtLeast(0)
+    fun showSyntaxSheet() {
+        val activeTab = tabManager.activeTab ?: return
+        val doc = activeTab.document
+        if (!doc.isValid) return
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Theme")
-            .setSingleChoiceItems(themes, selectedIdx) { d: DialogInterface, which: Int ->
-                val chosenId = themeIds[which]
-                editorView.theme = com.texto.theme.EditorTheme.resolve(this, chosenId)
-                editorView.invalidate()
-                d.dismiss()
-                Toast.makeText(this, "Theme: ${themes[which]}", Toast.LENGTH_SHORT).show()
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_syntax, null)
+        dialog.setContentView(view)
+        dialog.window?.setDimAmount(0.5f)
+        (view.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+
+        val currentLang = doc.getLanguage()
+        val options = listOf(
+            "Auto-detect" to "auto",
+            "Plain text" to "Plain text",
+            "Rust" to "rust",
+            "Kotlin / Java" to "kotlin",
+            "Python" to "python",
+            "JavaScript" to "javascript",
+            "C / C++" to "cpp",
+            "JSON" to "json",
+            "Markdown" to "markdown",
+            "XML / HTML" to "xml",
+            "YAML / INI" to "yaml",
+            "Shell" to "bash"
+        )
+
+        val rv = view.findViewById<RecyclerView>(R.id.rvSyntaxList)
+        rv.layoutManager = LinearLayoutManager(this)
+        rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val v = layoutInflater.inflate(R.layout.item_sheet_pick, parent, false)
+                return object : RecyclerView.ViewHolder(v) {}
             }
-            .setNegativeButton("Cancel", null)
-            .show()
 
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val (display, key) = options[position]
+                val tvTitle = holder.itemView.findViewById<TextView>(R.id.tvOptionTitle)
+                val ivCheck = holder.itemView.findViewById<ImageView>(R.id.ivOptionCheck)
+
+                tvTitle.text = display
+                val isSelected = if (key == "auto") false else display.equals(currentLang, ignoreCase = true) || key.equals(currentLang, ignoreCase = true)
+                ivCheck.visibility = if (isSelected) View.VISIBLE else View.GONE
+
+                holder.itemView.setOnClickListener {
+                    if (key == "auto") {
+                        doc.autoDetectLanguage(activeTab.title)
+                    } else {
+                        doc.setLanguage(key)
+                    }
+                    updateStatusUI()
+                    editorView.invalidate()
+                    dialog.dismiss()
+                }
+            }
+
+            override fun getItemCount(): Int = options.size
+        }
+
+        currentBottomSheet = dialog
+        dialog.setOnDismissListener { if (currentBottomSheet == dialog) currentBottomSheet = null }
+        dialog.show()
+    }
+
+    fun showGotoLineDialog() {
+        showGotoLineBar()
+    }
+
+    fun showGotoLineBar() {
+        if (isFindBarOpen) hideFindBar()
+        val totalLines = tabManager.activeTab?.document?.getLineCount() ?: 1
+        tvGotoHelper.text = if (totalLines == 1) "File has 1 line" else "File has %,d lines".format(totalLines)
+
+        gotoLineBar.visibility = View.VISIBLE
+        etGotoLine.setText("")
+        etGotoLine.requestFocus()
+
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(etGotoLine, InputMethodManager.SHOW_IMPLICIT)
+        updateExtraKeyRowVisibility()
+    }
+
+    fun hideGotoLineBar() {
+        gotoLineBar.visibility = View.GONE
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(etGotoLine.windowToken, 0)
+        editorView.requestFocus()
+        updateExtraKeyRowVisibility()
+    }
+
+    private fun performGotoLine() {
+        val text = etGotoLine.text.toString().trim()
+        if (text.isNotEmpty()) {
+            val parts = text.split(":")
+            val line1 = parts.getOrNull(0)?.toIntOrNull() ?: 1
+            val col1 = if (parts.size > 1) parts[1].toIntOrNull() ?: 1 else 1
+            editorView.gotoLine(line1, col1)
+        }
+        hideGotoLineBar()
     }
 
     internal var lastOverflowPopupView: View? = null
@@ -1130,14 +1457,14 @@ fn main() {
     private fun showOverflowMenu(anchor: View) {
         val popupView = LayoutInflater.from(this).inflate(R.layout.popup_overflow_menu, null)
         lastOverflowPopupView = popupView
-        val popupWidth = dpToPx(220)
+        val popupWidth = dpToPx(190)
         val popupWindow = PopupWindow(
             popupView,
             popupWidth,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             true
         ).apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dpToPx(8).toFloat()
             isOutsideTouchable = true
             isFocusable = true
@@ -1147,6 +1474,16 @@ fn main() {
             popupWindow.dismiss()
             action()
         }
+
+        val hasHardwareKeyboard = resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY ||
+                (resources.configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO)
+        val scVis = if (hasHardwareKeyboard) View.VISIBLE else View.GONE
+        popupView.findViewById<View>(R.id.shortcutNewTab)?.visibility = scVis
+        popupView.findViewById<View>(R.id.shortcutOpen)?.visibility = scVis
+        popupView.findViewById<View>(R.id.shortcutSaveAs)?.visibility = scVis
+        popupView.findViewById<View>(R.id.shortcutFind)?.visibility = scVis
+        popupView.findViewById<View>(R.id.shortcutReplace)?.visibility = scVis
+        popupView.findViewById<View>(R.id.shortcutGotoLine)?.visibility = scVis
 
         popupView.findViewById<View>(R.id.menuNewTab).setOnClickListener {
             dismissAnd {
@@ -1161,19 +1498,6 @@ fn main() {
             }
         }
 
-        popupView.findViewById<View>(R.id.menuSave).setOnClickListener {
-            dismissAnd {
-                val current = tabManager.activeTab ?: return@dismissAnd
-                if (current.uri != null) {
-                    saveTabToUri(current, current.uri!!)
-                } else {
-                    pendingSaveAsTab = current
-                    isPendingCloseAfterSave = false
-                    saveDocumentLauncher.launch("${current.title}.txt")
-                }
-            }
-        }
-
         popupView.findViewById<View>(R.id.menuSaveAs).setOnClickListener {
             dismissAnd {
                 val current = tabManager.activeTab ?: return@dismissAnd
@@ -1181,100 +1505,6 @@ fn main() {
                 isPendingCloseAfterSave = false
                 saveDocumentLauncher.launch("${current.title}.txt")
             }
-        }
-
-        val outValue = TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
-        val selectableBgRes = outValue.resourceId
-
-        fun setMenuItemState(
-            layoutId: Int,
-            titleId: Int,
-            shortcutId: Int?,
-            enabled: Boolean,
-            action: () -> Unit
-        ) {
-            val layout = popupView.findViewById<LinearLayout>(layoutId) ?: return
-            val title = popupView.findViewById<TextView>(titleId)
-            val shortcut = shortcutId?.let { popupView.findViewById<TextView>(it) }
-
-            layout.isEnabled = enabled
-            layout.isFocusable = enabled
-
-            if (enabled) {
-                if (selectableBgRes != 0) {
-                    layout.setBackgroundResource(selectableBgRes)
-                }
-                title?.setTextColor(Color.parseColor("#E0E0E0"))
-                shortcut?.setTextColor(Color.parseColor("#888888"))
-                layout.setOnClickListener {
-                    dismissAnd(action)
-                }
-            } else {
-                layout.setOnClickListener(null)
-                layout.isClickable = false
-                layout.background = null
-                title?.setTextColor(Color.parseColor("#555555"))
-                shortcut?.setTextColor(Color.parseColor("#444444"))
-            }
-        }
-
-        val activeTab = tabManager.activeTab
-        val isEditable = editorView.isEditable && (activeTab?.isReadOnly != true)
-        val hasSelection = editorView.selectionManager.hasSelection
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val hasClipText = clipboard?.hasPrimaryClip() == true &&
-            (clipboard.primaryClip?.let { it.itemCount > 0 && !it.getItemAt(0)?.text.isNullOrEmpty() } == true)
-
-        val canUndo = isEditable && (editorView.document?.canUndo() == true)
-        val canRedo = isEditable && (editorView.document?.canRedo() == true)
-        val canCut = isEditable && hasSelection
-        val canCopy = hasSelection
-        val canPaste = isEditable && hasClipText
-
-        setMenuItemState(
-            R.id.menuUndo,
-            R.id.tvMenuUndoTitle,
-            R.id.tvMenuUndoShortcut,
-            canUndo
-        ) {
-            editorView.undo()
-        }
-
-        setMenuItemState(
-            R.id.menuRedo,
-            R.id.tvMenuRedoTitle,
-            R.id.tvMenuRedoShortcut,
-            canRedo
-        ) {
-            editorView.redo()
-        }
-
-        setMenuItemState(
-            R.id.menuCut,
-            R.id.tvMenuCutTitle,
-            R.id.tvMenuCutShortcut,
-            canCut
-        ) {
-            editorView.cutSelection()
-        }
-
-        setMenuItemState(
-            R.id.menuCopy,
-            R.id.tvMenuCopyTitle,
-            R.id.tvMenuCopyShortcut,
-            canCopy
-        ) {
-            editorView.copySelection()
-        }
-
-        setMenuItemState(
-            R.id.menuPaste,
-            R.id.tvMenuPasteTitle,
-            R.id.tvMenuPasteShortcut,
-            canPaste
-        ) {
-            editorView.pasteFromClipboard()
         }
 
         popupView.findViewById<View>(R.id.menuFind).setOnClickListener {
@@ -1291,31 +1521,13 @@ fn main() {
 
         popupView.findViewById<View>(R.id.menuGotoLine).setOnClickListener {
             dismissAnd {
-                showGotoLineDialog()
+                showGotoLineBar()
             }
         }
 
-        popupView.findViewById<View>(R.id.menuTheme).setOnClickListener {
+        popupView.findViewById<View>(R.id.menuDocument).setOnClickListener {
             dismissAnd {
-                showThemeDialog()
-            }
-        }
-
-        popupView.findViewById<View>(R.id.menuSyntax).setOnClickListener {
-            dismissAnd {
-                showLanguageDialog()
-            }
-        }
-
-        popupView.findViewById<View>(R.id.menuEncoding).setOnClickListener {
-            dismissAnd {
-                showEncodingDialog()
-            }
-        }
-
-        popupView.findViewById<View>(R.id.menuLineEnding).setOnClickListener {
-            dismissAnd {
-                showLineEndingDialog()
+                showDocumentSheet()
             }
         }
 
@@ -1330,11 +1542,11 @@ fn main() {
     }
 
     fun showFindBar(expandReplace: Boolean = false) {
+        if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
         isFindBarOpen = true
         isReplaceModeExpanded = expandReplace
         findReplaceBar.visibility = View.VISIBLE
         replaceRow.visibility = if (expandReplace) View.VISIBLE else View.GONE
-        btnToggleReplaceMode.text = if (expandReplace) "▲ Find only" else "⇄ Replace"
 
         // Pre-fill selection if available
         if (editorView.selectionManager.hasSelection) {
@@ -1354,6 +1566,7 @@ fn main() {
             etFindQuery.requestFocus()
         }
 
+        updateExtraKeyRowVisibility()
         executeSearch()
     }
 
@@ -1364,6 +1577,7 @@ fn main() {
         editorView.activeSearchMatchIndex = -1
         currentMatches = emptyList()
         currentMatchIndex = -1
+        updateExtraKeyRowVisibility()
         editorView.requestFocus()
     }
 
@@ -1506,53 +1720,29 @@ fn main() {
         }
     }
 
-    fun showGotoLineDialog() {
-        val currentDoc = tabManager.activeTab?.document ?: return
-        val totalLines = currentDoc.getLineCount()
-
-        val dialogView = layoutInflater.inflate(R.layout.dialog_goto_line, null)
-        val etGotoLine = dialogView.findViewById<EditText>(R.id.etGotoLine)
-        val tvGotoLineHint = dialogView.findViewById<TextView>(R.id.tvGotoLineHint)
-        tvGotoLineHint.text = "Lines 1 to $totalLines"
-
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setView(dialogView)
-            .setPositiveButton("Go") { _, _ ->
-                processGotoLine(etGotoLine.text.toString())
-            }
-            .setNegativeButton("Cancel", null)
-            .create()
-
-        etGotoLine.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_GO ||
-                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            ) {
-                processGotoLine(etGotoLine.text.toString())
-                dialog.dismiss()
-                true
-            } else {
-                false
-            }
-        }
-
-        dialog.show()
-        etGotoLine.requestFocus()
-    }
-
-    private fun processGotoLine(input: String) {
-        val trimmed = input.trim()
-        if (trimmed.isEmpty()) return
-        val parts = trimmed.split(":")
-        val line = parts[0].toIntOrNull() ?: return
-        val col = if (parts.size > 1) parts[1].toIntOrNull() ?: 1 else 1
-        editorView.gotoLine(line, col)
-    }
-
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                if (isFindBarOpen) {
-                    hideFindBar()
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    if (tabDropdownOverlay.visibility == View.VISIBLE) {
+                        hideTabSwitcher()
+                        return true
+                    }
+                    if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) {
+                        hideGotoLineBar()
+                        return true
+                    }
+                    if (isFindBarOpen) {
+                        hideFindBar()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_F3 -> {
+                    if (event.isShiftPressed) {
+                        findPrev()
+                    } else {
+                        findNext()
+                    }
                     return true
                 }
             }
@@ -1568,6 +1758,10 @@ fn main() {
                     }
                     KeyEvent.KEYCODE_G -> {
                         showGotoLineDialog()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_L -> {
+                        editorView.selectLine()
                         return true
                     }
                     KeyEvent.KEYCODE_T -> {

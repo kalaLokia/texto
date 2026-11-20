@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/findReplaceBar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#202020"
+    android:background="@color/surface"
     android:elevation="6dp"
     android:orientation="vertical"
     android:padding="8dp"
@@ -23,13 +24,13 @@
             android:layout_weight="1"
             android:background="@drawable/bg_search_input"
             android:fontFamily="monospace"
-            android:hint="Find"
+            android:hint="pattern"
             android:imeOptions="actionNext"
             android:inputType="textNoSuggestions"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:singleLine="true"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#777777"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
             android:textSize="13sp" />
 
         <TextView
@@ -39,46 +40,45 @@
             android:fontFamily="monospace"
             android:paddingHorizontal="8dp"
             android:text="0/0"
-            android:textColor="#AAAAAA"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
-        <TextView
+        <ImageView
             android:id="@+id/btnFindPrev"
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:background="@drawable/bg_search_button"
             android:contentDescription="Previous match"
-            android:gravity="center"
-            android:text="▲"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_chevron_up"
+            app:tint="@color/text_primary" />
 
-        <TextView
+        <ImageView
             android:id="@+id/btnFindNext"
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_search_button"
             android:contentDescription="Next match"
-            android:gravity="center"
-            android:text="▼"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_chevron_down"
+            app:tint="@color/text_primary" />
 
     </LinearLayout>
 
-    <!-- Inline Regex Error label (visible only on regex error) -->
+    <!-- Inline Regex Error label (Spec Section 9: red outline + inline message) -->
     <TextView
         android:id="@+id/tvRegexError"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="2dp"
+        android:paddingTop="3dp"
+        android:paddingStart="4dp"
         android:text="Unclosed group. Check your pattern."
-        android:textColor="#FF5252"
+        android:textColor="@color/danger"
         android:textSize="11sp"
         android:visibility="gone" />
 
-    <!-- Row 2: Replace Input + Replace Button + Replace All Button (Visible in expanded mode) -->
+    <!-- Row 2: Replace Input + Replace Button + Replace All Button (Visible in Replace mode) -->
     <LinearLayout
         android:id="@+id/replaceRow"
         android:layout_width="match_parent"
@@ -95,40 +95,44 @@
             android:layout_weight="1"
             android:background="@drawable/bg_search_input"
             android:fontFamily="monospace"
-            android:hint="Replace"
+            android:hint="replacement"
             android:imeOptions="actionDone"
             android:inputType="textNoSuggestions"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:singleLine="true"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#777777"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
             android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnReplaceSingle"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:text="Replace"
-            android:textColor="#BB86FC"
-            android:textSize="12sp" />
+            android:textColor="@color/accent"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnReplaceAll"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:text="All"
-            android:textColor="#BB86FC"
-            android:textSize="12sp" />
+            android:textColor="@color/accent"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 
-    <!-- Row 3: Toggles [Aa], [Word], [.*], Expand/Collapse Replace, Close [✕] -->
+    <!-- Row 3: Toggles [Aa], [Word], [.*], Close [x] (Spec Section 9) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="32dp"
@@ -187,31 +191,17 @@
             android:layout_height="1dp"
             android:layout_weight="1" />
 
-        <TextView
-            android:id="@+id/btnToggleReplaceMode"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:background="@drawable/bg_search_button"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:text="⇄ Replace"
-            android:textColor="#BB86FC"
-            android:textSize="12sp" />
-
-        <TextView
+        <ImageView
             android:id="@+id/btnCloseFind"
             android:layout_width="32dp"
             android:layout_height="28dp"
-            android:layout_marginStart="6dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:text="✕"
-            android:textColor="#AAAAAA"
-            android:textSize="16sp" />
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close"
+            android:contentDescription="Close search"
+            app:tint="@color/text_primary" />
 
     </LinearLayout>
 

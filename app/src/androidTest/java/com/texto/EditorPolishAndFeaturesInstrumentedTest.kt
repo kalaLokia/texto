@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageButton
 import android.widget.TextView
@@ -87,40 +90,42 @@ class EditorPolishAndFeaturesInstrumentedTest {
     fun testTopBarLayoutAndDotModified() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val titleContainer = activity.findViewById<View>(R.id.titleContainer)
-                val titleText = activity.findViewById<TextView>(R.id.titleText)
-                val dotModified = activity.findViewById<TextView>(R.id.dotModified)
-                val btnModeToggle = activity.findViewById<ImageButton>(R.id.btnModeToggle)
-                val btnTabs = activity.findViewById<TextView>(R.id.btnTabs)
-                val btnMore = activity.findViewById<ImageButton>(R.id.btnMore)
+                val pillActive = activity.findViewById<View>(R.id.pillActive)
+                val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
+                val dotActiveModified = activity.findViewById<View>(R.id.dotActiveModified)
+                val modeToggleGroup = activity.findViewById<View>(R.id.modeToggleGroup)
+                val btnSave = activity.findViewById<View>(R.id.btnSave)
+                val btnMore = activity.findViewById<View>(R.id.btnMore)
 
-                assertNotNull(titleContainer)
-                assertNotNull(titleText)
-                assertNotNull(dotModified)
-                assertNotNull(btnModeToggle)
-                assertNotNull(btnTabs)
+                assertNotNull(pillActive)
+                assertNotNull(tvActiveTitle)
+                assertNotNull(dotActiveModified)
+                assertNotNull(modeToggleGroup)
+                assertNotNull(btnSave)
                 assertNotNull(btnMore)
 
-                // Clean doc: dotModified must be GONE
-                assertEquals(View.GONE, dotModified.visibility)
+                // Clean doc: dotActiveModified & btnSave must be GONE
+                assertEquals(View.GONE, dotActiveModified.visibility)
+                assertEquals(View.GONE, btnSave.visibility)
 
-                // In edit mode: btnModeToggle is visible
-                assertEquals(View.VISIBLE, btnModeToggle.visibility)
+                // In edit mode: modeToggleGroup is visible
+                assertEquals(View.VISIBLE, modeToggleGroup.visibility)
 
-                // Modify document -> dotModified must become VISIBLE
+                // Modify document -> dotActiveModified and btnSave must become VISIBLE
                 val activeTab = activity.tabManager.activeTab
                 assertNotNull(activeTab)
                 activeTab!!.document.insert(0, "// modified\n")
 
                 activity.findViewById<EditorView>(R.id.editorView).onTextOrSelectionChanged()
-                assertEquals(View.VISIBLE, dotModified.visibility)
+                assertEquals(View.VISIBLE, dotActiveModified.visibility)
+                assertEquals(View.VISIBLE, btnSave.visibility)
 
                 // Mode toggle to view mode
-                btnModeToggle.performClick()
+                modeToggleGroup.performClick()
                 assertFalse(activity.findViewById<EditorView>(R.id.editorView).isEditable)
 
                 // Mode toggle back to edit mode
-                btnModeToggle.performClick()
+                modeToggleGroup.performClick()
                 assertTrue(activity.findViewById<EditorView>(R.id.editorView).isEditable)
             }
         }
@@ -174,65 +179,173 @@ class EditorPolishAndFeaturesInstrumentedTest {
     }
 
     @Test
-    fun testOverflowMenuCopyPasteDisabledAndEnabledStates() {
+    fun testOverflowMenuStrict8ItemsAndDocumentSheet() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                val btnMore = activity.findViewById<View>(R.id.btnMore)
+                assertNotNull(btnMore)
 
-                val editorView = activity.findViewById<EditorView>(R.id.editorView)
-                val btnMore = activity.findViewById<ImageButton>(R.id.btnMore)
-
-                // 1. No selection and empty clipboard -> Copy, Cut, Paste must be disabled and greyed out
-                editorView.clearSelection()
                 btnMore.performClick()
 
-                val popup1 = activity.lastOverflowPopupView
-                assertNotNull(popup1)
-                val menuCopy1 = popup1!!.findViewById<View>(R.id.menuCopy)
-                val menuCut1 = popup1.findViewById<View>(R.id.menuCut)
-                val menuPaste1 = popup1.findViewById<View>(R.id.menuPaste)
-                val tvCopyTitle1 = popup1.findViewById<TextView>(R.id.tvMenuCopyTitle)
-                val tvCutTitle1 = popup1.findViewById<TextView>(R.id.tvMenuCutTitle)
-                val tvPasteTitle1 = popup1.findViewById<TextView>(R.id.tvMenuPasteTitle)
+                val popup = activity.lastOverflowPopupView
+                assertNotNull("Overflow popup should open", popup)
 
-                assertFalse("Copy should be disabled without selection", menuCopy1.isClickable)
-                assertFalse("Cut should be disabled without selection", menuCut1.isClickable)
-                assertFalse("Paste should be disabled without clipboard text", menuPaste1.isClickable)
-                assertEquals(Color.parseColor("#555555"), tvCopyTitle1.currentTextColor)
-                assertEquals(Color.parseColor("#555555"), tvCutTitle1.currentTextColor)
-                assertEquals(Color.parseColor("#555555"), tvPasteTitle1.currentTextColor)
+                // UI_SPEC Section 5: strictly 8 items
+                val menuNewTab = popup!!.findViewById<View>(R.id.menuNewTab)
+                val menuOpen = popup.findViewById<View>(R.id.menuOpen)
+                val menuSaveAs = popup.findViewById<View>(R.id.menuSaveAs)
+                val menuFind = popup.findViewById<View>(R.id.menuFind)
+                val menuReplace = popup.findViewById<View>(R.id.menuReplace)
+                val menuGotoLine = popup.findViewById<View>(R.id.menuGotoLine)
+                val menuDocument = popup.findViewById<View>(R.id.menuDocument)
+                val menuSettings = popup.findViewById<View>(R.id.menuSettings)
 
-                // 2. Select text -> Copy and Cut should become enabled
-                val docLen = editorView.document?.getUtf16Length() ?: 0
-                assertTrue(docLen > 5)
-                editorView.selectionManager.setSelection(0, 5, docLen)
-                btnMore.performClick()
+                assertNotNull(menuNewTab)
+                assertNotNull(menuOpen)
+                assertNotNull(menuSaveAs)
+                assertNotNull(menuFind)
+                assertNotNull(menuReplace)
+                assertNotNull(menuGotoLine)
+                assertNotNull(menuDocument)
+                assertNotNull(menuSettings)
 
-                val popup2 = activity.lastOverflowPopupView
-                assertNotNull(popup2)
-                val menuCopy2 = popup2!!.findViewById<View>(R.id.menuCopy)
-                val menuCut2 = popup2.findViewById<View>(R.id.menuCut)
-                val tvCopyTitle2 = popup2.findViewById<TextView>(R.id.tvMenuCopyTitle)
-                val tvCutTitle2 = popup2.findViewById<TextView>(R.id.tvMenuCutTitle)
-
-                assertTrue("Copy should be enabled with selection", menuCopy2.isClickable)
-                assertTrue("Cut should be enabled with selection", menuCut2.isClickable)
-                assertEquals(Color.parseColor("#E0E0E0"), tvCopyTitle2.currentTextColor)
-                assertEquals(Color.parseColor("#E0E0E0"), tvCutTitle2.currentTextColor)
-
-                // 3. Put text into clipboard -> Paste should become enabled
-                clipboard.setPrimaryClip(ClipData.newPlainText("text", "Sample Clipboard"))
-                btnMore.performClick()
-
-                val popup3 = activity.lastOverflowPopupView
-                assertNotNull(popup3)
-                val menuPaste3 = popup3!!.findViewById<View>(R.id.menuPaste)
-                val tvPasteTitle3 = popup3.findViewById<TextView>(R.id.tvMenuPasteTitle)
-
-                assertTrue("Paste should be enabled with clipboard text", menuPaste3.isClickable)
-                assertEquals(Color.parseColor("#E0E0E0"), tvPasteTitle3.currentTextColor)
+                // Click Document item -> opens Document bottom sheet
+                menuDocument.performClick()
+                assertNotNull("Document bottom sheet should be displayed", activity.currentBottomSheet)
+                assertTrue("Document bottom sheet must be showing", activity.currentBottomSheet!!.isShowing)
             }
+        }
+    }
+
+    @Test
+    fun testSelectLineLogicalLineAndMultiLineExtend() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val sampleText = "line zero\nline one\nline two\nline three"
+            val doc = DocumentWrapper.fromText(sampleText)
+            val editorView = EditorView(context)
+            editorView.document = doc
+
+            // 1. Cursor on line 1 -> selectLine() selects full line 1 including newline
+            val line1Pos = doc.lineColToOffset(1, 4) // inside "line one"
+            editorView.selectionManager.setCursor(line1Pos, doc.getUtf16Length())
+            editorView.selectLine()
+
+            assertTrue(editorView.selectionManager.hasSelection)
+            val line1Start = doc.lineColToOffset(1, 0)
+            val line2Start = doc.lineColToOffset(2, 0)
+            assertEquals(line1Start, editorView.selectionManager.minOffset)
+            assertEquals(line2Start, editorView.selectionManager.maxOffset)
+            val line1Text = doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length)
+            assertEquals("line one\n", line1Text)
+
+            // 2. Multi-line selection spanning line 1 to line 2 -> selectLine() extends to cover full lines at both ends
+            val partialStart = doc.lineColToOffset(1, 3)
+            val partialEnd = doc.lineColToOffset(2, 4)
+            editorView.selectionManager.setSelection(partialStart, partialEnd, doc.getUtf16Length())
+            editorView.selectLine()
+
+            assertTrue(editorView.selectionManager.hasSelection)
+            val line3Start = doc.lineColToOffset(3, 0)
+            assertEquals(line1Start, editorView.selectionManager.minOffset)
+            assertEquals(line3Start, editorView.selectionManager.maxOffset)
+            val multiText = doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length)
+            assertEquals("line one\nline two\n", multiText)
+
+            // 3. Last line (line 3, no trailing newline)
+            editorView.selectionManager.setCursor(doc.lineColToOffset(3, 2), doc.getUtf16Length())
+            editorView.selectLine()
+            assertEquals(line3Start, editorView.selectionManager.minOffset)
+            assertEquals(doc.getUtf16Length(), editorView.selectionManager.maxOffset)
+            val lastLineText = doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length)
+            assertEquals("line three", lastLineText)
+
+            doc.close()
+        }
+    }
+
+    @Test
+    fun testHardwareCtrlLSelectLine() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val editorView = activity.findViewById<EditorView>(R.id.editorView)
+                assertNotNull(editorView)
+
+                val doc = DocumentWrapper.fromText("first line\nsecond line\nthird line")
+                editorView.document = doc
+
+                // Position cursor on second line
+                val line1Start = doc.lineColToOffset(1, 2)
+                editorView.selectionManager.setCursor(line1Start, doc.getUtf16Length())
+
+                // Dispatch Ctrl+L key event
+                val ctrlDown = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_L, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+                activity.dispatchKeyEvent(ctrlDown)
+
+                assertTrue("Ctrl+L must select the line", editorView.selectionManager.hasSelection)
+                assertEquals(doc.lineColToOffset(1, 0), editorView.selectionManager.minOffset)
+                assertEquals(doc.lineColToOffset(2, 0), editorView.selectionManager.maxOffset)
+                assertEquals("second line\n", doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length))
+            }
+        }
+    }
+
+    @Test
+    fun testGutterTapAndDeselectAndDrag() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val sampleText = "line 0\nline 1\nline 2\nline 3\nline 4"
+            val doc = DocumentWrapper.fromText(sampleText)
+            val editorView = EditorView(context)
+            editorView.document = doc
+            editorView.showLineNumbers = true
+
+            // Layout editorView
+            editorView.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY)
+            )
+            editorView.layout(0, 0, 1080, 1920)
+
+            val lineHeight = editorView.lineHeight
+            val gutterX = editorView.gutterRenderer.gutterWidth / 2f
+            val line1Y = (1 * lineHeight) + (lineHeight / 2f)
+
+            // 1. Tap line 1 in gutter -> select line 1
+            val now = SystemClock.uptimeMillis()
+            val down1 = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, gutterX, line1Y, 0)
+            val up1 = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, gutterX, line1Y, 0)
+            editorView.onTouchEvent(down1)
+            editorView.onTouchEvent(up1)
+
+            assertTrue(editorView.selectionManager.hasSelection)
+            assertEquals(doc.lineColToOffset(1, 0), editorView.selectionManager.minOffset)
+            assertEquals(doc.lineColToOffset(2, 0), editorView.selectionManager.maxOffset)
+            assertEquals("line 1\n", doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length))
+
+            // 2. Tap line 1 again in gutter -> deselect
+            val now2 = now + 200
+            val down2 = MotionEvent.obtain(now2, now2, MotionEvent.ACTION_DOWN, gutterX, line1Y, 0)
+            val up2 = MotionEvent.obtain(now2, now2 + 50, MotionEvent.ACTION_UP, gutterX, line1Y, 0)
+            editorView.onTouchEvent(down2)
+            editorView.onTouchEvent(up2)
+
+            assertFalse("Tapping selected line in gutter again must deselect", editorView.selectionManager.hasSelection)
+
+            // 3. Drag along gutter from line 1 to line 3 -> select all lines passed over
+            val now3 = now + 400
+            val line3Y = (3 * lineHeight) + (lineHeight / 2f)
+            val down3 = MotionEvent.obtain(now3, now3, MotionEvent.ACTION_DOWN, gutterX, line1Y, 0)
+            val move3 = MotionEvent.obtain(now3, now3 + 50, MotionEvent.ACTION_MOVE, gutterX, line3Y, 0)
+            val up3 = MotionEvent.obtain(now3, now3 + 100, MotionEvent.ACTION_UP, gutterX, line3Y, 0)
+            editorView.onTouchEvent(down3)
+            editorView.onTouchEvent(move3)
+            editorView.onTouchEvent(up3)
+
+            assertTrue("Gutter drag must select lines passed over", editorView.selectionManager.hasSelection)
+            assertEquals(doc.lineColToOffset(1, 0), editorView.selectionManager.minOffset)
+            assertEquals(doc.lineColToOffset(4, 0), editorView.selectionManager.maxOffset)
+            assertEquals("line 1\nline 2\nline 3\n", doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length))
+
+            doc.close()
         }
     }
 }

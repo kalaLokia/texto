@@ -1,5 +1,6 @@
 package com.texto
 
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -27,12 +28,10 @@ class EditorTabsInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
 
         scenario.onActivity { activity ->
-            val btnTabs = activity.findViewById<TextView>(R.id.btnTabs)
-            val titleText = activity.findViewById<TextView>(R.id.titleText)
-            assertEquals("1", btnTabs.text.toString())
-            assertTrue(titleText.text.contains("Welcome.rs"))
+            val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
+            assertTrue(tvActiveTitle.text.contains("Welcome.rs"))
 
-            btnTabs.performClick()
+            activity.findViewById<View>(R.id.pillActive).performClick()
         }
         instrumentation.waitForIdleSync()
 
@@ -43,17 +42,17 @@ class EditorTabsInstrumentedTest {
             val tvHeader = activity.findViewById<TextView>(R.id.tvTabCountHeader)
             assertEquals("1 tab", tvHeader.text.toString())
 
-            val btnNewTab = activity.findViewById<Button>(R.id.btnDropdownNewTab)
+            val btnNewTab = activity.findViewById<View>(R.id.btnDropdownNewTab)
             assertNotNull(btnNewTab)
             btnNewTab.performClick()
         }
         instrumentation.waitForIdleSync()
 
         scenario.onActivity { activity ->
-            val btnTabs = activity.findViewById<TextView>(R.id.btnTabs)
-            val titleText = activity.findViewById<TextView>(R.id.titleText)
-            assertEquals("2", btnTabs.text.toString())
-            assertTrue(titleText.text.contains("Untitled 1"))
+            val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
+            val tvSecondTitle = activity.findViewById<TextView>(R.id.tvSecondTitle)
+            assertTrue(tvActiveTitle.text.contains("Untitled 1"))
+            assertTrue(tvSecondTitle.text.contains("Welcome.rs"))
         }
 
         scenario.close()
@@ -76,8 +75,8 @@ class EditorTabsInstrumentedTest {
             assertEquals(0, activity.tabManager.activeTabIndex)
             assertEquals("Welcome.rs", activity.tabManager.activeTab?.title)
 
-            val titleText = activity.findViewById<TextView>(R.id.titleText)
-            assertTrue(titleText.text.contains("Welcome.rs"))
+            val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
+            assertTrue(tvActiveTitle.text.contains("Welcome.rs"))
         }
 
         scenario.close()

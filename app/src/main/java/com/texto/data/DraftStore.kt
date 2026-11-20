@@ -13,6 +13,7 @@ data class DraftMetadata(
     val scrollX: Float = 0f,
     val isModified: Boolean = false,
     val isReadOnly: Boolean = false,
+    val orderIndex: Int = 0,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -29,7 +30,7 @@ class DraftStore(private val context: Context) {
     private fun getMetaFile(id: String): File = File(draftsDir, "$id.meta")
     private fun getContentFile(id: String): File = File(draftsDir, "$id.txt")
 
-    fun saveDraft(tab: Tab): Boolean {
+    fun saveDraft(tab: Tab, orderIndex: Int = 0): Boolean {
         if (!tab.document.isValid) return false
         val contentFile = getContentFile(tab.id)
         val success = tab.document.exportSnapshot(contentFile.absolutePath)
@@ -44,6 +45,7 @@ class DraftStore(private val context: Context) {
             put("scrollX", tab.scrollX.toDouble())
             put("isModified", tab.isModified)
             put("isReadOnly", tab.isReadOnly)
+            put("orderIndex", orderIndex)
             put("timestamp", System.currentTimeMillis())
         }
 
@@ -73,6 +75,7 @@ class DraftStore(private val context: Context) {
                         scrollX = json.optDouble("scrollX", 0.0).toFloat(),
                         isModified = json.optBoolean("isModified", false),
                         isReadOnly = json.optBoolean("isReadOnly", false),
+                        orderIndex = json.optInt("orderIndex", 0),
                         timestamp = json.optLong("timestamp", 0L)
                     )
                     results.add(Pair(meta, contentFile))
@@ -82,7 +85,7 @@ class DraftStore(private val context: Context) {
             }
         }
 
-        return results.sortedBy { it.first.timestamp }
+        return results.sortedWith(compareBy({ it.first.orderIndex }, { it.first.timestamp }))
     }
 
     fun deleteDraft(id: String) {

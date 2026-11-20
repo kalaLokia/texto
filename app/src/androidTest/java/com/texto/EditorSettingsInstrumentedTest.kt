@@ -95,29 +95,34 @@ class EditorSettingsInstrumentedTest {
     }
 
     @Test
-    fun testTabStripToggleAndChipRendering() {
+    fun testDualPillHeaderTabRendering() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
 
         scenario.onActivity { activity ->
-            val tabStripScroll = activity.findViewById<View>(R.id.tabStripScrollView)
-            val tabStripContainer = activity.findViewById<LinearLayout>(R.id.tabStripContainer)
-            val settings = activity.settingsStore
+            val pillActive = activity.findViewById<View>(R.id.pillActive)
+            val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
+            val pillSecond = activity.findViewById<View>(R.id.pillSecond)
+            val chipTabList = activity.findViewById<View>(R.id.chipTabList)
 
-            // By default, tab strip is disabled
-            settings.tabStripEnabled = false
-            activity.applySettings()
-            assertEquals(View.GONE, tabStripScroll.visibility)
+            assertNotNull(pillActive)
+            assertNotNull(tvActiveTitle)
+            assertTrue(tvActiveTitle.text.contains("Welcome.rs"))
 
-            // Enable tab strip
-            settings.tabStripEnabled = true
-            activity.applySettings()
-            assertEquals(View.VISIBLE, tabStripScroll.visibility)
+            // With 1 tab: second pill and chip are GONE
+            assertEquals(View.GONE, pillSecond.visibility)
+            assertEquals(View.GONE, chipTabList.visibility)
 
-            // Should have at least 1 tab chip for Welcome.rs
-            assertTrue(tabStripContainer.childCount >= 1)
-            val chip = tabStripContainer.getChildAt(0) as LinearLayout
-            val tvTitle = chip.getChildAt(0) as TextView
-            assertTrue(tvTitle.text.contains("Welcome.rs"))
+            // Add second tab: second pill VISIBLE, chip GONE
+            activity.tabManager.createNewTab("File2.txt")
+            activity.updateTabsUI()
+            assertEquals(View.VISIBLE, pillSecond.visibility)
+            assertEquals(View.GONE, chipTabList.visibility)
+
+            // Add third tab: both second pill and chip VISIBLE
+            activity.tabManager.createNewTab("File3.txt")
+            activity.updateTabsUI()
+            assertEquals(View.VISIBLE, pillSecond.visibility)
+            assertEquals(View.VISIBLE, chipTabList.visibility)
         }
 
         scenario.close()

@@ -82,6 +82,21 @@ class TabManager(
         return selectTab(prevIdx)
     }
 
+    fun moveTab(fromIndex: Int, toIndex: Int): Boolean {
+        if (fromIndex !in _tabs.indices || toIndex !in _tabs.indices || fromIndex == toIndex) return false
+        val tab = _tabs.removeAt(fromIndex)
+        _tabs.add(toIndex, tab)
+        if (activeTabIndex == fromIndex) {
+            activeTabIndex = toIndex
+        } else if (fromIndex < activeTabIndex && toIndex >= activeTabIndex) {
+            activeTabIndex--
+        } else if (fromIndex > activeTabIndex && toIndex <= activeTabIndex) {
+            activeTabIndex++
+        }
+        onTabsChangedListener?.invoke()
+        return true
+    }
+
     fun getTabForUri(uri: Uri): Tab? {
         return _tabs.find { it.uri == uri }
     }

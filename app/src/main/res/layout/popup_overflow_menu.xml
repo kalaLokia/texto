@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="220dp"
+    android:layout_width="190dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_popup_menu"
     android:elevation="8dp"
@@ -12,478 +12,246 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- New tab -->
+        <!-- 1. New tab -->
         <LinearLayout
             android:id="@+id/menuNewTab"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
+                android:id="@+id/tvMenuNewTabTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="New tab"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/shortcutNewTab"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
                 android:text="Ctrl+T"
-                android:textColor="#888888"
-                android:textSize="11sp" />
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Open -->
+        <!-- 2. Open -->
         <LinearLayout
             android:id="@+id/menuOpen"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
+                android:id="@+id/tvMenuOpenTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Open"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/shortcutOpen"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
                 android:text="Ctrl+O"
-                android:textColor="#888888"
-                android:textSize="11sp" />
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Save -->
-        <LinearLayout
-            android:id="@+id/menuSave"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Save"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:text="Ctrl+S"
-                android:textColor="#888888"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Save as -->
+        <!-- 3. Save as -->
         <LinearLayout
             android:id="@+id/menuSaveAs"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
+                android:id="@+id/tvMenuSaveAsTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Save as"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/shortcutSaveAs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Ctrl+Shift+S"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
+        <!-- Separator 1 -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginVertical="3dp"
-            android:background="#333333" />
+            android:background="@color/outline" />
 
-        <!-- Undo -->
-        <LinearLayout
-            android:id="@+id/menuUndo"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:id="@+id/tvMenuUndoTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Undo"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvMenuUndoShortcut"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:text="Ctrl+Z"
-                android:textColor="#888888"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Redo -->
-        <LinearLayout
-            android:id="@+id/menuRedo"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:id="@+id/tvMenuRedoTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Redo"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvMenuRedoShortcut"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:text="Ctrl+Y"
-                android:textColor="#888888"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Cut -->
-        <LinearLayout
-            android:id="@+id/menuCut"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:id="@+id/tvMenuCutTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Cut"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvMenuCutShortcut"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:text="Ctrl+X"
-                android:textColor="#888888"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Copy -->
-        <LinearLayout
-            android:id="@+id/menuCopy"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:id="@+id/tvMenuCopyTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Copy"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvMenuCopyShortcut"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:text="Ctrl+C"
-                android:textColor="#888888"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Paste -->
-        <LinearLayout
-            android:id="@+id/menuPaste"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:id="@+id/tvMenuPasteTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Paste"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvMenuPasteShortcut"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
-                android:text="Ctrl+V"
-                android:textColor="#888888"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="3dp"
-            android:background="#333333" />
-
-        <!-- Find -->
+        <!-- 4. Find -->
         <LinearLayout
             android:id="@+id/menuFind"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
+                android:id="@+id/tvMenuFindTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Find"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/shortcutFind"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
                 android:text="Ctrl+F"
-                android:textColor="#888888"
-                android:textSize="11sp" />
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Replace -->
+        <!-- 5. Replace -->
         <LinearLayout
             android:id="@+id/menuReplace"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
+                android:id="@+id/tvMenuReplaceTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Replace"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/shortcutReplace"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
                 android:text="Ctrl+H"
-                android:textColor="#888888"
-                android:textSize="11sp" />
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Go to line -->
+        <!-- 6. Go to line -->
         <LinearLayout
             android:id="@+id/menuGotoLine"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
+                android:id="@+id/tvMenuGotoTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Go to line"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/shortcutGotoLine"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif"
                 android:text="Ctrl+G"
-                android:textColor="#888888"
-                android:textSize="11sp" />
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
+        <!-- Separator 2 -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginVertical="3dp"
-            android:background="#333333" />
+            android:background="@color/outline" />
 
-        <!-- Theme -->
+        <!-- 7. Document -->
         <LinearLayout
-            android:id="@+id/menuTheme"
+            android:id="@+id/menuDocument"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
-                android:layout_width="match_parent"
+                android:id="@+id/tvMenuDocumentTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="Theme"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:layout_weight="1"
+                android:text="Document"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- Syntax Highlighting -->
-        <LinearLayout
-            android:id="@+id/menuSyntax"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Syntax Highlighting"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- Encoding -->
-        <LinearLayout
-            android:id="@+id/menuEncoding"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Encoding"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- Line Ending -->
-        <LinearLayout
-            android:id="@+id/menuLineEnding"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Line Ending"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="3dp"
-            android:background="#333333" />
-
-        <!-- Settings -->
+        <!-- 8. Settings -->
         <LinearLayout
             android:id="@+id/menuSettings"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingHorizontal="16dp">
 
             <TextView
-                android:layout_width="match_parent"
+                android:id="@+id/tvMenuSettingsTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="Settings"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
         </LinearLayout>
 
     </LinearLayout>

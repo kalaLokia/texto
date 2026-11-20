@@ -232,3 +232,8 @@ data class Theme(
 ```
 
 Built-in themes: **Light**, **Dark**, **AMOLED Black**, **Follow System**.
+
+## UI Architecture & Specification
+
+For complete UI component design, header layout, dual-pill tab behavior, pick-list bottom sheets, docked keyboard bars, semantic color roles, and interaction rules, see [UI_SPEC.md](file:///Volumes/Workspace/Projects/texto/UI_SPEC.md).
+

@@ -4,117 +4,233 @@
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#121212"
+    android:background="@color/page_background"
     android:orientation="vertical">
 
-    <!-- Top Action Bar -->
+    <!-- Top Header Bar (Spec Section 2: 48dp, edge-to-edge) -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:background="#1F1F1F"
+        android:layout_height="48dp"
+        android:background="@color/surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
+        android:paddingStart="8dp"
+        android:paddingEnd="6dp">
 
+        <!-- Tab Area (takes remaining width, dual pill + list chip) -->
         <LinearLayout
-            android:id="@+id/titleContainer"
+            android:id="@+id/headerTabArea"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:gravity="center_vertical"
-            android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackground"
-            android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/titleText"
+            <!-- Container for dual pills allowing list-order switching -->
+            <LinearLayout
+                android:id="@+id/pillsContainer"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- Active Pill (Spec Section 2) -->
+                <LinearLayout
+                    android:id="@+id/pillActive"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:minWidth="96dp"
+                    android:background="@drawable/bg_pill_active"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="9dp">
+
+                    <ImageView
+                        android:id="@+id/iconActiveLock"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:contentDescription="Read only"
+                        android:src="@drawable/ic_lock"
+                        app:tint="@color/text_secondary"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvActiveTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="middle"
+                        android:singleLine="true"
+                        android:text="Untitled"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/dotActiveModified"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="●"
+                        android:textColor="@color/warning"
+                        android:textSize="10sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Second Pill (Spec Section 2: next or previous tab) -->
+                <LinearLayout
+                    android:id="@+id/pillSecond"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_pill_second"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="9dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/iconSecondLock"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:contentDescription="Read only"
+                        android:src="@drawable/ic_lock"
+                        app:tint="@color/text_secondary"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvSecondTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="middle"
+                        android:singleLine="true"
+                        android:text="server.log"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/dotSecondModified"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="●"
+                        android:textColor="@color/warning"
+                        android:textSize="10sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- List Chip (Spec Section 2: count if >= 3 + chevron) -->
+            <LinearLayout
+                android:id="@+id/chipTabList"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="middle"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:text="Untitled" />
+                android:layout_height="28dp"
+                android:layout_marginStart="5dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_tab_list_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
 
-            <TextView
-                android:id="@+id/dotModified"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="●"
-                android:textColor="#FFA000"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                <TextView
+                    android:id="@+id/tvTabCountChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="2dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
 
-            <ImageView
-                android:id="@+id/iconReadOnly"
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:layout_marginStart="6dp"
-                android:src="@drawable/ic_lock"
-                android:contentDescription="Read only"
-                app:tint="#888888"
-                android:visibility="gone" />
+                <ImageView
+                    android:id="@+id/ivTabListChevron"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:contentDescription="Toggle tab list"
+                    android:src="@drawable/ic_chevron_down"
+                    app:tint="@color/text_primary" />
+            </LinearLayout>
+
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnModeToggle"
+        <!-- Mode Toggle Segmented Group [pencil | eye] -->
+        <LinearLayout
+            android:id="@+id/modeToggleGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_mode_toggle"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/btnModeEdit"
+                android:layout_width="30dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_seg_left_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Edit mode"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_mode_edit"
+                app:tint="@color/accent" />
+
+            <ImageView
+                android:id="@+id/btnModeView"
+                android:layout_width="30dp"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="View mode"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_mode_view"
+                app:tint="@color/text_secondary" />
+        </LinearLayout>
+
+        <!-- Save Button (Spec Section 2: shown ONLY when modified) -->
+        <ImageView
+            android:id="@+id/btnSave"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_mode_view"
-            android:contentDescription="Switch to view mode"
-            app:tint="#03DAC6" />
-
-        <TextView
-            android:id="@+id/btnTabs"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:gravity="center"
-            android:layout_marginEnd="6dp"
             android:clickable="true"
             android:focusable="true"
-            android:contentDescription="Open tab switcher"
-            android:background="@drawable/bg_tab_counter"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:text="1" />
+            android:contentDescription="Save file"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_save"
+            app:tint="@color/text_primary"
+            android:visibility="gone" />
 
-        <ImageButton
+        <!-- Overflow Menu Button -->
+        <ImageView
             android:id="@+id/btnMore"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_more_vert"
+            android:clickable="true"
+            android:focusable="true"
             android:contentDescription="More options"
-            app:tint="#BB86FC" />
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_more_vert"
+            app:tint="@color/text_primary" />
 
     </LinearLayout>
 
-    <!-- Optional Horizontal Tab Strip (shown when tabStripEnabled = true) -->
-    <HorizontalScrollView
-        android:id="@+id/tabStripScrollView"
+    <View
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:background="#181818"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/tabStripContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="4dp" />
-    </HorizontalScrollView>
+        android:layout_height="1dp"
+        android:background="@color/outline" />
 
     <!-- Canvas Editor View & Top Dropdown Container -->
     <FrameLayout
@@ -127,12 +243,12 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <!-- Tab Dropdown Panel Overlay (directly opens under top bar) -->
+        <!-- Tab Dropdown Panel Overlay (Spec Section 3: 50% scrim, slides down from top) -->
         <FrameLayout
             android:id="@+id/tabDropdownOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#99000000"
+            android:background="@color/scrim_popup"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone">
@@ -141,13 +257,13 @@
                 android:id="@+id/tabDropdownPanel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#1E1E1E"
+                android:background="@drawable/bg_dropdown_panel"
                 android:clickable="true"
                 android:focusable="true"
                 android:elevation="8dp"
                 android:orientation="vertical">
 
-                <!-- Header: count and close -->
+                <!-- Header: count left, drag to reorder right, NO X button -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
@@ -160,51 +276,66 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
                         android:textStyle="bold"
                         android:text="1 tab" />
 
                     <TextView
-                        android:id="@+id/btnCloseDropdown"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:gravity="center"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:textColor="#AAAAAA"
-                        android:textSize="16sp"
-                        android:text="✕" />
+                        android:id="@+id/tvDragHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp"
+                        android:text="Drag to reorder" />
 
                 </LinearLayout>
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#2E2E2E" />
+                    android:background="@color/outline" />
 
                 <!-- Tabs Recycler List -->
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvDropdownTabs"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:maxHeight="320dp"
                     android:overScrollMode="never" />
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#2E2E2E" />
+                    android:background="@color/outline" />
 
-                <!-- New Tab Button -->
-                <Button
+                <!-- Last row: + New tab (Spec Section 3: accent text & icon) -->
+                <LinearLayout
                     android:id="@+id/btnDropdownNewTab"
-                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginHorizontal="16dp"
-                    android:layout_marginVertical="10dp"
-                    android:textColor="#FFFFFF"
-                    android:text="+ New tab" />
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="16dp"
+                    android:background="?attr/selectableItemBackground">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_plus"
+                        app:tint="@color/accent"
+                        android:layout_marginEnd="10dp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/accent"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:text="+ New tab" />
+
+                </LinearLayout>
 
             </LinearLayout>
 
@@ -212,83 +343,89 @@
 
     </FrameLayout>
 
-    <!-- Find / Replace Bar (Collapsible / Expandable) -->
-    <include layout="@layout/layout_find_replace_bar" />
-
-    <!-- Status Bar (above extra keys in edit mode) -->
+    <!-- Status Bar (Spec Section 6: Ln/Col | UTF-8 | LF | Plain text) -->
     <LinearLayout
         android:id="@+id/statusBar"
         android:layout_width="match_parent"
         android:layout_height="28dp"
-        android:background="#1A1A1A"
+        android:background="@color/surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp">
+        android:paddingHorizontal="12dp">
 
         <TextView
             android:id="@+id/tvStatusPos"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
-            android:textColor="#AAAAAA"
-            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
             android:fontFamily="monospace"
             android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="4dp"
+            android:paddingHorizontal="6dp"
             android:text="Ln 1, Col 1" />
 
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+        <View
+            android:layout_width="1dp"
+            android:layout_height="12dp"
+            android:background="@color/outline"
+            android:layout_marginHorizontal="4dp" />
 
         <TextView
             android:id="@+id/tvStatusEncoding"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
-            android:textColor="#AAAAAA"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
             android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="4dp"
+            android:paddingHorizontal="6dp"
             android:text="UTF-8" />
 
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+        <View
+            android:layout_width="1dp"
+            android:layout_height="12dp"
+            android:background="@color/outline"
+            android:layout_marginHorizontal="4dp" />
 
         <TextView
             android:id="@+id/tvStatusLineEnding"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
-            android:textColor="#AAAAAA"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
             android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="4dp"
+            android:paddingHorizontal="6dp"
             android:text="LF" />
 
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+        <View
+            android:layout_width="1dp"
+            android:layout_height="12dp"
+            android:background="@color/outline"
+            android:layout_marginHorizontal="4dp" />
 
         <TextView
             android:id="@+id/tvStatusLanguage"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
-            android:textColor="#AAAAAA"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
             android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="4dp"
-            android:text="Plain Text" />
+            android:paddingHorizontal="6dp"
+            android:text="Plain text" />
 
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/outline" />
+
+    <!-- Docked Bars (Spec Section 8 & 9: Find/Replace & Go To Line above keyboard) -->
+    <include layout="@layout/layout_find_replace_bar" />
+    <include layout="@layout/layout_goto_line_bar" />
 
     <!-- Extra Key Row (Directly above soft keyboard when open) -->
     <com.texto.editor.ExtraKeyRow

@@ -1,13 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/tabItemRoot"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="56dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingHorizontal="16dp"
-    android:paddingVertical="12dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="4dp"
     android:background="?attr/selectableItemBackground">
+
+    <ImageView
+        android:id="@+id/ivGripHandle"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="8dp"
+        android:src="@drawable/ic_grip"
+        android:contentDescription="Drag to reorder"
+        app:tint="@color/text_muted" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -25,9 +35,8 @@
                 android:id="@+id/tvTabTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
                 android:singleLine="true"
                 android:ellipsize="middle"
                 android:text="document.txt" />
@@ -36,9 +45,9 @@
                 android:id="@+id/tvTabModifiedDot"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#FFA726"
-                android:textSize="14sp"
-                android:paddingStart="6dp"
+                android:textColor="@color/warning"
+                android:textSize="10sp"
+                android:paddingStart="4dp"
                 android:text="●"
                 android:visibility="gone" />
 
@@ -48,23 +57,22 @@
             android:id="@+id/tvTabSubtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#888888"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp"
-            android:paddingTop="2dp"
             android:singleLine="true"
             android:ellipsize="start"
             android:text="Not saved" />
 
     </LinearLayout>
 
-    <TextView
+    <ImageView
         android:id="@+id/btnTabClose"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:gravity="center"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:scaleType="centerInside"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:textColor="#AAAAAA"
-        android:textSize="16sp"
-        android:text="✕" />
+        android:src="@drawable/ic_close"
+        android:contentDescription="Close tab"
+        app:tint="@color/text_secondary" />
 
 </LinearLayout>
