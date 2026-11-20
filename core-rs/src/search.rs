@@ -87,7 +87,8 @@ impl SearchEngine {
         let re = Self::build_regex(query, options)?;
         let mut matches = Vec::new();
 
-        let query_has_newlines = query.contains('\n') || (options.is_regex && (query.contains("\\n") || query.contains("\\r")));
+        let query_has_newlines = query.contains('\n')
+            || (options.is_regex && (query.contains("\\n") || query.contains("\\r")));
         let is_large_file = rope.len_bytes() > 4 * 1024 * 1024;
 
         if !query_has_newlines && is_large_file {
@@ -113,7 +114,9 @@ impl SearchEngine {
                     let match_start_char = line_start_char + char_start_in_line;
                     let match_end_char = match_start_char + match_char_len;
 
-                    if options.whole_word && !Self::is_whole_word(rope, match_start_char, match_end_char) {
+                    if options.whole_word
+                        && !Self::is_whole_word(rope, match_start_char, match_end_char)
+                    {
                         continue;
                     }
 
@@ -148,7 +151,9 @@ impl SearchEngine {
                 let match_char_len = full_text[byte_start..byte_end].chars().count();
                 let match_end_char = match_start_char + match_char_len;
 
-                if options.whole_word && !Self::is_whole_word(rope, match_start_char, match_end_char) {
+                if options.whole_word
+                    && !Self::is_whole_word(rope, match_start_char, match_end_char)
+                {
                     continue;
                 }
 
@@ -313,7 +318,8 @@ mod tests {
             whole_word: false,
             is_regex: true,
         };
-        let matches = SearchEngine::find_matches(&rope, r"\d+\.\d+\.\d+\.\d+", &options, 10, None).unwrap();
+        let matches =
+            SearchEngine::find_matches(&rope, r"\d+\.\d+\.\d+\.\d+", &options, 10, None).unwrap();
         assert_eq!(matches.len(), 2);
         assert_eq!(matches[0].start_utf16, 5);
         assert_eq!(matches[0].end_utf16, 13);
@@ -337,7 +343,8 @@ mod tests {
             "ip-$1-$2",
             &options,
             query,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(replaced, "ip-10-0");
         assert_eq!(doc.to_string(), "host=ip-10-0");
@@ -371,7 +378,8 @@ mod tests {
         let options = SearchOptions::default();
         let cancel = AtomicBool::new(true); // already cancelled
 
-        let matches = SearchEngine::find_matches(&rope, "one", &options, 10, Some(&cancel)).unwrap();
+        let matches =
+            SearchEngine::find_matches(&rope, "one", &options, 10, Some(&cancel)).unwrap();
         assert_eq!(matches.len(), 0);
     }
 }

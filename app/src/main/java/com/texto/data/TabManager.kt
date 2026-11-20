@@ -146,6 +146,7 @@ class TabManager(
         for ((meta, contentFile) in drafts) {
             try {
                 val doc = DocumentWrapper.openFile(contentFile.absolutePath)
+                doc.autoDetectLanguage(meta.title)
                 if (meta.isModified) {
                     doc.setModified(true)
                 }

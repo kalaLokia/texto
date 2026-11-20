@@ -1,5 +1,6 @@
 use crate::buffer::BufferUtils;
 use crate::io::{DetectedEncoding, FileIO, LineEnding};
+use crate::syntax::{Language, LexerState, TokenSpan, Tokenizer};
 use crate::undo::UndoManager;
 use ropey::Rope;
 use std::io;
@@ -13,6 +14,9 @@ pub struct Document {
     line_ending: LineEnding,
     is_modified: bool,
     is_read_only: bool,
+    language: Language,
+    line_states: Vec<LexerState>,
+    states_valid_up_to: usize,
 }
 
 impl Default for Document {
@@ -31,19 +35,27 @@ impl Document {
             line_ending: LineEnding::LF,
             is_modified: false,
             is_read_only: false,
+            language: Language::PlainText,
+            line_states: vec![LexerState::Normal; 1],
+            states_valid_up_to: 1,
         }
     }
 
     pub fn from_text(text: &str) -> Self {
         let line_ending = LineEnding::detect(text);
+        let rope = Rope::from_str(text);
+        let len_lines = rope.len_lines();
         Self {
-            rope: Rope::from_str(text),
+            rope,
             undo_mgr: UndoManager::default(),
             path: None,
             encoding: DetectedEncoding::Utf8,
             line_ending,
             is_modified: false,
             is_read_only: false,
+            language: Language::PlainText,
+            line_states: vec![LexerState::Normal; len_lines],
+            states_valid_up_to: 0,
         }
     }
 
@@ -55,6 +67,8 @@ impl Document {
         };
 
         let (rope, encoding, line_ending) = FileIO::load_file(&path)?;
+        let language = Language::from_file_name_or_ext(&path_str);
+        let len_lines = rope.len_lines();
         Ok(Self {
             rope,
             undo_mgr: UndoManager::default(),
@@ -63,6 +77,9 @@ impl Document {
             line_ending,
             is_modified: false,
             is_read_only,
+            language,
+            line_states: vec![LexerState::Normal; len_lines],
+            states_valid_up_to: 0,
         })
     }
 
@@ -93,6 +110,8 @@ impl Document {
         }
 
         let char_idx = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
+        let line_idx = self.rope.char_to_line(char_idx);
+        self.states_valid_up_to = self.states_valid_up_to.min(line_idx);
         self.rope.insert(char_idx, text);
         self.undo_mgr.push_insert(char_idx, text);
         self.is_modified = true;
@@ -109,6 +128,8 @@ impl Document {
         }
 
         let start_char = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
+        let line_idx = self.rope.char_to_line(start_char);
+        self.states_valid_up_to = self.states_valid_up_to.min(line_idx);
         let end_char =
             BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset + length_utf16);
 
@@ -132,6 +153,7 @@ impl Document {
         }
         let char_cursor = self.undo_mgr.undo(&mut self.rope)?;
         self.is_modified = true;
+        self.states_valid_up_to = 0;
         Some(BufferUtils::char_idx_to_utf16_offset(
             &self.rope,
             char_cursor,
@@ -145,6 +167,7 @@ impl Document {
         }
         let char_cursor = self.undo_mgr.redo(&mut self.rope)?;
         self.is_modified = true;
+        self.states_valid_up_to = 0;
         Some(BufferUtils::char_idx_to_utf16_offset(
             &self.rope,
             char_cursor,
@@ -254,7 +277,125 @@ impl Document {
 
     /// Export a snapshot of the document without altering its modification or path state.
     pub fn export_snapshot<P: AsRef<Path>>(&self, target_path: P) -> io::Result<()> {
-        FileIO::save_file(target_path.as_ref(), &self.rope, self.encoding, self.line_ending)
+        FileIO::save_file(
+            target_path.as_ref(),
+            &self.rope,
+            self.encoding,
+            self.line_ending,
+        )
+    }
+
+    fn ensure_states_up_to(&mut self, target_line: usize) {
+        let total_lines = self.rope.len_lines();
+        if self.line_states.len() != total_lines {
+            self.line_states.resize(total_lines, LexerState::Normal);
+        }
+        if total_lines == 0 {
+            return;
+        }
+        self.line_states[0] = LexerState::Normal;
+
+        let limit = target_line.min(total_lines.saturating_sub(1));
+        let mut curr_line = self.states_valid_up_to.min(total_lines.saturating_sub(1));
+        if curr_line == 0 {
+            self.line_states[0] = LexerState::Normal;
+        }
+
+        while curr_line <= limit {
+            let line_slice = self.rope.line(curr_line);
+            let line_str = line_slice.to_string();
+            let initial_state = self.line_states[curr_line];
+            let (_, end_state) = Tokenizer::tokenize_line(&line_str, self.language, initial_state);
+
+            if curr_line + 1 < total_lines {
+                self.line_states[curr_line + 1] = end_state;
+            }
+            curr_line += 1;
+        }
+        self.states_valid_up_to = self.states_valid_up_to.max(curr_line);
+    }
+
+    pub fn get_line_tokens(&mut self, line_idx: usize) -> Vec<TokenSpan> {
+        if line_idx >= self.rope.len_lines() {
+            return Vec::new();
+        }
+        self.ensure_states_up_to(line_idx);
+        let line_slice = self.rope.line(line_idx);
+        let line_str = line_slice.to_string();
+        let initial_state = self.line_states[line_idx];
+        let (tokens, _) = Tokenizer::tokenize_line(&line_str, self.language, initial_state);
+        tokens
+    }
+
+    pub fn get_visible_tokens(&mut self, start_line: usize, end_line: usize) -> Vec<i32> {
+        let total_lines = self.rope.len_lines();
+        if start_line >= total_lines || start_line > end_line {
+            return Vec::new();
+        }
+        let actual_end = end_line.min(total_lines.saturating_sub(1));
+        self.ensure_states_up_to(actual_end);
+
+        let mut packed = Vec::new();
+        for line_idx in start_line..=actual_end {
+            let line_slice = self.rope.line(line_idx);
+            let line_str = line_slice.to_string();
+            let initial_state = self.line_states[line_idx];
+            let (tokens, _) = Tokenizer::tokenize_line(&line_str, self.language, initial_state);
+
+            packed.push(line_idx as i32);
+            packed.push(tokens.len() as i32);
+            for t in tokens {
+                packed.push(t.start_utf16 as i32);
+                packed.push(t.end_utf16 as i32);
+                packed.push(t.token_type as i32);
+            }
+        }
+        packed
+    }
+
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    pub fn language_name(&self) -> &'static str {
+        self.language.name()
+    }
+
+    pub fn set_language(&mut self, language: Language) {
+        self.language = language;
+        self.states_valid_up_to = 0;
+    }
+
+    pub fn set_encoding(&mut self, encoding: DetectedEncoding) {
+        self.encoding = encoding;
+        self.is_modified = true;
+    }
+
+    pub fn set_line_ending(&mut self, line_ending: LineEnding) {
+        if self.line_ending != line_ending {
+            self.line_ending = line_ending;
+            self.is_modified = true;
+        }
+    }
+
+    pub fn convert_line_endings(&mut self, new_ending: LineEnding) {
+        if self.line_ending == new_ending {
+            return;
+        }
+        self.begin_undo_group();
+        let current_text = self.rope.to_string();
+        let converted = match new_ending {
+            LineEnding::LF => current_text.replace("\r\n", "\n").replace('\r', "\n"),
+            LineEnding::CRLF => {
+                let temp = current_text.replace("\r\n", "\n").replace('\r', "\n");
+                temp.replace('\n', "\r\n")
+            }
+            LineEnding::CR => current_text.replace("\r\n", "\r").replace('\n', "\r"),
+        };
+        let total_utf16 = self.len_utf16();
+        self.replace_utf16(0, total_utf16, &converted);
+        self.line_ending = new_ending;
+        self.end_undo_group();
     }
 }
 
@@ -338,5 +479,32 @@ mod tests {
         assert_eq!(content, "Draft content");
 
         let _ = std::fs::remove_file(snapshot_file);
+    }
+
+    #[test]
+    fn test_document_visible_tokens() {
+        let mut doc = Document::from_text("fn main() {\n    let val = 100;\n}\n");
+        doc.set_language(Language::Rust);
+
+        let tokens = doc.get_visible_tokens(0, 1);
+        assert!(!tokens.is_empty());
+        // Packed tokens format: [line_idx, token_count, start_col, end_col, token_type, ...]
+        assert_eq!(tokens[0], 0); // Line 0
+        let line0_count = tokens[1] as usize;
+        assert!(line0_count > 0);
+    }
+
+    #[test]
+    fn test_document_convert_line_endings() {
+        let mut doc = Document::from_text("line1\r\nline2\r\nline3");
+        assert_eq!(doc.line_ending_str(), "\r\n");
+
+        doc.convert_line_endings(LineEnding::LF);
+        assert_eq!(doc.line_ending_str(), "\n");
+        assert_eq!(doc.to_string(), "line1\nline2\nline3");
+
+        // Undo reverts line ending conversion
+        doc.undo();
+        assert_eq!(doc.to_string(), "line1\r\nline2\r\nline3");
     }
 }

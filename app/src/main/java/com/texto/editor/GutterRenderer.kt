@@ -46,6 +46,17 @@ class GutterRenderer(
         }
     }
 
+    fun applyTheme(theme: com.texto.theme.EditorTheme) {
+        textPaint.color = theme.gutterTextColor
+        activeLinePaint.color = theme.activeLineNumberColor
+        backgroundPaint.color = theme.gutterBackgroundColor
+        dividerPaint.color = if (theme.backgroundColor == Color.BLACK) {
+            Color.parseColor("#222222")
+        } else {
+            Color.parseColor("#333333")
+        }
+    }
+
     fun draw(
         canvas: Canvas,
         viewHeight: Float,

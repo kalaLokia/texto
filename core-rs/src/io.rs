@@ -21,6 +21,23 @@ impl LineEnding {
         }
     }
 
+    pub fn name(&self) -> &'static str {
+        match self {
+            LineEnding::LF => "LF",
+            LineEnding::CRLF => "CRLF",
+            LineEnding::CR => "CR",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_uppercase().as_str() {
+            "LF" | "\n" => Some(LineEnding::LF),
+            "CRLF" | "\r\n" => Some(LineEnding::CRLF),
+            "CR" | "\r" => Some(LineEnding::CR),
+            _ => None,
+        }
+    }
+
     pub fn detect(text: &str) -> Self {
         let mut lf_count = 0usize;
         let mut crlf_count = 0usize;
@@ -68,6 +85,16 @@ impl DetectedEncoding {
             DetectedEncoding::Utf16Le => "UTF-16LE",
             DetectedEncoding::Utf16Be => "UTF-16BE",
             DetectedEncoding::Windows1252 => "Windows-1252",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_uppercase().as_str() {
+            "UTF-8" | "UTF8" => Some(DetectedEncoding::Utf8),
+            "UTF-16LE" | "UTF-16 LE" | "UTF-16" => Some(DetectedEncoding::Utf16Le),
+            "UTF-16BE" | "UTF-16 BE" => Some(DetectedEncoding::Utf16Be),
+            "WINDOWS-1252" | "LATIN-1" | "ISO-8859-1" => Some(DetectedEncoding::Windows1252),
+            _ => None,
         }
     }
 

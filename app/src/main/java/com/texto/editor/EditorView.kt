@@ -73,6 +73,32 @@ class EditorView @JvmOverloads constructor(
     var textPaddingLeftDp: Float = 8f
     var lineHeightMultiplier: Float = 1.35f
 
+    var theme: com.texto.theme.EditorTheme = com.texto.theme.EditorTheme.DARK
+        set(value) {
+            field = value
+            applyTheme(value)
+            invalidate()
+        }
+
+    private val tokenPaints: Array<Paint> = Array(DocumentWrapper.TokenType.entries.size) { idx ->
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            color = theme.getColorForToken(DocumentWrapper.TokenType.fromId(idx))
+        }
+    }
+
+    private fun applyTheme(t: com.texto.theme.EditorTheme) {
+        backgroundPaint.color = t.backgroundColor
+        textPaint.color = t.textColor
+        cursorPaint.color = t.cursorColor
+        selectionPaint.color = t.selectionColor
+        gutterRenderer.applyTheme(t)
+        for (tokenType in DocumentWrapper.TokenType.entries) {
+            tokenPaints[tokenType.id].color = t.getColorForToken(tokenType)
+            tokenPaints[tokenType.id].textSize = textPaint.textSize
+        }
+    }
+
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         color = Color.parseColor("#E0E0E0")
@@ -307,6 +333,9 @@ class EditorView @JvmOverloads constructor(
     private fun updateMetrics() {
         val fontSizePx = spToPx(fontSizeSp)
         textPaint.textSize = fontSizePx
+        for (paint in tokenPaints) {
+            paint.textSize = fontSizePx
+        }
 
         val fontMetrics = textPaint.fontMetrics
         lineHeight = (fontMetrics.descent - fontMetrics.ascent) * lineHeightMultiplier
@@ -483,6 +512,8 @@ class EditorView @JvmOverloads constructor(
             }
         }
 
+        val visibleTokens = doc.getVisibleTokens(firstVisible, lastVisible)
+
         var currentMaxLineWidth = maxContentWidth
         for ((idx, line) in visibleLines.withIndex()) {
             val lineIndex = firstVisible + idx
@@ -493,7 +524,33 @@ class EditorView @JvmOverloads constructor(
                 currentMaxLineWidth = lineWidth
             }
 
-            canvas.drawText(line, textStartX, lineY, textPaint)
+            val lineTokens = visibleTokens[lineIndex]
+            if (lineTokens.isNullOrEmpty()) {
+                canvas.drawText(line, textStartX, lineY, textPaint)
+            } else {
+                var currentCol = 0
+                val lineLength = line.length
+                for (token in lineTokens) {
+                    val startCol = token.startUtf16.coerceIn(0, lineLength)
+                    val endCol = token.endUtf16.coerceIn(0, lineLength)
+
+                    if (startCol > currentCol) {
+                        val x = textStartX + (currentCol * charWidth)
+                        canvas.drawText(line, currentCol, startCol, x, lineY, textPaint)
+                    }
+
+                    if (endCol > startCol) {
+                        val tokenPaint = tokenPaints[token.tokenType.id]
+                        val x = textStartX + (startCol * charWidth)
+                        canvas.drawText(line, startCol, endCol, x, lineY, tokenPaint)
+                        currentCol = endCol
+                    }
+                }
+                if (currentCol < lineLength) {
+                    val x = textStartX + (currentCol * charWidth)
+                    canvas.drawText(line, currentCol, lineLength, x, lineY, textPaint)
+                }
+            }
         }
 
         if (currentMaxLineWidth > maxContentWidth) {

@@ -70,4 +70,15 @@ object NativeLib {
         wholeWord: Boolean,
         isRegex: Boolean
     ): Int
+
+    // Syntax & Language
+    external fun documentGetLanguage(handle: Long): String
+    external fun documentSetLanguage(handle: Long, langName: String)
+    external fun documentAutoDetectLanguage(handle: Long, fileName: String): String
+    external fun documentGetVisibleTokens(handle: Long, startLine: Int, endLine: Int): IntArray
+
+    // Encoding & Line ending configuration
+    external fun documentSetEncoding(handle: Long, encodingName: String): Boolean
+    external fun documentSetLineEnding(handle: Long, lineEndingName: String): Boolean
+    external fun documentConvertLineEndings(handle: Long, lineEndingName: String): Boolean
 }

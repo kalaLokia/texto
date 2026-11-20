@@ -1,6 +1,8 @@
 package com.texto.ui
 
+import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.GestureDetector
@@ -10,10 +12,12 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -39,7 +43,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var extraKeyRow: ExtraKeyRow
     private lateinit var btnTabs: TextView
     private lateinit var titleText: TextView
-    private lateinit var statusText: TextView
+    private lateinit var tvStatusPos: TextView
+    private lateinit var tvStatusEncoding: TextView
+    private lateinit var tvStatusLineEnding: TextView
+    private lateinit var tvStatusLanguage: TextView
+    private lateinit var tvStatusModified: TextView
+    private lateinit var btnMore: ImageButton
     private lateinit var btnModeToggle: Button
     private lateinit var topBar: View
     private lateinit var tabDropdownOverlay: View
@@ -130,12 +139,37 @@ class MainActivity : AppCompatActivity() {
         extraKeyRow = findViewById(R.id.extraKeyRow)
         btnTabs = findViewById(R.id.btnTabs)
         titleText = findViewById(R.id.titleText)
-        statusText = findViewById(R.id.statusText)
+        tvStatusPos = findViewById(R.id.tvStatusPos)
+        tvStatusEncoding = findViewById(R.id.tvStatusEncoding)
+        tvStatusLineEnding = findViewById(R.id.tvStatusLineEnding)
+        tvStatusLanguage = findViewById(R.id.tvStatusLanguage)
+        tvStatusModified = findViewById(R.id.tvStatusModified)
+        btnMore = findViewById(R.id.btnMore)
         btnModeToggle = findViewById(R.id.btnModeToggle)
         topBar = findViewById(R.id.topBar)
 
         val btnOpen = findViewById<Button>(R.id.btnOpen)
         val btnSave = findViewById<Button>(R.id.btnSave)
+
+        tvStatusPos.setOnClickListener {
+            showGotoLineDialog()
+        }
+
+        tvStatusEncoding.setOnClickListener {
+            showEncodingDialog()
+        }
+
+        tvStatusLineEnding.setOnClickListener {
+            showLineEndingDialog()
+        }
+
+        tvStatusLanguage.setOnClickListener {
+            showLanguageDialog()
+        }
+
+        btnMore.setOnClickListener {
+            showOverflowMenu(it)
+        }
 
         btnTabs.setOnClickListener {
             showTabSwitcher()
@@ -375,6 +409,7 @@ fn main() {
                 document = initialDoc,
                 title = "Welcome.rs"
             )
+            initialDoc.autoDetectLanguage("Welcome.rs")
             tabManager.addTab(welcomeTab, makeActive = true)
         }
 
@@ -433,6 +468,7 @@ fn main() {
         try {
             val doc = DocumentWrapper.openUri(this, uri)
             val fileName = uri.lastPathSegment ?: "Document"
+            doc.autoDetectLanguage(fileName)
             val tab = Tab(
                 document = doc,
                 title = fileName,
@@ -673,7 +709,6 @@ fn main() {
 
         val encoding = doc.getEncoding()
         val lineEnding = if (doc.getLineEnding() == "\r\n") "CRLF" else "LF"
-        val modified = if (current.isModified) " • Modified" else ""
 
         val posText = if (selectionLen > 0) {
             "$selectionLen chars selected"
@@ -681,7 +716,192 @@ fn main() {
             "Ln ${line + 1}, Col ${col + 1}"
         }
 
-        statusText.text = "$posText · $encoding · $lineEnding · Plain Text$modified"
+        tvStatusPos.text = posText
+        tvStatusEncoding.text = encoding
+        tvStatusLineEnding.text = lineEnding
+        tvStatusLanguage.text = doc.getLanguage()
+        tvStatusModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
+    }
+
+    fun showEncodingDialog() {
+        val currentTab = tabManager.activeTab ?: return
+        val doc = currentTab.document
+        if (!doc.isValid) return
+
+        val currentEncoding = doc.getEncoding()
+        val encodings = arrayOf("UTF-8", "UTF-16LE", "UTF-16BE", "Windows-1252")
+        val displayNames = arrayOf<CharSequence>(
+            "UTF-8",
+            "UTF-16 LE",
+            "UTF-16 BE",
+            "Latin-1 (Windows-1252)"
+        )
+        var selectedIdx = encodings.indexOfFirst { it.equals(currentEncoding, ignoreCase = true) }.coerceAtLeast(0)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Encoding")
+            .setSingleChoiceItems(displayNames, selectedIdx) { _: DialogInterface, which: Int ->
+                selectedIdx = which
+            }
+            .setPositiveButton("Convert to") { _: DialogInterface, _ ->
+                val chosen = encodings[selectedIdx]
+                doc.setEncoding(chosen)
+                updateStatusUI()
+                updateTitleUI()
+                Toast.makeText(this, "Encoding converted to $chosen", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Reopen with") { _: DialogInterface, _ ->
+                val chosen = encodings[selectedIdx]
+                val uri = currentTab.uri
+                if (uri != null) {
+                    try {
+                        val newDoc = DocumentWrapper.openUri(this, uri)
+                        newDoc.setEncoding(chosen)
+                        currentTab.document.close()
+                        currentTab.document = newDoc
+                        editorView.document = newDoc
+                        Toast.makeText(this, "Reopened with $chosen", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "Failed to reopen: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    doc.setEncoding(chosen)
+                    Toast.makeText(this, "Encoding set to $chosen", Toast.LENGTH_SHORT).show()
+                }
+                updateStatusUI()
+                editorView.invalidate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#BB86FC"))
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(Color.parseColor("#BB86FC"))
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+    }
+
+    fun showLineEndingDialog() {
+        val currentTab = tabManager.activeTab ?: return
+        val doc = currentTab.document
+        if (!doc.isValid) return
+
+        val lineEndings = arrayOf("LF", "CRLF", "CR")
+        val displayNames = arrayOf<CharSequence>(
+            "LF (\\n) — Unix / macOS",
+            "CRLF (\\r\\n) — Windows",
+            "CR (\\r) — Classic Mac"
+        )
+        val currentStr = doc.getLineEnding()
+        val currentEnding = when (currentStr) {
+            "\r\n" -> "CRLF"
+            "\r" -> "CR"
+            else -> "LF"
+        }
+        val selectedIdx = lineEndings.indexOf(currentEnding).coerceAtLeast(0)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Line Ending")
+            .setSingleChoiceItems(displayNames, selectedIdx) { d: DialogInterface, which: Int ->
+                val chosen = lineEndings[which]
+                doc.convertLineEndings(chosen)
+                editorView.onTextOrSelectionChanged()
+                updateStatusUI()
+                updateTitleUI()
+                d.dismiss()
+                Toast.makeText(this, "Converted line endings to $chosen", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+    }
+
+    fun showLanguageDialog() {
+        val currentTab = tabManager.activeTab ?: return
+        val doc = currentTab.document
+        if (!doc.isValid) return
+
+        val languages = arrayOf<CharSequence>(
+            "Auto-detect",
+            "Plain Text",
+            "Rust",
+            "Kotlin / Java",
+            "Python",
+            "JavaScript",
+            "C / C++",
+            "JSON",
+            "Markdown",
+            "XML / HTML",
+            "YAML / INI",
+            "Shell"
+        )
+        val currentLang = doc.getLanguage()
+        val selectedIdx = languages.indexOfFirst { it.toString().equals(currentLang, ignoreCase = true) }.coerceAtLeast(1)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Syntax Highlighting")
+            .setSingleChoiceItems(languages, selectedIdx) { d: DialogInterface, which: Int ->
+                val chosen = languages[which].toString()
+                if (chosen == "Auto-detect") {
+                    val detected = doc.autoDetectLanguage(currentTab.title)
+                    Toast.makeText(this, "Language: $detected", Toast.LENGTH_SHORT).show()
+                } else {
+                    doc.setLanguage(chosen)
+                    Toast.makeText(this, "Language: $chosen", Toast.LENGTH_SHORT).show()
+                }
+                updateStatusUI()
+                editorView.invalidate()
+                d.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+    }
+
+    fun showThemeDialog() {
+        val themes = arrayOf<CharSequence>("Dark", "AMOLED Black", "Light", "Follow System")
+        val themeIds = arrayOf("dark", "amoled", "light", "system")
+        val currentId = editorView.theme.id
+        val selectedIdx = themeIds.indexOf(currentId).coerceAtLeast(0)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Theme")
+            .setSingleChoiceItems(themes, selectedIdx) { d: DialogInterface, which: Int ->
+                val chosenId = themeIds[which]
+                editorView.theme = com.texto.theme.EditorTheme.resolve(this, chosenId)
+                editorView.invalidate()
+                d.dismiss()
+                Toast.makeText(this, "Theme: ${themes[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#888888"))
+    }
+
+    private fun showOverflowMenu(anchor: View) {
+        val popup = androidx.appcompat.widget.PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, "Find (Ctrl+F)")
+        popup.menu.add(0, 2, 1, "Replace (Ctrl+H)")
+        popup.menu.add(0, 3, 2, "Go to line (Ctrl+G)")
+        popup.menu.add(0, 4, 3, "Theme")
+        popup.menu.add(0, 5, 4, "Syntax Highlighting")
+        popup.menu.add(0, 6, 5, "Encoding")
+        popup.menu.add(0, 7, 6, "Line Ending")
+
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showFindBar(expandReplace = false)
+                2 -> showFindBar(expandReplace = true)
+                3 -> showGotoLineDialog()
+                4 -> showThemeDialog()
+                5 -> showLanguageDialog()
+                6 -> showEncodingDialog()
+                7 -> showLineEndingDialog()
+            }
+            true
+        }
+        popup.show()
     }
 
     fun showFindBar(expandReplace: Boolean = false) {

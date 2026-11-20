@@ -227,4 +227,51 @@ class NativeLibInstrumentedTest {
             assertTrue(doc.getLine(2)!!.startsWith("host="))
         }
     }
+
+    @Test
+    fun testSyntaxTokenizationAndLanguageDetection() {
+        DocumentWrapper.fromText("fn main() {\n    let count = 42;\n}").use { doc ->
+            // Default language is Plain Text
+            assertEquals("Plain Text", doc.getLanguage())
+
+            // Auto-detect from file name
+            val detected = doc.autoDetectLanguage("main.rs")
+            assertEquals("Rust", detected)
+            assertEquals("Rust", doc.getLanguage())
+
+            // Fetch visible tokens
+            val tokens = doc.getVisibleTokens(0, 1)
+            assertTrue(tokens.isNotEmpty())
+
+            val line0Tokens = tokens[0]
+            assertNotNull(line0Tokens)
+            // fn is keyword
+            assertTrue(line0Tokens!!.any { it.tokenType == DocumentWrapper.TokenType.KEYWORD })
+            // main is function
+            assertTrue(line0Tokens.any { it.tokenType == DocumentWrapper.TokenType.FUNCTION })
+
+            // Set language to JSON
+            doc.setLanguage("JSON")
+            assertEquals("JSON", doc.getLanguage())
+        }
+    }
+
+    @Test
+    fun testEncodingAndLineEndingSwitching() {
+        DocumentWrapper.fromText("line1\r\nline2\r\nline3").use { doc ->
+            assertEquals("\r\n", doc.getLineEnding())
+            assertEquals("UTF-8", doc.getEncoding())
+
+            // Convert line ending to LF
+            val converted = doc.convertLineEndings("LF")
+            assertTrue(converted)
+            assertEquals("\n", doc.getLineEnding())
+            assertEquals("line1\nline2\nline3", doc.getLine(0, true) + "\n" + doc.getLine(1, true) + "\n" + doc.getLine(2, true))
+
+            // Switch encoding
+            val encChanged = doc.setEncoding("UTF-16LE")
+            assertTrue(encChanged)
+            assertEquals("UTF-16LE", doc.getEncoding())
+        }
+    }
 }

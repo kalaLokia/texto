@@ -296,7 +296,7 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 
 **Done when:** regex find/replace works on large files without blocking the UI.
 
-### Phase 6: Status bar and syntax highlighting (in Rust)
+### Phase 6: Status bar and syntax highlighting (in Rust) ✅
 - Status bar with tappable items (all pickers from section 3.6)
 - Lexers for the starter languages, with per-line state, visible lines only, cached
 - Themes (Light, Dark, AMOLED, Follow system) in Kotlin, theme-agnostic token spans from Rust

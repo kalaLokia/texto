@@ -181,6 +181,81 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         )
     }
 
+    data class TokenSpan(
+        val startUtf16: Int,
+        val endUtf16: Int,
+        val tokenType: TokenType
+    )
+
+    enum class TokenType(val id: Int) {
+        PLAIN_TEXT(0),
+        KEYWORD(1),
+        TYPE(2),
+        STRING(3),
+        COMMENT(4),
+        NUMBER(5),
+        FUNCTION(6),
+        OPERATOR(7),
+        PUNCTUATION(8),
+        TAG(9),
+        ATTRIBUTE(10),
+        PREPROCESSOR(11);
+
+        companion object {
+            fun fromId(id: Int): TokenType = entries.firstOrNull { it.id == id } ?: PLAIN_TEXT
+        }
+    }
+
+    fun getLanguage(): String {
+        checkValid()
+        return NativeLib.documentGetLanguage(handle)
+    }
+
+    fun setLanguage(langName: String) {
+        checkValid()
+        NativeLib.documentSetLanguage(handle, langName)
+    }
+
+    fun autoDetectLanguage(fileName: String): String {
+        checkValid()
+        return NativeLib.documentAutoDetectLanguage(handle, fileName)
+    }
+
+    fun getVisibleTokens(startLine: Int, endLine: Int): Map<Int, List<TokenSpan>> {
+        checkValid()
+        val packed = NativeLib.documentGetVisibleTokens(handle, startLine, endLine)
+        val result = HashMap<Int, MutableList<TokenSpan>>()
+        var i = 0
+        while (i < packed.size) {
+            val lineIdx = packed[i++]
+            val count = packed[i++]
+            val lineTokens = ArrayList<TokenSpan>(count)
+            for (c in 0 until count) {
+                val start = packed[i++]
+                val end = packed[i++]
+                val typeId = packed[i++]
+                lineTokens.add(TokenSpan(start, end, TokenType.fromId(typeId)))
+            }
+            result[lineIdx] = lineTokens
+        }
+        return result
+    }
+
+    fun setEncoding(encodingName: String): Boolean {
+        checkValid()
+        return NativeLib.documentSetEncoding(handle, encodingName)
+    }
+
+    fun setLineEnding(lineEndingName: String): Boolean {
+        checkValid()
+        return NativeLib.documentSetLineEnding(handle, lineEndingName)
+    }
+
+    fun convertLineEndings(lineEndingName: String): Boolean {
+        checkValid()
+        return NativeLib.documentConvertLineEndings(handle, lineEndingName)
+    }
+
     fun save(path: String? = null): Boolean {
         checkValid()
         return NativeLib.saveDocument(handle, path)

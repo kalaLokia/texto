@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -74,6 +75,15 @@
             android:paddingHorizontal="8dp"
             android:textColor="#BB86FC"
             android:text="Save" />
+
+        <ImageButton
+            android:id="@+id/btnMore"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_more"
+            android:contentDescription="More options"
+            app:tint="#BB86FC" />
 
     </LinearLayout>
 
@@ -187,13 +197,87 @@
         android:paddingHorizontal="12dp">
 
         <TextView
-            android:id="@+id/statusText"
+            android:id="@+id/tvStatusPos"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#888888"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:textColor="#AAAAAA"
             android:textSize="12sp"
             android:fontFamily="monospace"
-            android:text="Ln 1, Col 1 · UTF-8 · LF · Plain Text" />
+            android:background="?attr/selectableItemBackground"
+            android:paddingHorizontal="4dp"
+            android:text="Ln 1, Col 1" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#555555"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:text=" · " />
+
+        <TextView
+            android:id="@+id/tvStatusEncoding"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:textColor="#AAAAAA"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:background="?attr/selectableItemBackground"
+            android:paddingHorizontal="4dp"
+            android:text="UTF-8" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#555555"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:text=" · " />
+
+        <TextView
+            android:id="@+id/tvStatusLineEnding"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:textColor="#AAAAAA"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:background="?attr/selectableItemBackground"
+            android:paddingHorizontal="4dp"
+            android:text="LF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#555555"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:text=" · " />
+
+        <TextView
+            android:id="@+id/tvStatusLanguage"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:textColor="#AAAAAA"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:background="?attr/selectableItemBackground"
+            android:paddingHorizontal="4dp"
+            android:text="Plain Text" />
+
+        <TextView
+            android:id="@+id/tvStatusModified"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#BB86FC"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:paddingStart="4dp"
+            android:visibility="gone"
+            android:text=" · Modified" />
 
     </LinearLayout>
 

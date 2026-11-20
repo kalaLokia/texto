@@ -1,5 +1,7 @@
 use crate::document::Document;
+use crate::io::{DetectedEncoding, LineEnding};
 use crate::search::{SearchEngine, SearchOptions};
+use crate::syntax::Language;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jint, jintArray, jlong, jobjectArray, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
@@ -750,4 +752,175 @@ pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceAll(
     });
 
     count as jint
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentGetLanguage(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let name = with_doc_read(
+        &mut env,
+        handle,
+        "Plain Text",
+        |doc| Ok(doc.language_name()),
+    );
+
+    match env.new_string(name) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentSetLanguage(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    lang_name: JString,
+) {
+    let name_str: String = match env.get_string(&lang_name) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid language string: {e:?}"));
+            return;
+        }
+    };
+
+    let language = Language::from_name(&name_str);
+    with_doc_write(&mut env, handle, (), move |doc| {
+        doc.set_language(language);
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentAutoDetectLanguage(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    file_name: JString,
+) -> jstring {
+    let name_str: String = match env.get_string(&file_name) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid file name string: {e:?}"));
+            return std::ptr::null_mut();
+        }
+    };
+
+    let language = Language::from_file_name_or_ext(&name_str);
+    let lang_name = with_doc_write(&mut env, handle, "Plain Text", move |doc| {
+        doc.set_language(language);
+        Ok(language.name())
+    });
+
+    match env.new_string(lang_name) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentGetVisibleTokens(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    start_line: jint,
+    end_line: jint,
+) -> jintArray {
+    let packed = with_doc_write(&mut env, handle, Vec::new(), move |doc| {
+        Ok(doc.get_visible_tokens(start_line as usize, end_line as usize))
+    });
+
+    match env.new_int_array(packed.len() as jint) {
+        Ok(arr) => {
+            if let Err(e) = env.set_int_array_region(&arr, 0, &packed) {
+                throw_exception(&mut env, &format!("Failed to copy packed tokens: {e:?}"));
+                std::ptr::null_mut()
+            } else {
+                arr.into_raw()
+            }
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentSetEncoding(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    encoding_name: JString,
+) -> jboolean {
+    let enc_str: String = match env.get_string(&encoding_name) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid encoding string: {e:?}"));
+            return JNI_FALSE;
+        }
+    };
+
+    let enc = match DetectedEncoding::from_name(&enc_str) {
+        Some(e) => e,
+        None => return JNI_FALSE,
+    };
+
+    with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        doc.set_encoding(enc);
+        Ok(JNI_TRUE)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentSetLineEnding(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    line_ending_name: JString,
+) -> jboolean {
+    let le_str: String = match env.get_string(&line_ending_name) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid line ending string: {e:?}"));
+            return JNI_FALSE;
+        }
+    };
+
+    let le = match LineEnding::from_name(&le_str) {
+        Some(l) => l,
+        None => return JNI_FALSE,
+    };
+
+    with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        doc.set_line_ending(le);
+        Ok(JNI_TRUE)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_documentConvertLineEndings(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    line_ending_name: JString,
+) -> jboolean {
+    let le_str: String = match env.get_string(&line_ending_name) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid line ending string: {e:?}"));
+            return JNI_FALSE;
+        }
+    };
+
+    let le = match LineEnding::from_name(&le_str) {
+        Some(l) => l,
+        None => return JNI_FALSE,
+    };
+
+    with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        doc.convert_line_endings(le);
+        Ok(JNI_TRUE)
+    })
 }
