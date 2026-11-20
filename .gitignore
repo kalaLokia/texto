@@ -1,0 +1,30 @@
+# Texto — Gitignore
+
+# macOS
+.DS_Store
+*.swp
+*~
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+
+# Android / Gradle
+app/build/
+build/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Rust
+core-rs/target/
+**/*.rs.bk
+
+# Generated
+*.so
+*.dylib
