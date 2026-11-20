@@ -100,6 +100,7 @@ fn main() {
         activeDocument?.close()
         activeDocument = doc
         editorView.document = doc
+        editorView.scrollToLine(0)
         titleText.text = title
         updateUI()
     }
