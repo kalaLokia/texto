@@ -287,7 +287,7 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 
 **Done when:** closing and recovery behave exactly as specified in section 3.4.
 
-### Phase 5: Search and Replace (in Rust)
+### Phase 5: Search and Replace (in Rust) ✅
 - `Search` module: plain and regex, case and whole-word flags, replace with `$1`, cancellable
 - Bottom find bar with toggles, match count, and highlights
 - Replace and Replace All with capture groups
