@@ -27,6 +27,8 @@ pub struct UndoManager {
     redo_stack: Vec<EditGroup>,
     grouping_threshold: Duration,
     max_history: usize,
+    current_group: Option<EditGroup>,
+    group_depth: usize,
 }
 
 impl Default for UndoManager {
@@ -42,6 +44,37 @@ impl UndoManager {
             redo_stack: Vec::new(),
             grouping_threshold,
             max_history,
+            current_group: None,
+            group_depth: 0,
+        }
+    }
+
+    pub fn begin_group(&mut self) {
+        if self.group_depth == 0 && self.current_group.is_none() {
+            self.current_group = Some(EditGroup {
+                edits: Vec::new(),
+                timestamp: Instant::now(),
+            });
+        }
+        self.group_depth += 1;
+    }
+
+    pub fn end_group(&mut self) {
+        if self.group_depth > 0 {
+            self.group_depth -= 1;
+            if self.group_depth == 0 {
+                if let Some(group) = self.current_group.take() {
+                    if !group.edits.is_empty() {
+                        self.undo_stack.push(group);
+                        self.trim_history();
+                    }
+                }
+            }
+        } else if let Some(group) = self.current_group.take() {
+            if !group.edits.is_empty() {
+                self.undo_stack.push(group);
+                self.trim_history();
+            }
         }
     }
 
@@ -56,6 +89,15 @@ impl UndoManager {
     pub fn push_insert(&mut self, char_offset: usize, text: &str) {
         self.redo_stack.clear();
         let now = Instant::now();
+
+        if let Some(ref mut group) = self.current_group {
+            group.edits.push(Edit::Insert {
+                char_offset,
+                text: text.to_string(),
+            });
+            group.timestamp = now;
+            return;
+        }
 
         // Check if we can merge with the last edit group:
         // Contiguous typing within the grouping threshold, non-newline
@@ -90,6 +132,15 @@ impl UndoManager {
     pub fn push_delete(&mut self, char_offset: usize, deleted_text: &str) {
         self.redo_stack.clear();
         let now = Instant::now();
+
+        if let Some(ref mut group) = self.current_group {
+            group.edits.push(Edit::Delete {
+                char_offset,
+                text: deleted_text.to_string(),
+            });
+            group.timestamp = now;
+            return;
+        }
 
         // Check if we can merge with consecutive backspace deletions
         if let Some(last_group) = self.undo_stack.last_mut() {
@@ -189,6 +240,8 @@ impl UndoManager {
     pub fn clear(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.current_group = None;
+        self.group_depth = 0;
     }
 
     fn trim_history(&mut self) {
@@ -269,5 +322,73 @@ mod tests {
 
         undo_mgr.undo(&mut rope);
         assert_eq!(rope.to_string(), "");
+    }
+
+    #[test]
+    fn test_manual_grouping() {
+        let mut rope = Rope::from_str("apple banana apple");
+        let mut undo_mgr = UndoManager::default();
+
+        // Begin transaction
+        undo_mgr.begin_group();
+        // Replace first apple with orange
+        rope.remove(0..5);
+        undo_mgr.push_delete(0, "apple");
+        rope.insert(0, "orange");
+        undo_mgr.push_insert(0, "orange");
+
+        // End transaction
+        undo_mgr.end_group();
+
+        assert_eq!(rope.to_string(), "orange banana apple");
+        assert_eq!(undo_mgr.undo_stack.len(), 1);
+
+        // A single undo should revert both delete and insert back to original state
+        undo_mgr.undo(&mut rope);
+        assert_eq!(rope.to_string(), "apple banana apple");
+
+        // Redo should re-apply the group
+        undo_mgr.redo(&mut rope);
+        assert_eq!(rope.to_string(), "orange banana apple");
+    }
+
+    #[test]
+    fn test_nested_grouping() {
+        let mut rope = Rope::from_str("a b c");
+        let mut undo_mgr = UndoManager::default();
+
+        // Outer transaction (e.g. replace all)
+        undo_mgr.begin_group();
+
+        // Inner transaction 1 (e.g. replace 'a' with 'x')
+        undo_mgr.begin_group();
+        rope.remove(0..1);
+        undo_mgr.push_delete(0, "a");
+        rope.insert(0, "x");
+        undo_mgr.push_insert(0, "x");
+        undo_mgr.end_group();
+
+        // Inner transaction 2 (e.g. replace 'b' with 'y')
+        undo_mgr.begin_group();
+        rope.remove(2..3);
+        undo_mgr.push_delete(2, "b");
+        rope.insert(2, "y");
+        undo_mgr.push_insert(2, "y");
+        undo_mgr.end_group();
+
+        // End outer transaction
+        undo_mgr.end_group();
+
+        assert_eq!(rope.to_string(), "x y c");
+        // Entire outer transaction should be exactly 1 undo entry
+        assert_eq!(undo_mgr.undo_stack.len(), 1);
+
+        // A single undo should revert both replacements back to "a b c"
+        undo_mgr.undo(&mut rope);
+        assert_eq!(rope.to_string(), "a b c");
+
+        // Redo should re-apply both
+        undo_mgr.redo(&mut rope);
+        assert_eq!(rope.to_string(), "x y c");
     }
 }

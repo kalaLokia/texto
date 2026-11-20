@@ -162,4 +162,69 @@ class NativeLibInstrumentedTest {
         assertEquals("Temporary snapshot content", snapshotFile.readText())
         snapshotFile.delete()
     }
+
+    @Test
+    fun testSearchRegexValidation() {
+        val validErr = NativeLib.validateSearchRegex("""\d+\.\d+""", matchCase = false)
+        assertNull("Valid regex should return null error", validErr)
+
+        val invalidErr = NativeLib.validateSearchRegex("""(\d+""", matchCase = false)
+        assertNotNull("Invalid regex should return error message", invalidErr)
+        assertTrue(invalidErr!!.contains("unclosed", ignoreCase = true))
+    }
+
+    @Test
+    fun testSearchPlainAndRegexFindMatches() {
+        DocumentWrapper.fromText("apple banana apple Pineapple apple_pie").use { doc ->
+            // Case-insensitive plain
+            val allApples = doc.findMatches("apple", matchCase = false, wholeWord = false, isRegex = false)
+            assertEquals(4, allApples.size)
+
+            // Whole word plain
+            val wholeApples = doc.findMatches("apple", matchCase = false, wholeWord = true, isRegex = false)
+            assertEquals(2, wholeApples.size)
+            assertEquals(0, wholeApples[0].startUtf16)
+            assertEquals(5, wholeApples[0].endUtf16)
+            assertEquals(13, wholeApples[1].startUtf16)
+            assertEquals(18, wholeApples[1].endUtf16)
+
+            // Regex search
+            val regexMatches = doc.findMatches("""\b\w{6}\b""", isRegex = true)
+            // "banana" is 6 letters
+            assertEquals(1, regexMatches.size)
+            assertEquals(6, regexMatches[0].startUtf16)
+            assertEquals(12, regexMatches[0].endUtf16)
+        }
+    }
+
+    @Test
+    fun testSearchReplaceAndReplaceAllWithUndo() {
+        DocumentWrapper.fromText("host=10.0.0.4\nport=8080\nhost=10.0.0.9").use { doc ->
+            // Replace first match with capture groups
+            val pattern = """(\d+)\.(\d+)\.(\d+)\.(\d+)"""
+            val matches = doc.findMatches(pattern, isRegex = true)
+            assertEquals(2, matches.size)
+
+            val replaced = doc.replaceMatch(
+                startUtf16 = matches[0].startUtf16,
+                endUtf16 = matches[0].endUtf16,
+                replacement = "ip-$1-$2",
+                query = pattern,
+                isRegex = true
+            )
+            assertEquals("ip-10-0", replaced)
+            assertTrue(doc.getLine(0)!!.contains("host=ip-10-0"))
+
+            // Replace all "host=" with "server="
+            val replacedCount = doc.replaceAll("host=", "server=", matchCase = true, wholeWord = false, isRegex = false)
+            assertEquals(2, replacedCount)
+            assertTrue(doc.getLine(0)!!.startsWith("server="))
+            assertTrue(doc.getLine(2)!!.startsWith("server="))
+
+            // A single undo should revert Replace All
+            doc.undo()
+            assertTrue(doc.getLine(0)!!.startsWith("host="))
+            assertTrue(doc.getLine(2)!!.startsWith("host="))
+        }
+    }
 }

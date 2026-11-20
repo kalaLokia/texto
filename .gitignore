@@ -15,6 +15,7 @@
 app/build/
 build/
 .gradle/
+gradle/gradle-daemon-jvm.properties
 local.properties
 *.apk
 *.aab

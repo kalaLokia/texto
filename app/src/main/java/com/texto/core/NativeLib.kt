@@ -42,4 +42,32 @@ object NativeLib {
     external fun offsetToLineCol(handle: Long, utf16Offset: Int): IntArray
     external fun lineColToOffset(handle: Long, lineIndex: Int, colUtf16: Int): Int
     external fun getTextSlice(handle: Long, utf16Offset: Int, lengthUtf16: Int): String
+
+    // Search & Replace
+    external fun validateSearchRegex(pattern: String, matchCase: Boolean): String?
+    external fun searchFindMatches(
+        handle: Long,
+        query: String,
+        matchCase: Boolean,
+        wholeWord: Boolean,
+        isRegex: Boolean,
+        maxMatches: Int
+    ): IntArray?
+    external fun searchReplaceMatch(
+        handle: Long,
+        startUtf16: Int,
+        endUtf16: Int,
+        replacement: String,
+        query: String,
+        matchCase: Boolean,
+        isRegex: Boolean
+    ): String?
+    external fun searchReplaceAll(
+        handle: Long,
+        query: String,
+        replacement: String,
+        matchCase: Boolean,
+        wholeWord: Boolean,
+        isRegex: Boolean
+    ): Int
 }

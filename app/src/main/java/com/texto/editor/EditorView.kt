@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -93,6 +94,34 @@ class EditorView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
+    private val searchMatchPaint = Paint().apply {
+        color = Color.parseColor("#4DFFB74D")
+        style = Paint.Style.FILL
+    }
+
+    private val activeSearchMatchPaint = Paint().apply {
+        color = Color.parseColor("#FFFFB74D")
+        style = Paint.Style.FILL
+    }
+
+    private val activeSearchMatchBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFA000")
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+
+    var searchMatches: List<DocumentWrapper.Match> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var activeSearchMatchIndex: Int = -1
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val scroller = OverScroller(context)
 
     var lineHeight: Float = 0f
@@ -108,6 +137,45 @@ class EditorView @JvmOverloads constructor(
     fun setScrollOffsets(x: Float, y: Float) {
         scrollXOffset = x.coerceAtLeast(0f)
         scrollYOffset = y.coerceAtLeast(0f)
+        invalidate()
+    }
+
+    fun scrollToMatch(match: DocumentWrapper.Match) {
+        val doc = document ?: return
+        val (startLine, startCol) = doc.offsetToLineCol(match.startUtf16)
+
+        // Center line vertically in view
+        val matchCenterY = (startLine * lineHeight) + (lineHeight / 2)
+        scrollYOffset = (matchCenterY - (height / 2)).coerceIn(0f, getMaxScrollY())
+
+        val matchStartX = startCol * charWidth
+        val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
+        if (matchStartX < scrollXOffset || matchStartX > scrollXOffset + visibleAreaWidth) {
+            scrollXOffset = (matchStartX - (visibleAreaWidth / 2)).coerceIn(0f, getMaxScrollX())
+        }
+
+        selectionManager.setSelection(match.startUtf16, match.endUtf16, doc.getUtf16Length())
+        notifySelectionChanged()
+        clampScroll()
+        invalidate()
+    }
+
+    fun gotoLine(targetLine1Based: Int, targetCol1Based: Int = 1) {
+        val doc = document ?: return
+        val totalLines = doc.getLineCount()
+        if (totalLines == 0) return
+
+        val targetLine0Based = (targetLine1Based - 1).coerceIn(0, totalLines - 1)
+        val targetCol0Based = (targetCol1Based - 1).coerceAtLeast(0)
+
+        val targetOffset = doc.lineColToOffset(targetLine0Based, targetCol0Based)
+        selectionManager.setCursor(targetOffset, doc.getUtf16Length())
+        notifySelectionChanged()
+
+        val lineY = targetLine0Based * lineHeight
+        scrollYOffset = (lineY - (height / 2) + (lineHeight / 2)).coerceIn(0f, getMaxScrollY())
+        scrollXOffset = 0f
+        clampScroll()
         invalidate()
     }
 
@@ -377,6 +445,43 @@ class EditorView @JvmOverloads constructor(
 
         val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
         val visibleLines = doc.getLines(firstVisible, lastVisible, trimNewline = true)
+
+        // 4. Draw search match highlights (behind text)
+        if (searchMatches.isNotEmpty()) {
+            for ((idx, match) in searchMatches.withIndex()) {
+                val (sLine, sCol) = doc.offsetToLineCol(match.startUtf16)
+                val (eLine, eCol) = doc.offsetToLineCol(match.endUtf16)
+
+                if (sLine <= lastVisible && eLine >= firstVisible) {
+                    val isActive = idx == activeSearchMatchIndex
+                    val paint = if (isActive) activeSearchMatchPaint else searchMatchPaint
+
+                    if (sLine == eLine) {
+                        val rectY = (sLine * lineHeight) - scrollYOffset
+                        val rectX1 = textStartX + (sCol * charWidth)
+                        val rectX2 = textStartX + (eCol * charWidth)
+                        val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
+                        canvas.drawRoundRect(rect, 4f, 4f, paint)
+                        if (isActive) {
+                            canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
+                        }
+                    } else {
+                        for (line in sLine..eLine) {
+                            if (line in firstVisible..lastVisible) {
+                                val rectY = (line * lineHeight) - scrollYOffset
+                                val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                                val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else width.toFloat()
+                                val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
+                                canvas.drawRoundRect(rect, 4f, 4f, paint)
+                                if (isActive) {
+                                    canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         var currentMaxLineWidth = maxContentWidth
         for ((idx, line) in visibleLines.withIndex()) {

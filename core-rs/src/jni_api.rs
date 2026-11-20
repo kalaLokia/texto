@@ -1,6 +1,7 @@
 use crate::document::Document;
+use crate::search::{SearchEngine, SearchOptions};
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jint, jlong, jobjectArray, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jint, jintArray, jlong, jobjectArray, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::panic::catch_unwind;
 use std::sync::RwLock;
@@ -576,4 +577,177 @@ pub extern "system" fn Java_com_texto_core_NativeLib_exportSnapshot(
     } else {
         JNI_FALSE
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_validateSearchRegex(
+    mut env: JNIEnv,
+    _class: JClass,
+    pattern: JString,
+    match_case: jboolean,
+) -> jstring {
+    let pattern_str: String = match env.get_string(&pattern) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid pattern string: {e:?}"));
+            return std::ptr::null_mut();
+        }
+    };
+
+    let options = SearchOptions {
+        match_case: match_case == JNI_TRUE,
+        whole_word: false,
+        is_regex: true,
+    };
+
+    match SearchEngine::validate_query(&pattern_str, &options) {
+        Ok(()) => std::ptr::null_mut(),
+        Err(err_msg) => match env.new_string(err_msg) {
+            Ok(js) => js.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        },
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_searchFindMatches(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    query: JString,
+    match_case: jboolean,
+    whole_word: jboolean,
+    is_regex: jboolean,
+    max_matches: jint,
+) -> jintArray {
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid query string: {e:?}"));
+            return std::ptr::null_mut();
+        }
+    };
+
+    let options = SearchOptions {
+        match_case: match_case == JNI_TRUE,
+        whole_word: whole_word == JNI_TRUE,
+        is_regex: is_regex == JNI_TRUE,
+    };
+
+    let limit = if max_matches <= 0 {
+        1000
+    } else {
+        max_matches as usize
+    };
+
+    let flat_ranges = with_doc_read(&mut env, handle, Vec::new(), move |doc| {
+        let matches = SearchEngine::find_matches(doc.rope(), &query_str, &options, limit, None)?;
+        let mut flat = Vec::with_capacity(matches.len() * 2);
+        for m in matches {
+            flat.push(m.start_utf16 as i32);
+            flat.push(m.end_utf16 as i32);
+        }
+        Ok(flat)
+    });
+
+    match env.new_int_array(flat_ranges.len() as jint) {
+        Ok(arr) => {
+            let _ = env.set_int_array_region(&arr, 0, &flat_ranges);
+            arr.into_raw()
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceMatch(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    start_utf16: jint,
+    end_utf16: jint,
+    replacement: JString,
+    query: JString,
+    match_case: jboolean,
+    is_regex: jboolean,
+) -> jstring {
+    let rep_str: String = match env.get_string(&replacement) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid replacement string: {e:?}"));
+            return std::ptr::null_mut();
+        }
+    };
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid query string: {e:?}"));
+            return std::ptr::null_mut();
+        }
+    };
+
+    let options = SearchOptions {
+        match_case: match_case == JNI_TRUE,
+        whole_word: false,
+        is_regex: is_regex == JNI_TRUE,
+    };
+
+    let result = with_doc_write(&mut env, handle, String::new(), move |doc| {
+        SearchEngine::replace_single(
+            doc,
+            start_utf16 as usize,
+            end_utf16 as usize,
+            &rep_str,
+            &options,
+            &query_str,
+        )
+    });
+
+    if result.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        match env.new_string(result) {
+            Ok(js) => js.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceAll(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    query: JString,
+    replacement: JString,
+    match_case: jboolean,
+    whole_word: jboolean,
+    is_regex: jboolean,
+) -> jint {
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid query string: {e:?}"));
+            return 0;
+        }
+    };
+    let rep_str: String = match env.get_string(&replacement) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Invalid replacement string: {e:?}"));
+            return 0;
+        }
+    };
+
+    let options = SearchOptions {
+        match_case: match_case == JNI_TRUE,
+        whole_word: whole_word == JNI_TRUE,
+        is_regex: is_regex == JNI_TRUE,
+    };
+
+    let count = with_doc_write(&mut env, handle, 0, move |doc| {
+        SearchEngine::replace_all(doc, &query_str, &rep_str, &options, None)
+    });
+
+    count as jint
 }

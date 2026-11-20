@@ -159,6 +159,32 @@ impl Document {
         self.undo_mgr.can_redo()
     }
 
+    pub fn begin_undo_group(&mut self) {
+        self.undo_mgr.begin_group();
+    }
+
+    pub fn end_undo_group(&mut self) {
+        self.undo_mgr.end_group();
+    }
+
+    pub fn rope(&self) -> &Rope {
+        &self.rope
+    }
+
+    /// Replace text range [utf16_start, utf16_end) with new_text.
+    /// Returns the new end UTF-16 offset.
+    pub fn replace_utf16(&mut self, utf16_start: usize, utf16_end: usize, new_text: &str) -> usize {
+        if self.is_read_only {
+            return utf16_start;
+        }
+        self.begin_undo_group();
+        let len_to_delete = utf16_end.saturating_sub(utf16_start);
+        self.delete_utf16(utf16_start, len_to_delete);
+        let result = self.insert_utf16(utf16_start, new_text);
+        self.end_undo_group();
+        result
+    }
+
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
     }

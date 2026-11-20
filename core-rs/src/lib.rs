@@ -2,6 +2,7 @@ pub mod buffer;
 pub mod document;
 pub mod io;
 pub mod jni_api;
+pub mod search;
 pub mod undo;
 
 pub fn get_core_version() -> &'static str {

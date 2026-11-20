@@ -115,6 +115,72 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         return NativeLib.getTextSlice(handle, utf16Offset, lengthUtf16)
     }
 
+    data class Match(val startUtf16: Int, val endUtf16: Int)
+
+    fun findMatches(
+        query: String,
+        matchCase: Boolean = false,
+        wholeWord: Boolean = false,
+        isRegex: Boolean = false,
+        maxMatches: Int = 1000
+    ): List<Match> {
+        checkValid()
+        val flat = NativeLib.searchFindMatches(
+            handle,
+            query,
+            matchCase,
+            wholeWord,
+            isRegex,
+            maxMatches
+        ) ?: return emptyList()
+
+        val list = ArrayList<Match>(flat.size / 2)
+        var i = 0
+        while (i + 1 < flat.size) {
+            list.add(Match(flat[i], flat[i + 1]))
+            i += 2
+        }
+        return list
+    }
+
+    fun replaceMatch(
+        startUtf16: Int,
+        endUtf16: Int,
+        replacement: String,
+        query: String,
+        matchCase: Boolean = false,
+        isRegex: Boolean = false
+    ): String? {
+        checkValid()
+        return NativeLib.searchReplaceMatch(
+            handle,
+            startUtf16,
+            endUtf16,
+            replacement,
+            query,
+            matchCase,
+            isRegex
+        )
+    }
+
+    fun replaceAll(
+        query: String,
+        replacement: String,
+        matchCase: Boolean = false,
+        wholeWord: Boolean = false,
+        isRegex: Boolean = false
+    ): Int {
+        checkValid()
+        return NativeLib.searchReplaceAll(
+            handle,
+            query,
+            replacement,
+            matchCase,
+            wholeWord,
+            isRegex
+        )
+    }
+
     fun save(path: String? = null): Boolean {
         checkValid()
         return NativeLib.saveDocument(handle, path)

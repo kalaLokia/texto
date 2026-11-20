@@ -173,6 +173,9 @@
 
     </FrameLayout>
 
+    <!-- Find / Replace Bar (Collapsible / Expandable) -->
+    <include layout="@layout/layout_find_replace_bar" />
+
     <!-- Status Bar (above extra keys in edit mode) -->
     <LinearLayout
         android:id="@+id/statusBar"

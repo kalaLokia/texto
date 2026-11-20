@@ -7,7 +7,9 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -15,9 +17,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.texto.R
 import com.texto.core.DocumentWrapper
+import com.texto.core.NativeLib
 import com.texto.data.CloseAction
 import com.texto.data.DraftStore
 import com.texto.data.RecentFilesStore
@@ -47,6 +51,38 @@ class MainActivity : AppCompatActivity() {
     private lateinit var draftStore: DraftStore
     private lateinit var recentFilesStore: RecentFilesStore
     lateinit var tabManager: TabManager
+
+    // Find / Replace
+    private lateinit var findReplaceBar: View
+    private lateinit var etFindQuery: EditText
+    private lateinit var tvMatchCount: TextView
+    private lateinit var btnFindPrev: TextView
+    private lateinit var btnFindNext: TextView
+    private lateinit var tvRegexError: TextView
+    private lateinit var replaceRow: View
+    private lateinit var etReplaceQuery: EditText
+    private lateinit var btnReplaceSingle: Button
+    private lateinit var btnReplaceAll: Button
+    private lateinit var btnToggleMatchCase: TextView
+    private lateinit var btnToggleWholeWord: TextView
+    private lateinit var btnToggleRegex: TextView
+    private lateinit var btnToggleReplaceMode: TextView
+    private lateinit var btnCloseFind: TextView
+
+    var isFindBarOpen: Boolean = false
+        private set
+    var isReplaceModeExpanded: Boolean = false
+        private set
+    var searchMatchCase: Boolean = false
+        private set
+    var searchWholeWord: Boolean = false
+        private set
+    var searchIsRegex: Boolean = false
+        private set
+    var currentMatches: List<DocumentWrapper.Match> = emptyList()
+        private set
+    var currentMatchIndex: Int = -1
+        private set
 
     private var pendingSaveAsTab: Tab? = null
     private var isPendingCloseAfterSave: Boolean = false
@@ -146,6 +182,9 @@ class MainActivity : AppCompatActivity() {
             updateTitleUI()
             updateStatusUI()
             tabManager.activeTab?.let { draftStore.saveDraft(it) }
+            if (isFindBarOpen) {
+                executeSearch()
+            }
         }
 
         extraKeyRow.onKeyAction = { action ->
@@ -169,7 +208,7 @@ class MainActivity : AppCompatActivity() {
                 ExtraKeyRow.KeyAction.UNDO -> editorView.undo()
                 ExtraKeyRow.KeyAction.REDO -> editorView.redo()
                 ExtraKeyRow.KeyAction.FIND -> {
-                    Toast.makeText(this, "Find will be available in Phase 5", Toast.LENGTH_SHORT).show()
+                    showFindBar(expandReplace = false)
                 }
             }
             extraKeyRow.consumeModifiersAfterKey()
@@ -217,6 +256,8 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (tabDropdownOverlay.visibility == View.VISIBLE) {
                     hideTabSwitcher()
+                } else if (isFindBarOpen) {
+                    hideFindBar()
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -225,8 +266,83 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        // Setup Find / Replace Bar
+        findReplaceBar = findViewById(R.id.findReplaceBar)
+        etFindQuery = findViewById(R.id.etFindQuery)
+        tvMatchCount = findViewById(R.id.tvMatchCount)
+        btnFindPrev = findViewById(R.id.btnFindPrev)
+        btnFindNext = findViewById(R.id.btnFindNext)
+        tvRegexError = findViewById(R.id.tvRegexError)
+        replaceRow = findViewById(R.id.replaceRow)
+        etReplaceQuery = findViewById(R.id.etReplaceQuery)
+        btnReplaceSingle = findViewById(R.id.btnReplaceSingle)
+        btnReplaceAll = findViewById(R.id.btnReplaceAll)
+        btnToggleMatchCase = findViewById(R.id.btnToggleMatchCase)
+        btnToggleWholeWord = findViewById(R.id.btnToggleWholeWord)
+        btnToggleRegex = findViewById(R.id.btnToggleRegex)
+        btnToggleReplaceMode = findViewById(R.id.btnToggleReplaceMode)
+        btnCloseFind = findViewById(R.id.btnCloseFind)
+
+        etFindQuery.doAfterTextChanged {
+            if (isFindBarOpen) {
+                executeSearch()
+            }
+        }
+
+        etFindQuery.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_NEXT ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                if (event != null && event.isShiftPressed) {
+                    findPrev()
+                } else {
+                    findNext()
+                }
+                true
+            } else {
+                false
+            }
+        }
+
+        btnFindNext.setOnClickListener { findNext() }
+        btnFindPrev.setOnClickListener { findPrev() }
+        btnCloseFind.setOnClickListener { hideFindBar() }
+
+        btnToggleMatchCase.setOnClickListener {
+            searchMatchCase = !searchMatchCase
+            btnToggleMatchCase.isSelected = searchMatchCase
+            executeSearch()
+        }
+
+        btnToggleWholeWord.setOnClickListener {
+            searchWholeWord = !searchWholeWord
+            btnToggleWholeWord.isSelected = searchWholeWord
+            executeSearch()
+        }
+
+        btnToggleRegex.setOnClickListener {
+            searchIsRegex = !searchIsRegex
+            btnToggleRegex.isSelected = searchIsRegex
+            executeSearch()
+        }
+
+        btnToggleReplaceMode.setOnClickListener {
+            isReplaceModeExpanded = !isReplaceModeExpanded
+            replaceRow.visibility = if (isReplaceModeExpanded) View.VISIBLE else View.GONE
+            btnToggleReplaceMode.text = if (isReplaceModeExpanded) "▲ Find only" else "⇄ Replace"
+            if (isReplaceModeExpanded) {
+                etReplaceQuery.requestFocus()
+            }
+        }
+
+        btnReplaceSingle.setOnClickListener { replaceActive() }
+        btnReplaceAll.setOnClickListener { replaceAllMatches() }
+
         tabManager.onActiveTabChangedListener = { newTab ->
             bindActiveTab(newTab)
+            if (isFindBarOpen) {
+                executeSearch()
+            }
         }
 
         tabManager.onTabsChangedListener = {
@@ -568,39 +684,278 @@ fn main() {
         statusText.text = "$posText · $encoding · $lineEnding · Plain Text$modified"
     }
 
+    fun showFindBar(expandReplace: Boolean = false) {
+        isFindBarOpen = true
+        isReplaceModeExpanded = expandReplace
+        findReplaceBar.visibility = View.VISIBLE
+        replaceRow.visibility = if (expandReplace) View.VISIBLE else View.GONE
+        btnToggleReplaceMode.text = if (expandReplace) "▲ Find only" else "⇄ Replace"
+
+        // Pre-fill selection if available
+        if (editorView.selectionManager.hasSelection) {
+            val selected = editorView.document?.getTextSlice(
+                editorView.selectionManager.minOffset,
+                editorView.selectionManager.length
+            )
+            if (!selected.isNullOrEmpty() && !selected.contains('\n')) {
+                etFindQuery.setText(selected)
+                etFindQuery.selectAll()
+            }
+        }
+
+        if (expandReplace) {
+            etReplaceQuery.requestFocus()
+        } else {
+            etFindQuery.requestFocus()
+        }
+
+        executeSearch()
+    }
+
+    fun hideFindBar() {
+        isFindBarOpen = false
+        findReplaceBar.visibility = View.GONE
+        editorView.searchMatches = emptyList()
+        editorView.activeSearchMatchIndex = -1
+        currentMatches = emptyList()
+        currentMatchIndex = -1
+        editorView.requestFocus()
+    }
+
+    fun executeSearch() {
+        val currentDoc = tabManager.activeTab?.document
+        if (currentDoc == null || !currentDoc.isValid) {
+            tvMatchCount.text = "0/0"
+            editorView.searchMatches = emptyList()
+            editorView.activeSearchMatchIndex = -1
+            return
+        }
+
+        val query = etFindQuery.text.toString()
+
+        if (searchIsRegex && query.isNotEmpty()) {
+            val error = NativeLib.validateSearchRegex(query, searchMatchCase)
+            if (error != null) {
+                tvRegexError.text = error
+                tvRegexError.visibility = View.VISIBLE
+                etFindQuery.setBackgroundResource(R.drawable.bg_search_input_error)
+                tvMatchCount.text = "0"
+                currentMatches = emptyList()
+                currentMatchIndex = -1
+                editorView.searchMatches = emptyList()
+                editorView.activeSearchMatchIndex = -1
+                return
+            }
+        }
+
+        tvRegexError.visibility = View.GONE
+        etFindQuery.setBackgroundResource(R.drawable.bg_search_input)
+
+        if (query.isEmpty()) {
+            tvMatchCount.text = "0/0"
+            currentMatches = emptyList()
+            currentMatchIndex = -1
+            editorView.searchMatches = emptyList()
+            editorView.activeSearchMatchIndex = -1
+            return
+        }
+
+        val matches = currentDoc.findMatches(
+            query = query,
+            matchCase = searchMatchCase,
+            wholeWord = searchWholeWord,
+            isRegex = searchIsRegex,
+            maxMatches = 1000
+        )
+
+        currentMatches = matches
+        if (matches.isEmpty()) {
+            tvMatchCount.text = "0"
+            currentMatchIndex = -1
+            editorView.searchMatches = emptyList()
+            editorView.activeSearchMatchIndex = -1
+        } else {
+            if (currentMatchIndex < 0 || currentMatchIndex >= matches.size) {
+                currentMatchIndex = 0
+            }
+            tvMatchCount.text = "${currentMatchIndex + 1}/${matches.size}"
+            editorView.searchMatches = matches
+            editorView.activeSearchMatchIndex = currentMatchIndex
+            editorView.scrollToMatch(matches[currentMatchIndex])
+        }
+    }
+
+    fun findNext() {
+        if (currentMatches.isEmpty()) return
+        currentMatchIndex = (currentMatchIndex + 1) % currentMatches.size
+        tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
+        editorView.activeSearchMatchIndex = currentMatchIndex
+        editorView.scrollToMatch(currentMatches[currentMatchIndex])
+    }
+
+    fun findPrev() {
+        if (currentMatches.isEmpty()) return
+        currentMatchIndex = (currentMatchIndex - 1 + currentMatches.size) % currentMatches.size
+        tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
+        editorView.activeSearchMatchIndex = currentMatchIndex
+        editorView.scrollToMatch(currentMatches[currentMatchIndex])
+    }
+
+    fun replaceActive() {
+        val currentTab = tabManager.activeTab ?: return
+        if (currentTab.isReadOnly) {
+            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (currentMatches.isEmpty() || currentMatchIndex < 0 || currentMatchIndex >= currentMatches.size) {
+            return
+        }
+
+        val activeMatch = currentMatches[currentMatchIndex]
+        val query = etFindQuery.text.toString()
+        val replacement = etReplaceQuery.text.toString()
+
+        val replaced = currentTab.document.replaceMatch(
+            startUtf16 = activeMatch.startUtf16,
+            endUtf16 = activeMatch.endUtf16,
+            replacement = replacement,
+            query = query,
+            matchCase = searchMatchCase,
+            isRegex = searchIsRegex
+        )
+
+        if (replaced != null) {
+            updateTitleUI()
+            updateStatusUI()
+            draftStore.saveDraft(currentTab)
+            executeSearch()
+        }
+    }
+
+    fun replaceAllMatches() {
+        val currentTab = tabManager.activeTab ?: return
+        if (currentTab.isReadOnly) {
+            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val query = etFindQuery.text.toString()
+        if (query.isEmpty()) return
+        val replacement = etReplaceQuery.text.toString()
+
+        val count = currentTab.document.replaceAll(
+            query = query,
+            replacement = replacement,
+            matchCase = searchMatchCase,
+            wholeWord = searchWholeWord,
+            isRegex = searchIsRegex
+        )
+
+        if (count > 0) {
+            updateTitleUI()
+            updateStatusUI()
+            draftStore.saveDraft(currentTab)
+            Toast.makeText(this, "Replaced $count occurrences", Toast.LENGTH_SHORT).show()
+            executeSearch()
+        } else {
+            Toast.makeText(this, "No matches found", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun showGotoLineDialog() {
+        val currentDoc = tabManager.activeTab?.document ?: return
+        val totalLines = currentDoc.getLineCount()
+
+        val dialogView = layoutInflater.inflate(R.layout.dialog_goto_line, null)
+        val etGotoLine = dialogView.findViewById<EditText>(R.id.etGotoLine)
+        val tvGotoLineHint = dialogView.findViewById<TextView>(R.id.tvGotoLineHint)
+        tvGotoLineHint.text = "Lines 1 to $totalLines"
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setPositiveButton("Go") { _, _ ->
+                processGotoLine(etGotoLine.text.toString())
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        etGotoLine.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_GO ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                processGotoLine(etGotoLine.text.toString())
+                dialog.dismiss()
+                true
+            } else {
+                false
+            }
+        }
+
+        dialog.show()
+        etGotoLine.requestFocus()
+    }
+
+    private fun processGotoLine(input: String) {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return
+        val parts = trimmed.split(":")
+        val line = parts[0].toIntOrNull() ?: return
+        val col = if (parts.size > 1) parts[1].toIntOrNull() ?: 1 else 1
+        editorView.gotoLine(line, col)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.isCtrlPressed) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_T -> {
-                    saveCurrentTabState()
-                    tabManager.createNewTab()
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (isFindBarOpen) {
+                    hideFindBar()
                     return true
                 }
-                KeyEvent.KEYCODE_W -> {
-                    tabManager.activeTab?.let { requestCloseTab(it) }
-                    return true
-                }
-                KeyEvent.KEYCODE_S -> {
-                    val current = tabManager.activeTab
-                    if (current != null) {
-                        if (current.uri != null) {
-                            saveTabToUri(current, current.uri!!)
-                        } else {
-                            pendingSaveAsTab = current
-                            isPendingCloseAfterSave = false
-                            saveDocumentLauncher.launch("${current.title}.txt")
+            }
+            if (event.isCtrlPressed) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_F -> {
+                        showFindBar(expandReplace = false)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_H -> {
+                        showFindBar(expandReplace = true)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_G -> {
+                        showGotoLineDialog()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_T -> {
+                        saveCurrentTabState()
+                        tabManager.createNewTab()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_W -> {
+                        tabManager.activeTab?.let { requestCloseTab(it) }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_S -> {
+                        val current = tabManager.activeTab
+                        if (current != null) {
+                            if (current.uri != null) {
+                                saveTabToUri(current, current.uri!!)
+                            } else {
+                                pendingSaveAsTab = current
+                                isPendingCloseAfterSave = false
+                                saveDocumentLauncher.launch("${current.title}.txt")
+                            }
                         }
+                        return true
                     }
-                    return true
-                }
-                KeyEvent.KEYCODE_TAB -> {
-                    saveCurrentTabState()
-                    if (event.isShiftPressed) {
-                        tabManager.prevTab()
-                    } else {
-                        tabManager.nextTab()
+                    KeyEvent.KEYCODE_TAB -> {
+                        saveCurrentTabState()
+                        if (event.isShiftPressed) {
+                            tabManager.prevTab()
+                        } else {
+                            tabManager.nextTab()
+                        }
+                        return true
                     }
-                    return true
                 }
             }
         }
