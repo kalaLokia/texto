@@ -9,11 +9,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.texto.R
 import com.texto.core.DocumentWrapper
+import com.texto.editor.EditorView
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var editorView: EditorView
+    private lateinit var titleText: TextView
+    private lateinit var statusText: TextView
+
     private var activeDocument: DocumentWrapper? = null
-    private lateinit var statusTextView: TextView
 
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -29,7 +33,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        statusTextView = findViewById(R.id.sampleText)
+        editorView = findViewById(R.id.editorView)
+        titleText = findViewById(R.id.titleText)
+        statusText = findViewById(R.id.statusText)
+
         val btnOpen = findViewById<Button>(R.id.btnOpen)
         val btnSave = findViewById<Button>(R.id.btnSave)
 
@@ -41,15 +48,33 @@ class MainActivity : AppCompatActivity() {
             saveDocumentLauncher.launch("document.txt")
         }
 
+        // Initialize with default welcoming document
         val initialDoc = DocumentWrapper.createEmpty()
-        initialDoc.insert(0, "Welcome to Texto!\nA fast, phone-first plain text editor powered by Rust.\n")
-        setActiveDocument(initialDoc)
+        initialDoc.insert(
+            0,
+            """// Welcome to Texto!
+// Fast, phone-first plain text editor powered by Rust.
+//
+// Features in Phase 2:
+// - Custom Canvas-drawn EditorView
+// - Monospace typography & dynamic line numbers gutter
+// - Fast fling scrolling with OverScroller
+// - Pinch-to-zoom font sizing (8sp - 36sp)
+// - Only visible lines windowed per frame
+
+fn main() {
+    println!("Hello from Texto Viewer!");
+}
+"""
+        )
+        setActiveDocument(initialDoc, "Welcome.rs")
     }
 
     fun openUri(uri: Uri) {
         try {
             val doc = DocumentWrapper.openUri(this, uri)
-            setActiveDocument(doc)
+            val fileName = uri.lastPathSegment ?: "Document"
+            setActiveDocument(doc, fileName)
             Toast.makeText(this, "Opened ${doc.getLineCount()} lines", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Failed to open: ${e.message}", Toast.LENGTH_LONG).show()
@@ -71,9 +96,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setActiveDocument(doc: DocumentWrapper) {
+    fun setActiveDocument(doc: DocumentWrapper, title: String = "Untitled") {
         activeDocument?.close()
         activeDocument = doc
+        editorView.document = doc
+        titleText.text = title
         updateUI()
     }
 
@@ -82,21 +109,14 @@ class MainActivity : AppCompatActivity() {
         val lineCount = doc.getLineCount()
         val encoding = doc.getEncoding()
         val lineEnding = if (doc.getLineEnding() == "\r\n") "CRLF" else "LF"
-        val modified = if (doc.isModified()) " [Modified]" else ""
-        val previewLines = doc.getLines(0, (lineCount - 1).coerceAtMost(5), trimNewline = true)
+        val modified = if (doc.isModified()) " • Modified" else ""
 
-        val sb = StringBuilder()
-        sb.append("Document Info: $encoding | $lineEnding | Lines: $lineCount$modified\n\n")
-        sb.append("--- Preview ---\n")
-        for ((idx, line) in previewLines.withIndex()) {
-            sb.append("${idx + 1}: $line\n")
-        }
-
-        statusTextView.text = sb.toString()
+        statusText.text = "Lines: $lineCount · $encoding · $lineEnding$modified"
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        editorView.document = null
         activeDocument?.close()
         activeDocument = null
     }
