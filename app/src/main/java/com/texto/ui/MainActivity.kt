@@ -418,8 +418,12 @@ class MainActivity : AppCompatActivity() {
             val isAlt = extraKeyRow.isAltActive()
             when (action) {
                 ExtraKeyRow.KeyAction.TAB -> {
-                    val tabStr = if (settingsStore.useSpacesForTab) " ".repeat(settingsStore.tabWidth) else "\t"
-                    editorView.insertTextAtCursor(tabStr)
+                    if (isAlt || isCtrl) {
+                        editorView.unindentSelection()
+                        extraKeyRow.consumeModifiersAfterKey()
+                    } else {
+                        editorView.indentSelection()
+                    }
                 }
                 ExtraKeyRow.KeyAction.ARROW_LEFT -> {
                     if (isAlt) {
@@ -1859,6 +1863,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (replaced != null) {
+            editorView.onTextOrSelectionChanged()
             updateTitleUI()
             updateStatusUI()
             draftStore.saveDraft(currentTab)
@@ -1885,6 +1890,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (count > 0) {
+            editorView.onTextOrSelectionChanged()
             updateTitleUI()
             updateStatusUI()
             draftStore.saveDraft(currentTab)

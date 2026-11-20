@@ -15,6 +15,9 @@ class InputConnectionImpl(
     private val document: DocumentWrapper?
         get() = editorView.document
 
+    private var composingStart: Int = -1
+    private var composingEnd: Int = -1
+
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         if (text == null) return false
         val doc = document ?: return false
@@ -36,8 +39,16 @@ class InputConnectionImpl(
 
         val textStr = text.toString()
 
-        // If text is selected, replace selection
-        if (selectionManager.hasSelection) {
+        doc.beginUndoGroup()
+        if (composingStart >= 0 && composingEnd >= composingStart) {
+            val len = (composingEnd - composingStart).coerceAtMost(doc.getUtf16Length() - composingStart)
+            if (len > 0) {
+                doc.delete(composingStart, len)
+            }
+            selectionManager.setCursor(composingStart, doc.getUtf16Length())
+            composingStart = -1
+            composingEnd = -1
+        } else if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
             doc.delete(start, len)
@@ -47,6 +58,7 @@ class InputConnectionImpl(
         val insertOffset = selectionManager.cursorOffset
         val newCursor = doc.insert(insertOffset, textStr)
         selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        doc.endUndoGroup()
 
         editorView.onTextOrSelectionChanged()
         return true
@@ -55,6 +67,8 @@ class InputConnectionImpl(
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
         val doc = document ?: return false
         if (doc.isReadOnly()) return false
+
+        finishComposingText()
 
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
@@ -91,11 +105,52 @@ class InputConnectionImpl(
     }
 
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        // For simple plain text editor, committing composing text directly avoids complex batch composition state
-        return commitText(text, newCursorPosition)
+        if (text == null) return false
+        val doc = document ?: return false
+        if (doc.isReadOnly()) return false
+
+        val textStr = text.toString()
+        val docLen = doc.getUtf16Length()
+
+        doc.beginUndoGroup()
+        if (composingStart >= 0 && composingEnd >= composingStart) {
+            val validStart = composingStart.coerceIn(0, docLen)
+            val validLen = (composingEnd - composingStart).coerceIn(0, docLen - validStart)
+            if (validLen > 0) {
+                doc.delete(validStart, validLen)
+            }
+            selectionManager.setCursor(validStart, doc.getUtf16Length())
+            composingStart = validStart
+        } else if (selectionManager.hasSelection) {
+            val start = selectionManager.minOffset
+            val len = selectionManager.length
+            doc.delete(start, len)
+            selectionManager.setCursor(start, doc.getUtf16Length())
+            composingStart = start
+        } else {
+            composingStart = selectionManager.cursorOffset
+        }
+
+        val insertOffset = selectionManager.cursorOffset
+        doc.insert(insertOffset, textStr)
+        composingEnd = insertOffset + textStr.length
+
+        val cursor = if (newCursorPosition > 0) {
+            composingEnd + (newCursorPosition - 1)
+        } else {
+            composingStart + newCursorPosition
+        }.coerceIn(0, doc.getUtf16Length())
+
+        selectionManager.setCursor(cursor, doc.getUtf16Length())
+        doc.endUndoGroup()
+
+        editorView.onTextOrSelectionChanged()
+        return true
     }
 
     override fun finishComposingText(): Boolean {
+        composingStart = -1
+        composingEnd = -1
         return true
     }
 

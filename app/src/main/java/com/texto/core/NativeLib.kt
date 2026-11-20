@@ -25,6 +25,8 @@ object NativeLib {
     external fun redo(handle: Long): Int
     external fun canUndo(handle: Long): Boolean
     external fun canRedo(handle: Long): Boolean
+    external fun beginUndoGroup(handle: Long)
+    external fun endUndoGroup(handle: Long)
 
     // Lines & Metadata
     external fun getLineCount(handle: Long): Int

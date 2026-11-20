@@ -482,16 +482,19 @@ class EditorView @JvmOverloads constructor(
 
     fun scrollToMatch(match: DocumentWrapper.Match) {
         val doc = document ?: return
-        val (startLine, startCol) = doc.offsetToLineCol(match.startUtf16)
+        val (matchX, matchY) = getCoordinatesForOffset(match.startUtf16)
 
-        // Center line vertically in view
-        val matchCenterY = (startLine * lineHeight) + (lineHeight / 2)
+        // Center match vertically in view
+        val matchCenterY = matchY + (lineHeight / 2)
         scrollYOffset = (matchCenterY - (height / 2)).coerceIn(0f, getMaxScrollY())
 
-        val matchStartX = startCol * charWidth
-        val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
-        if (matchStartX < scrollXOffset || matchStartX > scrollXOffset + visibleAreaWidth) {
-            scrollXOffset = (matchStartX - (visibleAreaWidth / 2)).coerceIn(0f, getMaxScrollX())
+        if (wordWrap) {
+            scrollXOffset = 0f
+        } else {
+            val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
+            if (matchX < scrollXOffset || matchX > scrollXOffset + visibleAreaWidth) {
+                scrollXOffset = (matchX - (visibleAreaWidth / 2)).coerceIn(0f, getMaxScrollX())
+            }
         }
 
         selectionManager.setSelection(match.startUtf16, match.endUtf16, doc.getUtf16Length())
@@ -512,7 +515,7 @@ class EditorView @JvmOverloads constructor(
         selectionManager.setCursor(targetOffset, doc.getUtf16Length())
         notifySelectionChanged()
 
-        val lineY = targetLine0Based * lineHeight
+        val (_, lineY) = getCoordinatesForOffset(targetOffset)
         scrollYOffset = (lineY - (height / 2) + (lineHeight / 2)).coerceIn(0f, getMaxScrollY())
         scrollXOffset = 0f
         clampScroll()
@@ -715,6 +718,10 @@ class EditorView @JvmOverloads constructor(
 
         val totalLines = document?.getLineCount() ?: 1
         gutterRenderer.updateMetrics(totalLines, fontSizePx)
+
+        if (wordWrap && width > 0) {
+            recomputeWrapLayout()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -951,6 +958,10 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun onTextOrSelectionChanged() {
+        val doc = document
+        if (doc != null) {
+            selectionManager.clampTo(doc.getUtf16Length())
+        }
         if (showFirstStartTips && (document?.getUtf16Length() ?: 0) > 0) {
             showFirstStartTips = false
             onFirstStartTipsDismissed?.invoke()
@@ -976,14 +987,20 @@ class EditorView @JvmOverloads constructor(
         val totalLen = doc.getUtf16Length()
         if (totalLen == 0) return Pair(0, 0)
         val clampedOffset = offset.coerceIn(0, totalLen - 1)
-        val (lineIdx, col) = doc.offsetToLineCol(clampedOffset)
+        val (lineIdx, rawCol) = doc.offsetToLineCol(clampedOffset)
         val line = doc.getLine(lineIdx, trimNewline = true) ?: return Pair(clampedOffset, clampedOffset)
-        if (line.isEmpty() || col >= line.length) {
+        if (line.isEmpty() || rawCol >= line.length) {
             val lineStart = doc.lineColToOffset(lineIdx, 0)
             return Pair(lineStart, lineStart + line.length)
         }
 
         fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_'
+
+        // If tap is on non-word (e.g. whitespace right after a word), inspect preceding character
+        var col = rawCol
+        if (!isWordChar(line[col]) && col > 0 && isWordChar(line[col - 1])) {
+            col--
+        }
 
         val targetChar = line[col]
         val targetIsWord = isWordChar(targetChar)
@@ -1183,6 +1200,7 @@ class EditorView @JvmOverloads constructor(
                 val doc = document ?: return
                 if (outRect == null) return
                 val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
+                val minWidth = dpToPx(24f)
                 if (selectionManager.hasSelection) {
                     val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
                     val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
@@ -1190,10 +1208,12 @@ class EditorView @JvmOverloads constructor(
                     val bottomY = eYRel - scrollYOffset + lineHeight
                     val leftX = (textStartX + sXRel).coerceIn(0f, width.toFloat())
                     val rightX = (textStartX + eXRel).coerceIn(0f, width.toFloat())
+                    val rectLeft = min(leftX, rightX)
+                    val rectRight = max(rectLeft + minWidth, max(leftX, rightX))
                     outRect.set(
-                        min(leftX, rightX).toInt(),
+                        rectLeft.toInt(),
                         topY.toInt().coerceAtLeast(0),
-                        max(leftX, rightX).toInt().coerceAtMost(width),
+                        rectRight.toInt().coerceAtMost(width),
                         bottomY.toInt().coerceAtMost(height)
                     )
                 } else {
@@ -1787,6 +1807,7 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return
         if (doc.isReadOnly() || !isEditable) return
 
+        doc.beginUndoGroup()
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
@@ -1796,6 +1817,90 @@ class EditorView @JvmOverloads constructor(
 
         val newCursor = doc.insert(selectionManager.cursorOffset, text)
         selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        doc.endUndoGroup()
+        onTextOrSelectionChanged()
+    }
+
+    fun indentSelection() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+
+        val indentStr = if (useSpacesForTab) " ".repeat(tabWidth) else "\t"
+
+        if (!selectionManager.hasSelection) {
+            insertTextAtCursor(indentStr)
+            return
+        }
+
+        val minOff = selectionManager.minOffset
+        val maxOff = selectionManager.maxOffset
+        val (sLine, _) = doc.offsetToLineCol(minOff)
+        val (eLine, eCol) = doc.offsetToLineCol(maxOff)
+
+        // If selection ends at column 0 of eLine, don't indent eLine
+        val endLine = if (eLine > sLine && eCol == 0) eLine - 1 else eLine
+
+        doc.beginUndoGroup()
+        var insertedTotal = 0
+        var firstLineInserted = 0
+        for (line in sLine..endLine) {
+            val lineStart = doc.lineColToOffset(line, 0)
+            doc.insert(lineStart, indentStr)
+            insertedTotal += indentStr.length
+            if (line == sLine) {
+                firstLineInserted = indentStr.length
+            }
+        }
+        doc.endUndoGroup()
+
+        val newStart = minOff + firstLineInserted
+        val newEnd = maxOff + insertedTotal
+        selectionManager.setSelection(newStart, newEnd, doc.getUtf16Length())
+        onTextOrSelectionChanged()
+    }
+
+    fun unindentSelection() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+
+        val (sLine, _) = doc.offsetToLineCol(selectionManager.minOffset)
+        val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
+        val endLine = if (selectionManager.hasSelection && eLine > sLine && eCol == 0) eLine - 1 else eLine
+
+        doc.beginUndoGroup()
+        var deletedTotal = 0
+        var firstLineDeleted = 0
+
+        for (line in sLine..endLine) {
+            val lineText = doc.getLine(line, trimNewline = false) ?: continue
+            var deleteCount = 0
+            if (lineText.startsWith("\t")) {
+                deleteCount = 1
+            } else {
+                while (deleteCount < tabWidth && deleteCount < lineText.length && lineText[deleteCount] == ' ') {
+                    deleteCount++
+                }
+            }
+
+            if (deleteCount > 0) {
+                val lineStart = doc.lineColToOffset(line, 0)
+                doc.delete(lineStart, deleteCount)
+                deletedTotal += deleteCount
+                if (line == sLine) {
+                    firstLineDeleted = deleteCount
+                }
+            }
+        }
+        doc.endUndoGroup()
+
+        if (selectionManager.hasSelection) {
+            val newStart = max(0, selectionManager.minOffset - firstLineDeleted)
+            val newEnd = max(newStart, selectionManager.maxOffset - deletedTotal)
+            selectionManager.setSelection(newStart, newEnd, doc.getUtf16Length())
+        } else {
+            val newCursor = max(0, selectionManager.cursorOffset - firstLineDeleted)
+            selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        }
         onTextOrSelectionChanged()
     }
 

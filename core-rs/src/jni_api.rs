@@ -333,6 +333,30 @@ pub extern "system" fn Java_com_texto_core_NativeLib_undo(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_beginUndoGroup(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    let _ = with_doc_write(&mut env, handle, (), |doc| {
+        doc.begin_undo_group();
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_endUndoGroup(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    let _ = with_doc_write(&mut env, handle, (), |doc| {
+        doc.end_undo_group();
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_texto_core_NativeLib_redo(
     mut env: JNIEnv,
     _class: JClass,

@@ -34,6 +34,18 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         return NativeLib.redo(handle)
     }
 
+    fun beginUndoGroup() {
+        if (isValid) {
+            NativeLib.beginUndoGroup(handle)
+        }
+    }
+
+    fun endUndoGroup() {
+        if (isValid) {
+            NativeLib.endUndoGroup(handle)
+        }
+    }
+
     fun canUndo(): Boolean {
         checkValid()
         return NativeLib.canUndo(handle)

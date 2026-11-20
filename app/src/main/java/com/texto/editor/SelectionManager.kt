@@ -46,6 +46,12 @@ class SelectionManager {
         start = end
     }
 
+    fun clampTo(totalLength: Int) {
+        val maxLen = totalLength.coerceAtLeast(0)
+        start = start.coerceIn(0, maxLen)
+        end = end.coerceIn(0, maxLen)
+    }
+
     fun moveCursorLeft(totalLength: Int): Int {
         val newPos = if (hasSelection) minOffset else (end - 1).coerceAtLeast(0)
         setCursor(newPos, totalLength)
