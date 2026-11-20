@@ -42,6 +42,205 @@ class EditorView @JvmOverloads constructor(
     val selectionManager = SelectionManager()
     val gutterRenderer = GutterRenderer()
 
+    enum class ShortcutAction {
+        COPY,
+        PASTE,
+        CUT,
+        UNDO,
+        REDO,
+        SELECT_ALL,
+        SELECT_LINE,
+        SAVE,
+        FIND,
+        REPLACE,
+        GOTO_LINE,
+        CLOSE_TAB,
+        NEW_TAB,
+        OPEN_FILE
+    }
+
+    var extraKeyRow: ExtraKeyRow? = null
+    var onShortcutActionListener: ((ShortcutAction) -> Boolean)? = null
+    var onShowTipListener: ((String) -> Unit)? = null
+
+    fun isCtrlModifierActive(): Boolean = extraKeyRow?.isCtrlActive() == true
+    fun isAltModifierActive(): Boolean = extraKeyRow?.isAltActive() == true
+    fun consumeModifiers() {
+        extraKeyRow?.consumeModifiersAfterKey()
+    }
+    fun showTip(msg: String) {
+        onShowTipListener?.invoke(msg)
+    }
+
+    data class WrapLayout(
+        val maxCols: Int,
+        val lineRowCounts: IntArray,
+        val lineStartRows: IntArray,
+        val totalVisualRows: Int
+    ) {
+        fun getLogicalLineForVisualRow(visualRow: Int): Pair<Int, Int> {
+            if (lineStartRows.isEmpty()) return Pair(0, 0)
+            val clampedRow = visualRow.coerceIn(0, totalVisualRows - 1)
+            var idx = lineStartRows.binarySearch(clampedRow)
+            if (idx < 0) {
+                idx = -idx - 2
+            }
+            val logicalLine = idx.coerceIn(lineStartRows.indices)
+            val subRow = clampedRow - lineStartRows[logicalLine]
+            return Pair(logicalLine, subRow)
+        }
+
+        fun getVisualRowForLogicalLine(logicalLine: Int, subRow: Int = 0): Int {
+            if (lineStartRows.isEmpty()) return 0
+            val clampedLine = logicalLine.coerceIn(lineStartRows.indices)
+            return (lineStartRows[clampedLine] + subRow).coerceIn(0, totalVisualRows - 1)
+        }
+    }
+
+    var wrapLayout: WrapLayout? = null
+        private set
+
+    val totalVisualRows: Int
+        get() = if (wordWrap) (wrapLayout?.totalVisualRows ?: document?.getLineCount() ?: 1) else (document?.getLineCount() ?: 1)
+
+    private fun computeMaxCols(): Int {
+        val availableWidth = width.toFloat() - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp) - dpToPx(8f)
+        return if (charWidth > 0f) max(1, (availableWidth / charWidth).toInt()) else 80
+    }
+
+    fun recomputeWrapLayout() {
+        val doc = document
+        if (!wordWrap || doc == null || width <= 0) {
+            wrapLayout = null
+            return
+        }
+        val maxCols = computeMaxCols()
+        val counts = doc.getWrappedLineCounts(maxCols)
+        val startRows = IntArray(counts.size)
+        var total = 0
+        for (i in counts.indices) {
+            startRows[i] = total
+            total += counts[i]
+        }
+        wrapLayout = WrapLayout(maxCols, counts, startRows, total.coerceAtLeast(1))
+    }
+
+    fun findOffsetAtTouch(touchX: Float, touchY: Float): Int {
+        val doc = document ?: return 0
+        val totalLines = doc.getLineCount().coerceAtLeast(1)
+        if (wordWrap && wrapLayout != null) {
+            val visualRow = (touchY / lineHeight).toInt().coerceIn(0, totalVisualRows - 1)
+            val (logicalLine, subRow) = wrapLayout!!.getLogicalLineForVisualRow(visualRow)
+            val maxCols = wrapLayout!!.maxCols
+            val subRowCol = max(0, if (charWidth > 0f) (touchX / charWidth).toInt() else 0).coerceAtMost(maxCols)
+            val logicalCol = (subRow * maxCols) + subRowCol
+            return doc.lineColToOffset(logicalLine, logicalCol)
+        } else {
+            val lineIdx = ViewportMath.computeFirstVisibleLine(touchY, lineHeight).coerceIn(0, totalLines - 1)
+            val col = max(0, if (charWidth > 0f) (touchX / charWidth).toInt() else 0)
+            return doc.lineColToOffset(lineIdx, col)
+        }
+    }
+
+    fun getCoordinatesForOffset(offset: Int): Pair<Float, Float> {
+        val doc = document ?: return Pair(0f, 0f)
+        val (logicalLine, logicalCol) = doc.offsetToLineCol(offset)
+        return if (wordWrap && wrapLayout != null) {
+            val maxCols = wrapLayout!!.maxCols
+            val subRow = logicalCol / maxCols
+            val subCol = logicalCol % maxCols
+            val visualRow = wrapLayout!!.getVisualRowForLogicalLine(logicalLine, subRow)
+            val y = visualRow * lineHeight
+            val x = subCol * charWidth
+            Pair(x, y)
+        } else {
+            val y = logicalLine * lineHeight
+            val x = logicalCol * charWidth
+            Pair(x, y)
+        }
+    }
+
+    fun handleShortcutChar(c: Char, isCtrl: Boolean, isAlt: Boolean): Boolean {
+        if (isCtrl) {
+            when (c.lowercaseChar()) {
+                'c' -> {
+                    if (copySelection()) {
+                        showTip("Copied")
+                    }
+                    consumeModifiers()
+                    return true
+                }
+                'v' -> {
+                    if (pasteFromClipboard()) {
+                        showTip("Pasted")
+                    }
+                    consumeModifiers()
+                    return true
+                }
+                'x' -> {
+                    if (cutSelection()) {
+                        showTip("Cut")
+                    }
+                    consumeModifiers()
+                    return true
+                }
+                'z' -> {
+                    if (undo()) {
+                        showTip("Undo")
+                    }
+                    consumeModifiers()
+                    return true
+                }
+                'y' -> {
+                    if (redo()) {
+                        showTip("Redo")
+                    }
+                    consumeModifiers()
+                    return true
+                }
+                'a' -> {
+                    selectAll()
+                    consumeModifiers()
+                    return true
+                }
+                's' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.SAVE) ?: false
+                }
+                'f' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.FIND) ?: false
+                }
+                'h' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.REPLACE) ?: false
+                }
+                'g' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.GOTO_LINE) ?: false
+                }
+                'l' -> {
+                    selectLine()
+                    consumeModifiers()
+                    return true
+                }
+                'w' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.CLOSE_TAB) ?: false
+                }
+                't' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.NEW_TAB) ?: false
+                }
+                'o' -> {
+                    consumeModifiers()
+                    return onShortcutActionListener?.invoke(ShortcutAction.OPEN_FILE) ?: false
+                }
+            }
+        }
+        return false
+    }
+
     var onSelectionChangedListener: ((line: Int, col: Int, selectionLen: Int) -> Unit)? = null
     var onDocumentModifiedListener: (() -> Unit)? = null
     var onFindRequestListener: ((String) -> Unit)? = null
@@ -84,6 +283,9 @@ class EditorView @JvmOverloads constructor(
             }
             selectionManager.setCursor(0, value?.getUtf16Length() ?: 0)
             updateMetrics()
+            if (wordWrap) {
+                recomputeWrapLayout()
+            }
             clampScroll()
             notifySelectionChanged()
             invalidate()
@@ -131,6 +333,13 @@ class EditorView @JvmOverloads constructor(
     var wordWrap: Boolean = false
         set(value) {
             field = value
+            if (value) {
+                scrollXOffset = 0f
+                recomputeWrapLayout()
+            } else {
+                wrapLayout = null
+            }
+            clampScroll()
             invalidate()
         }
 
@@ -265,8 +474,9 @@ class EditorView @JvmOverloads constructor(
     var scrollYOffset: Float = 0f
 
     fun setScrollOffsets(x: Float, y: Float) {
-        scrollXOffset = x.coerceAtLeast(0f)
+        scrollXOffset = if (wordWrap) 0f else x.coerceAtLeast(0f)
         scrollYOffset = y.coerceAtLeast(0f)
+        clampScroll()
         invalidate()
     }
 
@@ -370,13 +580,10 @@ class EditorView @JvmOverloads constructor(
 
             // Convert tap (x, y) to text offset
             val tapY = e.y + scrollYOffset
-            val totalLines = doc.getLineCount().coerceAtLeast(1)
-            val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight).coerceIn(0, totalLines - 1)
             val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
             val tapX = e.x - textStartX + scrollXOffset
-            val col = max(0, if (charWidth > 0f) (tapX / charWidth).toInt() else 0)
 
-            val offset = doc.lineColToOffset(lineIdx, col)
+            val offset = findOffsetAtTouch(tapX, tapY)
             val isTapOnCurrentCursor = (!selectionManager.hasSelection &&
                     offset == selectionManager.cursorOffset &&
                     actionMode == null)
@@ -401,12 +608,9 @@ class EditorView @JvmOverloads constructor(
         override fun onDoubleTap(e: MotionEvent): Boolean {
             val doc = document ?: return false
             val tapY = e.y + scrollYOffset
-            val totalLines = doc.getLineCount().coerceAtLeast(1)
-            val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight).coerceIn(0, totalLines - 1)
             val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
             val tapX = e.x - textStartX + scrollXOffset
-            val col = max(0, if (charWidth > 0f) (tapX / charWidth).toInt() else 0)
-            val offset = doc.lineColToOffset(lineIdx, col)
+            val offset = findOffsetAtTouch(tapX, tapY)
             selectWordAt(offset)
             return true
         }
@@ -416,12 +620,9 @@ class EditorView @JvmOverloads constructor(
             lastLongPressX = e.x
             lastLongPressY = e.y
             val tapY = e.y + scrollYOffset
-            val totalLines = doc.getLineCount().coerceAtLeast(1)
-            val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight).coerceIn(0, totalLines - 1)
             val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
             val tapX = e.x - textStartX + scrollXOffset
-            val col = max(0, if (charWidth > 0f) (tapX / charWidth).toInt() else 0)
-            val offset = doc.lineColToOffset(lineIdx, col)
+            val offset = findOffsetAtTouch(tapX, tapY)
 
             val (wStart, wEnd) = findWordBoundaries(doc, offset)
             if (wStart < wEnd) {
@@ -518,6 +719,9 @@ class EditorView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (wordWrap && w != oldw) {
+            recomputeWrapLayout()
+        }
         clampScroll()
         if (isFocused && isEditable) {
             ensureCursorVisible()
@@ -525,19 +729,24 @@ class EditorView @JvmOverloads constructor(
     }
 
     private fun getMaxScrollY(): Float {
-        val totalLines = document?.getLineCount() ?: 0
+        val totalRows = totalVisualRows
         val bottomPadding = height * 0.33f
-        return ViewportMath.computeMaxScrollY(totalLines, lineHeight, height.toFloat()) + bottomPadding
+        return ViewportMath.computeMaxScrollY(totalRows, lineHeight, height.toFloat()) + bottomPadding
     }
 
     private fun getMaxScrollX(): Float {
+        if (wordWrap) return 0f
         val textAreaWidth = max(0f, width - gutterRenderer.gutterWidth)
         return max(0f, maxContentWidth - textAreaWidth + (charWidth * 4))
     }
 
     private fun clampScroll() {
         scrollYOffset = scrollYOffset.coerceIn(0f, max(0f, getMaxScrollY()))
-        scrollXOffset = scrollXOffset.coerceIn(0f, max(0f, getMaxScrollX()))
+        if (wordWrap) {
+            scrollXOffset = 0f
+        } else {
+            scrollXOffset = scrollXOffset.coerceIn(0f, max(0f, getMaxScrollX()))
+        }
     }
 
     override fun computeScroll() {
@@ -563,8 +772,12 @@ class EditorView @JvmOverloads constructor(
                     isGutterTouch = true
                     gutterTouchStartY = event.y
                     val touchY = event.y + scrollYOffset
-                    val totalLines = doc.getLineCount().coerceAtLeast(1)
-                    gutterTouchStartLine = ViewportMath.computeFirstVisibleLine(touchY, lineHeight).coerceIn(0, totalLines - 1)
+                    val visualRow = (touchY / lineHeight).toInt().coerceIn(0, totalVisualRows - 1)
+                    gutterTouchStartLine = if (wordWrap && wrapLayout != null) {
+                        wrapLayout!!.getLogicalLineForVisualRow(visualRow).first
+                    } else {
+                        visualRow.coerceIn(0, doc.getLineCount().coerceAtLeast(1) - 1)
+                    }
                     gutterTouchCurrentLine = gutterTouchStartLine
                     gutterDragged = false
                     parent?.requestDisallowInterceptTouchEvent(true)
@@ -574,13 +787,14 @@ class EditorView @JvmOverloads constructor(
                 if (doc != null && selectionManager.hasSelection) {
                     val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
                     val handleRadius = dpToPx(16f)
-                    val (sLine, sCol) = doc.offsetToLineCol(selectionManager.minOffset)
-                    val sX = textStartX + (sCol * charWidth)
-                    val sY = (sLine * lineHeight) - scrollYOffset + lineHeight
 
-                    val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
-                    val eX = textStartX + (eCol * charWidth)
-                    val eY = (eLine * lineHeight) - scrollYOffset + lineHeight
+                    val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
+                    val sX = textStartX + sXRel
+                    val sY = sYRel - scrollYOffset + lineHeight
+
+                    val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
+                    val eX = textStartX + eXRel
+                    val eY = eYRel - scrollYOffset + lineHeight
 
                     val distStart = hypot((event.x - sX).toDouble(), (event.y - (sY + handleRadius)).toDouble())
                     val distEnd = hypot((event.x - eX).toDouble(), (event.y - (eY + handleRadius)).toDouble())
@@ -607,12 +821,17 @@ class EditorView @JvmOverloads constructor(
                     }
                     if (gutterDragged) {
                         val touchY = event.y + scrollYOffset
-                        val totalLines = doc.getLineCount().coerceAtLeast(1)
-                        val curLine = ViewportMath.computeFirstVisibleLine(touchY, lineHeight).coerceIn(0, totalLines - 1)
+                        val visualRow = (touchY / lineHeight).toInt().coerceIn(0, totalVisualRows - 1)
+                        val curLine = if (wordWrap && wrapLayout != null) {
+                            wrapLayout!!.getLogicalLineForVisualRow(visualRow).first
+                        } else {
+                            visualRow.coerceIn(0, doc.getLineCount().coerceAtLeast(1) - 1)
+                        }
                         if (curLine != gutterTouchCurrentLine) {
                             gutterTouchCurrentLine = curLine
                             val minLine = min(gutterTouchStartLine, gutterTouchCurrentLine)
                             val maxLine = max(gutterTouchStartLine, gutterTouchCurrentLine)
+                            val totalLines = doc.getLineCount().coerceAtLeast(1)
                             val startOffset = doc.lineColToOffset(minLine, 0)
                             val endOffset = if (maxLine < totalLines - 1) doc.lineColToOffset(maxLine + 1, 0) else doc.getUtf16Length()
                             selectionManager.setSelection(startOffset, endOffset, doc.getUtf16Length())
@@ -625,11 +844,8 @@ class EditorView @JvmOverloads constructor(
 
                 if (doc != null && activeDragMode != DragMode.NONE) {
                     val touchY = event.y + scrollYOffset
-                    val totalLines = doc.getLineCount().coerceAtLeast(1)
-                    val lineIdx = ViewportMath.computeFirstVisibleLine(touchY, lineHeight).coerceIn(0, totalLines - 1)
                     val touchX = event.x - (gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)) + scrollXOffset
-                    val col = max(0, if (charWidth > 0f) (touchX / charWidth).toInt() else 0)
-                    val newOffset = doc.lineColToOffset(lineIdx, col)
+                    val newOffset = findOffsetAtTouch(touchX, touchY)
 
                     when (activeDragMode) {
                         DragMode.START_HANDLE -> {
@@ -699,18 +915,19 @@ class EditorView @JvmOverloads constructor(
                     if (tapCount == 2) {
                         // Double tap: select word
                         val tapY = event.y + scrollYOffset
-                        val totalLines = doc.getLineCount().coerceAtLeast(1)
-                        val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight).coerceIn(0, totalLines - 1)
                         val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
                         val tapX = event.x - textStartX + scrollXOffset
-                        val col = max(0, if (charWidth > 0f) (tapX / charWidth).toInt() else 0)
-                        val offset = doc.lineColToOffset(lineIdx, col)
+                        val offset = findOffsetAtTouch(tapX, tapY)
                         selectWordAt(offset)
                     } else if (tapCount >= 3) {
                         // Triple tap: select line
                         val tapY = event.y + scrollYOffset
-                        val totalLines = doc.getLineCount().coerceAtLeast(1)
-                        val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight).coerceIn(0, totalLines - 1)
+                        val visualRow = (tapY / lineHeight).toInt().coerceIn(0, totalVisualRows - 1)
+                        val lineIdx = if (wordWrap && wrapLayout != null) {
+                            wrapLayout!!.getLogicalLineForVisualRow(visualRow).first
+                        } else {
+                            visualRow.coerceIn(0, doc.getLineCount().coerceAtLeast(1) - 1)
+                        }
                         selectLine(lineIdx)
                         tapCount = 0
                     }
@@ -739,6 +956,9 @@ class EditorView @JvmOverloads constructor(
             onFirstStartTipsDismissed?.invoke()
         }
         updateMetrics()
+        if (wordWrap) {
+            recomputeWrapLayout()
+        }
         ensureCursorVisible()
         notifySelectionChanged()
         onDocumentModifiedListener?.invoke()
@@ -964,12 +1184,12 @@ class EditorView @JvmOverloads constructor(
                 if (outRect == null) return
                 val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
                 if (selectionManager.hasSelection) {
-                    val (sLine, sCol) = doc.offsetToLineCol(selectionManager.minOffset)
-                    val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
-                    val topY = (sLine * lineHeight) - scrollYOffset
-                    val bottomY = (eLine * lineHeight) - scrollYOffset + lineHeight
-                    val leftX = (textStartX + (sCol * charWidth)).coerceIn(0f, width.toFloat())
-                    val rightX = (textStartX + (eCol * charWidth)).coerceIn(0f, width.toFloat())
+                    val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
+                    val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
+                    val topY = sYRel - scrollYOffset
+                    val bottomY = eYRel - scrollYOffset + lineHeight
+                    val leftX = (textStartX + sXRel).coerceIn(0f, width.toFloat())
+                    val rightX = (textStartX + eXRel).coerceIn(0f, width.toFloat())
                     outRect.set(
                         min(leftX, rightX).toInt(),
                         topY.toInt().coerceAtLeast(0),
@@ -986,10 +1206,10 @@ class EditorView @JvmOverloads constructor(
                             (lastLongPressY + pad).toInt().coerceAtMost(height)
                         )
                     } else {
-                        val (cLine, cCol) = doc.offsetToLineCol(selectionManager.cursorOffset)
-                        val topY = (cLine * lineHeight) - scrollYOffset
+                        val (cXRel, cYRel) = getCoordinatesForOffset(selectionManager.cursorOffset)
+                        val topY = cYRel - scrollYOffset
                         val bottomY = topY + lineHeight
-                        val cX = (textStartX + (cCol * charWidth)).coerceIn(0f, width.toFloat())
+                        val cX = (textStartX + cXRel).coerceIn(0f, width.toFloat())
                         val pad = dpToPx(16f)
                         outRect.set(
                             (cX - pad).toInt().coerceAtLeast(0),
@@ -1080,9 +1300,7 @@ class EditorView @JvmOverloads constructor(
 
     private fun ensureCursorVisible() {
         val doc = document ?: return
-        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-        val cursorY = line * lineHeight
-        val cursorX = col * charWidth
+        val (cursorX, cursorY) = getCoordinatesForOffset(selectionManager.cursorOffset)
 
         // Scroll Y to keep cursor visible
         if (cursorY < scrollYOffset) {
@@ -1092,11 +1310,15 @@ class EditorView @JvmOverloads constructor(
         }
 
         // Scroll X to keep cursor visible
-        val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
-        if (cursorX < scrollXOffset) {
-            scrollXOffset = max(0f, cursorX - (charWidth * 2))
-        } else if (cursorX > scrollXOffset + visibleAreaWidth) {
-            scrollXOffset = cursorX - visibleAreaWidth + (charWidth * 4)
+        if (wordWrap) {
+            scrollXOffset = 0f
+        } else {
+            val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
+            if (cursorX < scrollXOffset) {
+                scrollXOffset = max(0f, cursorX - (charWidth * 2))
+            } else if (cursorX > scrollXOffset + visibleAreaWidth) {
+                scrollXOffset = cursorX - visibleAreaWidth + (charWidth * 4)
+            }
         }
 
         clampScroll()
@@ -1112,213 +1334,415 @@ class EditorView @JvmOverloads constructor(
         // 1. Draw editor background
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
 
-        // 2. Compute visible lines window
-        val firstVisible = ViewportMath.computeFirstVisibleLine(scrollYOffset, lineHeight)
-        val visibleCount = ViewportMath.computeVisibleLineCount(height.toFloat(), lineHeight)
-        val lastVisible = (firstVisible + visibleCount).coerceAtMost(totalLines - 1)
-
         val activeLine = doc.offsetToLineCol(selectionManager.cursorOffset).first
 
-        // 3. Draw gutter
-        gutterRenderer.draw(
-            canvas = canvas,
-            viewHeight = height.toFloat(),
-            lineHeight = lineHeight,
-            textBaselineOffset = textBaselineOffset,
-            scrollY = scrollYOffset,
-            firstVisibleLine = firstVisible,
-            lastVisibleLine = lastVisible,
-            activeLine = activeLine
-        )
+        if (!wordWrap || wrapLayout == null) {
+            // --- UNWRAPPED MODE ---
+            val firstVisible = ViewportMath.computeFirstVisibleLine(scrollYOffset, lineHeight)
+            val visibleCount = ViewportMath.computeVisibleLineCount(height.toFloat(), lineHeight)
+            val lastVisible = (firstVisible + visibleCount).coerceAtMost(totalLines - 1)
 
-        // 3.5. Highlight current line
-        if (highlightCurrentLine && activeLine in firstVisible..lastVisible) {
-            val lineTop = (activeLine * lineHeight) - scrollYOffset
-            canvas.drawRect(
-                gutterRenderer.gutterWidth,
-                lineTop,
-                width.toFloat(),
-                lineTop + lineHeight,
-                currentLineHighlightPaint
+            // Draw gutter
+            gutterRenderer.draw(
+                canvas = canvas,
+                viewHeight = height.toFloat(),
+                lineHeight = lineHeight,
+                textBaselineOffset = textBaselineOffset,
+                scrollY = scrollYOffset,
+                firstVisibleLine = firstVisible,
+                lastVisibleLine = lastVisible,
+                activeLine = activeLine
             )
-        }
 
-        // 4. Draw text area & cursor (clipped to right of gutter)
-        canvas.save()
-        canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
+            // Highlight current line
+            if (highlightCurrentLine && activeLine in firstVisible..lastVisible) {
+                val lineTop = (activeLine * lineHeight) - scrollYOffset
+                canvas.drawRect(
+                    gutterRenderer.gutterWidth,
+                    lineTop,
+                    width.toFloat(),
+                    lineTop + lineHeight,
+                    currentLineHighlightPaint
+                )
+            }
 
-        val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
-        val visibleLines = doc.getLines(firstVisible, lastVisible, trimNewline = true)
+            // Draw text area & cursor (clipped to right of gutter)
+            canvas.save()
+            canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
 
-        // 4. Draw search match highlights (behind text)
-        if (searchMatches.isNotEmpty()) {
-            for ((idx, match) in searchMatches.withIndex()) {
-                val (sLine, sCol) = doc.offsetToLineCol(match.startUtf16)
-                val (eLine, eCol) = doc.offsetToLineCol(match.endUtf16)
+            val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
+            val visibleLines = doc.getLines(firstVisible, lastVisible, trimNewline = true)
 
-                if (sLine <= lastVisible && eLine >= firstVisible) {
-                    val isActive = idx == activeSearchMatchIndex
-                    val paint = if (isActive) activeSearchMatchPaint else searchMatchPaint
+            // Draw search match highlights
+            if (searchMatches.isNotEmpty()) {
+                for ((idx, match) in searchMatches.withIndex()) {
+                    val (sLine, sCol) = doc.offsetToLineCol(match.startUtf16)
+                    val (eLine, eCol) = doc.offsetToLineCol(match.endUtf16)
 
-                    if (sLine == eLine) {
-                        val rectY = (sLine * lineHeight) - scrollYOffset
-                        val rectX1 = textStartX + (sCol * charWidth)
-                        val rectX2 = textStartX + (eCol * charWidth)
-                        val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
-                        canvas.drawRoundRect(rect, 4f, 4f, paint)
-                        if (isActive) {
-                            canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
-                        }
-                    } else {
-                        for (line in sLine..eLine) {
-                            if (line in firstVisible..lastVisible) {
-                                val rectY = (line * lineHeight) - scrollYOffset
-                                val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
-                                val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else width.toFloat()
-                                val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
-                                canvas.drawRoundRect(rect, 4f, 4f, paint)
-                                if (isActive) {
-                                    canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
+                    if (sLine <= lastVisible && eLine >= firstVisible) {
+                        val isActive = idx == activeSearchMatchIndex
+                        val paint = if (isActive) activeSearchMatchPaint else searchMatchPaint
+
+                        if (sLine == eLine) {
+                            val rectY = (sLine * lineHeight) - scrollYOffset
+                            val rectX1 = textStartX + (sCol * charWidth)
+                            val rectX2 = textStartX + (eCol * charWidth)
+                            val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
+                            canvas.drawRoundRect(rect, 4f, 4f, paint)
+                            if (isActive) {
+                                canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
+                            }
+                        } else {
+                            for (line in sLine..eLine) {
+                                if (line in firstVisible..lastVisible) {
+                                    val rectY = (line * lineHeight) - scrollYOffset
+                                    val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                                    val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else width.toFloat()
+                                    val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
+                                    canvas.drawRoundRect(rect, 4f, 4f, paint)
+                                    if (isActive) {
+                                        canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // 4b. Draw selection highlight (behind text)
-        if (selectionManager.hasSelection) {
-            val selStart = selectionManager.minOffset
-            val selEnd = selectionManager.maxOffset
-            val (sLine, sCol) = doc.offsetToLineCol(selStart)
-            val (eLine, eCol) = doc.offsetToLineCol(selEnd)
+            // Draw selection highlight
+            if (selectionManager.hasSelection) {
+                val selStart = selectionManager.minOffset
+                val selEnd = selectionManager.maxOffset
+                val (sLine, sCol) = doc.offsetToLineCol(selStart)
+                val (eLine, eCol) = doc.offsetToLineCol(selEnd)
 
-            if (sLine <= lastVisible && eLine >= firstVisible) {
-                if (sLine == eLine) {
-                    val rectY = (sLine * lineHeight) - scrollYOffset
-                    val rectX1 = textStartX + (sCol * charWidth)
-                    val rectX2 = textStartX + (eCol * charWidth)
-                    val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
-                    canvas.drawRect(rect, selectionPaint)
-                } else {
-                    for (line in sLine..eLine) {
-                        if (line in firstVisible..lastVisible) {
-                            val rectY = (line * lineHeight) - scrollYOffset
-                            val lineLength = doc.getLine(line, trimNewline = true)?.length ?: 0
-                            val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
-                            val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + (lineLength * charWidth) + (charWidth * 0.5f)
-                            val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
-                            canvas.drawRect(rect, selectionPaint)
+                if (sLine <= lastVisible && eLine >= firstVisible) {
+                    if (sLine == eLine) {
+                        val rectY = (sLine * lineHeight) - scrollYOffset
+                        val rectX1 = textStartX + (sCol * charWidth)
+                        val rectX2 = textStartX + (eCol * charWidth)
+                        val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
+                        canvas.drawRect(rect, selectionPaint)
+                    } else {
+                        for (line in sLine..eLine) {
+                            if (line in firstVisible..lastVisible) {
+                                val rectY = (line * lineHeight) - scrollYOffset
+                                val lineLength = doc.getLine(line, trimNewline = true)?.length ?: 0
+                                val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                                val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + (lineLength * charWidth) + (charWidth * 0.5f)
+                                val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
+                                canvas.drawRect(rect, selectionPaint)
+                            }
                         }
                     }
                 }
             }
-        }
 
-        val visibleTokens = doc.getVisibleTokens(firstVisible, lastVisible)
+            val visibleTokens = doc.getVisibleTokens(firstVisible, lastVisible)
 
-        var currentMaxLineWidth = maxContentWidth
-        for ((idx, line) in visibleLines.withIndex()) {
-            val lineIndex = firstVisible + idx
-            val lineY = (lineIndex * lineHeight) - scrollYOffset + textBaselineOffset
+            var currentMaxLineWidth = maxContentWidth
+            for ((idx, line) in visibleLines.withIndex()) {
+                val lineIndex = firstVisible + idx
+                val lineY = (lineIndex * lineHeight) - scrollYOffset + textBaselineOffset
 
-            val lineWidth = textPaint.measureText(line)
-            if (lineWidth > currentMaxLineWidth) {
-                currentMaxLineWidth = lineWidth
-            }
+                val lineWidth = textPaint.measureText(line)
+                if (lineWidth > currentMaxLineWidth) {
+                    currentMaxLineWidth = lineWidth
+                }
 
-            val lineTokens = visibleTokens[lineIndex]
-            if (lineTokens.isNullOrEmpty()) {
-                if (doc.getUtf16Length() == 0 && lineIndex == 0) {
-                    if (showFirstStartTips) {
-                        canvas.drawText("Texto", textStartX, lineY + (lineHeight * 1.5f), placeholderPaint)
-                        canvas.drawText("• Start typing anywhere to begin", textStartX, lineY + (lineHeight * 2.8f), placeholderPaint)
-                        canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, lineY + (lineHeight * 4.1f), placeholderPaint)
-                        canvas.drawText("• Double tap to select word, triple tap to select line", textStartX, lineY + (lineHeight * 5.4f), placeholderPaint)
+                val lineTokens = visibleTokens[lineIndex]
+                if (lineTokens.isNullOrEmpty()) {
+                    if (doc.getUtf16Length() == 0 && lineIndex == 0) {
+                        if (showFirstStartTips) {
+                            canvas.drawText("Texto", textStartX, lineY + (lineHeight * 1.5f), placeholderPaint)
+                            canvas.drawText("• Start typing anywhere to begin", textStartX, lineY + (lineHeight * 2.8f), placeholderPaint)
+                            canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, lineY + (lineHeight * 4.1f), placeholderPaint)
+                            canvas.drawText("• Double tap to select word, triple tap to select line", textStartX, lineY + (lineHeight * 5.4f), placeholderPaint)
+                        } else {
+                            canvas.drawText("Start typing, or open a file", textStartX, lineY, placeholderPaint)
+                        }
                     } else {
-                        canvas.drawText("Start typing, or open a file", textStartX, lineY, placeholderPaint)
+                        canvas.drawText(line, textStartX, lineY, textPaint)
                     }
                 } else {
-                    canvas.drawText(line, textStartX, lineY, textPaint)
-                }
-            } else {
-                var currentCol = 0
-                val lineLength = line.length
-                for (token in lineTokens) {
-                    val startCol = token.startUtf16.coerceIn(0, lineLength)
-                    val endCol = token.endUtf16.coerceIn(0, lineLength)
+                    var currentCol = 0
+                    val lineLength = line.length
+                    for (token in lineTokens) {
+                        val startCol = token.startUtf16.coerceIn(0, lineLength)
+                        val endCol = token.endUtf16.coerceIn(0, lineLength)
 
-                    if (startCol > currentCol) {
+                        if (startCol > currentCol) {
+                            val x = textStartX + (currentCol * charWidth)
+                            canvas.drawText(line, currentCol, startCol, x, lineY, textPaint)
+                        }
+
+                        if (endCol > startCol) {
+                            val tokenPaint = tokenPaints[token.tokenType.id]
+                            val x = textStartX + (startCol * charWidth)
+                            canvas.drawText(line, startCol, endCol, x, lineY, tokenPaint)
+                            currentCol = endCol
+                        }
+                    }
+                    if (currentCol < lineLength) {
                         val x = textStartX + (currentCol * charWidth)
-                        canvas.drawText(line, currentCol, startCol, x, lineY, textPaint)
-                    }
-
-                    if (endCol > startCol) {
-                        val tokenPaint = tokenPaints[token.tokenType.id]
-                        val x = textStartX + (startCol * charWidth)
-                        canvas.drawText(line, startCol, endCol, x, lineY, tokenPaint)
-                        currentCol = endCol
+                        canvas.drawText(line, currentCol, lineLength, x, lineY, textPaint)
                     }
                 }
-                if (currentCol < lineLength) {
-                    val x = textStartX + (currentCol * charWidth)
-                    canvas.drawText(line, currentCol, lineLength, x, lineY, textPaint)
-                }
-            }
 
-            if (showWhitespace) {
-                for (cIdx in line.indices) {
-                    val c = line[cIdx]
-                    if (c == ' ') {
-                        val x = textStartX + (cIdx * charWidth)
-                        canvas.drawText("·", x, lineY, whitespacePaint)
-                    } else if (c == '\t') {
-                        val x = textStartX + (cIdx * charWidth)
-                        canvas.drawText("→", x, lineY, whitespacePaint)
+                if (showWhitespace) {
+                    for (cIdx in line.indices) {
+                        val c = line[cIdx]
+                        if (c == ' ') {
+                            val x = textStartX + (cIdx * charWidth)
+                            canvas.drawText("·", x, lineY, whitespacePaint)
+                        } else if (c == '\t') {
+                            val x = textStartX + (cIdx * charWidth)
+                            canvas.drawText("→", x, lineY, whitespacePaint)
+                        }
                     }
                 }
             }
-        }
 
-        if (currentMaxLineWidth > maxContentWidth) {
-            maxContentWidth = currentMaxLineWidth
-        }
-
-        // 5. Draw cursor (if editable & visible)
-        if (isEditable && isCursorVisible && !selectionManager.hasSelection) {
-            val (cursorLine, cursorCol) = doc.offsetToLineCol(selectionManager.cursorOffset)
-            val cx = textStartX + (cursorCol * charWidth)
-            val cyTop = (cursorLine * lineHeight) - scrollYOffset
-            val cyBottom = cyTop + lineHeight
-
-            canvas.drawLine(cx, cyTop, cx, cyBottom, cursorPaint)
-        }
-
-        // 6. Draw selection handles (if has selection)
-        if (selectionManager.hasSelection) {
-            val (sLine, sCol) = doc.offsetToLineCol(selectionManager.minOffset)
-            val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
-            val handleRadius = dpToPx(7f)
-
-            // Start handle
-            if (sLine in firstVisible..lastVisible) {
-                val sX = textStartX + (sCol * charWidth)
-                val sY = (sLine * lineHeight) - scrollYOffset + lineHeight
-                canvas.drawLine(sX, sY - lineHeight, sX, sY, cursorPaint)
-                canvas.drawCircle(sX, sY + handleRadius, handleRadius, selectionHandlePaint)
+            if (currentMaxLineWidth > maxContentWidth) {
+                maxContentWidth = currentMaxLineWidth
             }
 
-            // End handle
-            if (eLine in firstVisible..lastVisible) {
-                val eX = textStartX + (eCol * charWidth)
-                val eY = (eLine * lineHeight) - scrollYOffset + lineHeight
-                canvas.drawLine(eX, eY - lineHeight, eX, eY, cursorPaint)
-                canvas.drawCircle(eX, eY + handleRadius, handleRadius, selectionHandlePaint)
+            // Draw cursor
+            if (isEditable && isCursorVisible && !selectionManager.hasSelection) {
+                val (cursorLine, cursorCol) = doc.offsetToLineCol(selectionManager.cursorOffset)
+                val cx = textStartX + (cursorCol * charWidth)
+                val cyTop = (cursorLine * lineHeight) - scrollYOffset
+                val cyBottom = cyTop + lineHeight
+                canvas.drawLine(cx, cyTop, cx, cyBottom, cursorPaint)
             }
-        }
 
-        canvas.restore()
+            // Draw selection handles
+            if (selectionManager.hasSelection) {
+                val (sLine, sCol) = doc.offsetToLineCol(selectionManager.minOffset)
+                val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
+                val handleRadius = dpToPx(7f)
+
+                if (sLine in firstVisible..lastVisible) {
+                    val sX = textStartX + (sCol * charWidth)
+                    val sY = (sLine * lineHeight) - scrollYOffset + lineHeight
+                    canvas.drawLine(sX, sY - lineHeight, sX, sY, cursorPaint)
+                    canvas.drawCircle(sX, sY + handleRadius, handleRadius, selectionHandlePaint)
+                }
+
+                if (eLine in firstVisible..lastVisible) {
+                    val eX = textStartX + (eCol * charWidth)
+                    val eY = (eLine * lineHeight) - scrollYOffset + lineHeight
+                    canvas.drawLine(eX, eY - lineHeight, eX, eY, cursorPaint)
+                    canvas.drawCircle(eX, eY + handleRadius, handleRadius, selectionHandlePaint)
+                }
+            }
+
+            canvas.restore()
+        } else {
+            // --- WORD WRAP MODE ---
+            val layout = wrapLayout!!
+            val firstVisualRow = ViewportMath.computeFirstVisibleLine(scrollYOffset, lineHeight)
+            val visibleCount = ViewportMath.computeVisibleLineCount(height.toFloat(), lineHeight)
+            val lastVisualRow = (firstVisualRow + visibleCount).coerceAtMost(layout.totalVisualRows - 1)
+
+            val (firstLogicalLine, _) = layout.getLogicalLineForVisualRow(firstVisualRow)
+            val (lastLogicalLine, _) = layout.getLogicalLineForVisualRow(lastVisualRow)
+
+            // Draw gutter background
+            gutterRenderer.drawBackground(canvas, height.toFloat())
+
+            // Draw gutter line numbers (only on first sub-row of logical line)
+            for (vRow in firstVisualRow..lastVisualRow) {
+                val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
+                if (subRow == 0) {
+                    gutterRenderer.drawLineNumber(
+                        canvas = canvas,
+                        visualRow = vRow,
+                        lineNumStr = (lLine + 1).toString(),
+                        lineHeight = lineHeight,
+                        textBaselineOffset = textBaselineOffset,
+                        scrollY = scrollYOffset,
+                        isActive = (lLine == activeLine)
+                    )
+                }
+            }
+
+            // Highlight current line across its visual rows
+            if (highlightCurrentLine) {
+                val startRow = layout.getVisualRowForLogicalLine(activeLine, 0)
+                val lineRowCount = layout.lineRowCounts.getOrElse(activeLine) { 1 }
+                for (r in startRow until (startRow + lineRowCount)) {
+                    if (r in firstVisualRow..lastVisualRow) {
+                        val lineTop = (r * lineHeight) - scrollYOffset
+                        canvas.drawRect(
+                            gutterRenderer.gutterWidth,
+                            lineTop,
+                            width.toFloat(),
+                            lineTop + lineHeight,
+                            currentLineHighlightPaint
+                        )
+                    }
+                }
+            }
+
+            // Draw text area & cursor (clipped to right of gutter)
+            canvas.save()
+            canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
+
+            val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
+            val maxCols = layout.maxCols
+
+            // Draw search matches in wrap mode
+            if (searchMatches.isNotEmpty()) {
+                for ((idx, match) in searchMatches.withIndex()) {
+                    val isActive = idx == activeSearchMatchIndex
+                    val paint = if (isActive) activeSearchMatchPaint else searchMatchPaint
+                    for (vRow in firstVisualRow..lastVisualRow) {
+                        val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
+                        val subRowStartOff = doc.lineColToOffset(lLine, subRow * maxCols)
+                        val subRowEndOff = doc.lineColToOffset(lLine, (subRow + 1) * maxCols)
+                        if (match.startUtf16 < subRowEndOff && match.endUtf16 > subRowStartOff) {
+                            val oStart = max(match.startUtf16, subRowStartOff)
+                            val oEnd = min(match.endUtf16, subRowEndOff)
+                            val col1 = doc.offsetToLineCol(oStart).second - (subRow * maxCols)
+                            val col2 = doc.offsetToLineCol(oEnd).second - (subRow * maxCols)
+                            val rectY = (vRow * lineHeight) - scrollYOffset
+                            val rectX1 = textStartX + (col1 * charWidth)
+                            val rectX2 = textStartX + (col2 * charWidth)
+                            val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
+                            canvas.drawRoundRect(rect, 4f, 4f, paint)
+                            if (isActive) {
+                                canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Draw selection in wrap mode
+            if (selectionManager.hasSelection) {
+                val selStart = selectionManager.minOffset
+                val selEnd = selectionManager.maxOffset
+                for (vRow in firstVisualRow..lastVisualRow) {
+                    val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
+                    val subRowStartOff = doc.lineColToOffset(lLine, subRow * maxCols)
+                    val subRowEndOff = doc.lineColToOffset(lLine, (subRow + 1) * maxCols)
+                    if (selStart < subRowEndOff && selEnd > subRowStartOff) {
+                        val oStart = max(selStart, subRowStartOff)
+                        val oEnd = min(selEnd, subRowEndOff)
+                        val col1 = doc.offsetToLineCol(oStart).second - (subRow * maxCols)
+                        val col2 = doc.offsetToLineCol(oEnd).second - (subRow * maxCols)
+                        val rectY = (vRow * lineHeight) - scrollYOffset
+                        val rectX1 = textStartX + (col1 * charWidth)
+                        val rectX2 = textStartX + (col2 * charWidth)
+                        val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
+                        canvas.drawRect(rect, selectionPaint)
+                    }
+                }
+            }
+
+            // Draw text and tokens
+            val visibleTokens = doc.getVisibleTokens(firstLogicalLine, lastLogicalLine)
+            var lastCachedLogicalLine = -1
+            var cachedLineText: String = ""
+
+            for (vRow in firstVisualRow..lastVisualRow) {
+                val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
+                val rowY = (vRow * lineHeight) - scrollYOffset + textBaselineOffset
+
+                if (lLine != lastCachedLogicalLine) {
+                    lastCachedLogicalLine = lLine
+                    cachedLineText = doc.getLine(lLine, trimNewline = true) ?: ""
+                }
+
+                val startCol = subRow * maxCols
+                val endCol = min(cachedLineText.length, (subRow + 1) * maxCols)
+
+                if (cachedLineText.isEmpty() && lLine == 0 && doc.getUtf16Length() == 0) {
+                    if (showFirstStartTips) {
+                        canvas.drawText("Texto", textStartX, rowY + (lineHeight * 1.5f), placeholderPaint)
+                        canvas.drawText("• Start typing anywhere to begin", textStartX, rowY + (lineHeight * 2.8f), placeholderPaint)
+                        canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, rowY + (lineHeight * 4.1f), placeholderPaint)
+                        canvas.drawText("• Double tap to select word, triple tap to select line", textStartX, rowY + (lineHeight * 5.4f), placeholderPaint)
+                    } else {
+                        canvas.drawText("Start typing, or open a file", textStartX, rowY, placeholderPaint)
+                    }
+                } else if (startCol < cachedLineText.length) {
+                    val subText = cachedLineText.substring(startCol, endCol)
+                    val lineTokens = visibleTokens[lLine]
+                    if (lineTokens.isNullOrEmpty()) {
+                        canvas.drawText(subText, textStartX, rowY, textPaint)
+                    } else {
+                        var curSubCol = 0
+                        val subLen = subText.length
+                        for (token in lineTokens) {
+                            val tStartSub = (token.startUtf16 - startCol).coerceIn(0, subLen)
+                            val tEndSub = (token.endUtf16 - startCol).coerceIn(0, subLen)
+                            if (tStartSub > curSubCol) {
+                                val x = textStartX + (curSubCol * charWidth)
+                                canvas.drawText(subText, curSubCol, tStartSub, x, rowY, textPaint)
+                            }
+                            if (tEndSub > tStartSub) {
+                                val tokenPaint = tokenPaints[token.tokenType.id]
+                                val x = textStartX + (tStartSub * charWidth)
+                                canvas.drawText(subText, tStartSub, tEndSub, x, rowY, tokenPaint)
+                                curSubCol = tEndSub
+                            }
+                        }
+                        if (curSubCol < subLen) {
+                            val x = textStartX + (curSubCol * charWidth)
+                            canvas.drawText(subText, curSubCol, subLen, x, rowY, textPaint)
+                        }
+                    }
+
+                    if (showWhitespace) {
+                        for (cIdx in subText.indices) {
+                            val c = subText[cIdx]
+                            if (c == ' ') {
+                                val x = textStartX + (cIdx * charWidth)
+                                canvas.drawText("·", x, rowY, whitespacePaint)
+                            } else if (c == '\t') {
+                                val x = textStartX + (cIdx * charWidth)
+                                canvas.drawText("→", x, rowY, whitespacePaint)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Draw cursor in wrap mode
+            if (isEditable && isCursorVisible && !selectionManager.hasSelection) {
+                val (cxRel, cyTop) = getCoordinatesForOffset(selectionManager.cursorOffset)
+                val cx = textStartX + cxRel
+                val cy = cyTop - scrollYOffset
+                canvas.drawLine(cx, cy, cx, cy + lineHeight, cursorPaint)
+            }
+
+            // Draw selection handles in wrap mode
+            if (selectionManager.hasSelection) {
+                val handleRadius = dpToPx(7f)
+                val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
+                val sRow = (sYRel / lineHeight).toInt()
+                if (sRow in firstVisualRow..lastVisualRow) {
+                    val sX = textStartX + sXRel
+                    val sY = sYRel - scrollYOffset + lineHeight
+                    canvas.drawLine(sX, sY - lineHeight, sX, sY, cursorPaint)
+                    canvas.drawCircle(sX, sY + handleRadius, handleRadius, selectionHandlePaint)
+                }
+
+                val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
+                val eRow = (eYRel / lineHeight).toInt()
+                if (eRow in firstVisualRow..lastVisualRow) {
+                    val eX = textStartX + eXRel
+                    val eY = eYRel - scrollYOffset + lineHeight
+                    canvas.drawLine(eX, eY - lineHeight, eX, eY, cursorPaint)
+                    canvas.drawCircle(eX, eY + handleRadius, handleRadius, selectionHandlePaint)
+                }
+            }
+
+            canvas.restore()
+        }
     }
 
     fun showKeyboard() {
@@ -1410,22 +1834,109 @@ class EditorView @JvmOverloads constructor(
 
     fun moveCursorUp() {
         val doc = document ?: return
-        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-        if (line > 0) {
-            val newOffset = doc.lineColToOffset(line - 1, col)
-            selectionManager.setCursor(newOffset, doc.getUtf16Length())
-            onTextOrSelectionChanged()
+        if (wordWrap && wrapLayout != null) {
+            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+            val maxCols = wrapLayout!!.maxCols
+            val subRow = col / maxCols
+            val curVisualRow = wrapLayout!!.getVisualRowForLogicalLine(line, subRow)
+            if (curVisualRow > 0) {
+                val targetVisualRow = curVisualRow - 1
+                val (targetLine, targetSubRow) = wrapLayout!!.getLogicalLineForVisualRow(targetVisualRow)
+                val subCol = col % maxCols
+                val targetCol = targetSubRow * maxCols + subCol
+                val newOffset = doc.lineColToOffset(targetLine, targetCol)
+                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                onTextOrSelectionChanged()
+            }
+        } else {
+            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+            if (line > 0) {
+                val newOffset = doc.lineColToOffset(line - 1, col)
+                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                onTextOrSelectionChanged()
+            }
         }
     }
 
     fun moveCursorDown() {
         val doc = document ?: return
-        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-        if (line + 1 < doc.getLineCount()) {
-            val newOffset = doc.lineColToOffset(line + 1, col)
-            selectionManager.setCursor(newOffset, doc.getUtf16Length())
+        if (wordWrap && wrapLayout != null) {
+            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+            val maxCols = wrapLayout!!.maxCols
+            val subRow = col / maxCols
+            val curVisualRow = wrapLayout!!.getVisualRowForLogicalLine(line, subRow)
+            if (curVisualRow + 1 < wrapLayout!!.totalVisualRows) {
+                val targetVisualRow = curVisualRow + 1
+                val (targetLine, targetSubRow) = wrapLayout!!.getLogicalLineForVisualRow(targetVisualRow)
+                val subCol = col % maxCols
+                val targetCol = targetSubRow * maxCols + subCol
+                val newOffset = doc.lineColToOffset(targetLine, targetCol)
+                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                onTextOrSelectionChanged()
+            }
+        } else {
+            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+            if (line + 1 < doc.getLineCount()) {
+                val newOffset = doc.lineColToOffset(line + 1, col)
+                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                onTextOrSelectionChanged()
+            }
+        }
+    }
+
+    fun moveCursorWordLeft() {
+        val doc = document ?: return
+        val offset = selectionManager.cursorOffset
+        if (offset <= 0) return
+        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0))
+        selectionManager.setCursor(wStart, doc.getUtf16Length())
+        onTextOrSelectionChanged()
+    }
+
+    fun moveCursorWordRight() {
+        val doc = document ?: return
+        val offset = selectionManager.cursorOffset
+        val total = doc.getUtf16Length()
+        if (offset >= total) return
+        val (_, wEnd) = findWordBoundaries(doc, offset)
+        val target = if (wEnd > offset) wEnd else (offset + 1).coerceAtMost(total)
+        selectionManager.setCursor(target, total)
+        onTextOrSelectionChanged()
+    }
+
+    fun deleteWordBackward() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+        if (selectionManager.hasSelection) {
+            deleteForward()
+            return
+        }
+        val offset = selectionManager.cursorOffset
+        if (offset <= 0) return
+        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0))
+        val len = offset - wStart
+        if (len > 0) {
+            doc.delete(wStart, len)
+            selectionManager.setCursor(wStart, doc.getUtf16Length())
             onTextOrSelectionChanged()
         }
+    }
+
+    fun deleteWordForward() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+        if (selectionManager.hasSelection) {
+            deleteForward()
+            return
+        }
+        val offset = selectionManager.cursorOffset
+        val total = doc.getUtf16Length()
+        if (offset >= total) return
+        val (_, wEnd) = findWordBoundaries(doc, offset)
+        val len = if (wEnd > offset) wEnd - offset else 1
+        doc.delete(offset, len)
+        selectionManager.setCursor(offset, doc.getUtf16Length())
+        onTextOrSelectionChanged()
     }
 
     fun moveCursorHome() {
@@ -1444,24 +1955,28 @@ class EditorView @JvmOverloads constructor(
         onTextOrSelectionChanged()
     }
 
-    fun undo() {
-        val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+    fun undo(): Boolean {
+        val doc = document ?: return false
+        if (doc.isReadOnly() || !isEditable) return false
         val newCursor = doc.undo()
         if (newCursor != -1) {
             selectionManager.setCursor(newCursor, doc.getUtf16Length())
             onTextOrSelectionChanged()
+            return true
         }
+        return false
     }
 
-    fun redo() {
-        val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+    fun redo(): Boolean {
+        val doc = document ?: return false
+        if (doc.isReadOnly() || !isEditable) return false
         val newCursor = doc.redo()
         if (newCursor != -1) {
             selectionManager.setCursor(newCursor, doc.getUtf16Length())
             onTextOrSelectionChanged()
+            return true
         }
+        return false
     }
 
     fun scrollToLine(lineIndex: Int) {

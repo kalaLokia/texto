@@ -107,6 +107,40 @@ impl BufferUtils {
         }
         true
     }
+
+    /// Calculate the visual row count for each logical line given a column wrap limit.
+    pub fn get_wrapped_line_counts(rope: &Rope, max_cols: usize) -> Vec<i32> {
+        let total = rope.len_lines();
+        if total == 0 {
+            return Vec::new();
+        }
+        if max_cols == 0 {
+            return vec![1; total];
+        }
+        (0..total)
+            .map(|idx| {
+                let line_slice = rope.line(idx);
+                let len = line_slice.len_chars();
+                let trimmed_len = if len >= 2
+                    && line_slice.char(len - 1) == '\n'
+                    && line_slice.char(len - 2) == '\r'
+                {
+                    len - 2
+                } else if len >= 1
+                    && (line_slice.char(len - 1) == '\n' || line_slice.char(len - 1) == '\r')
+                {
+                    len - 1
+                } else {
+                    len
+                };
+                if trimmed_len == 0 {
+                    1
+                } else {
+                    ((trimmed_len + max_cols - 1) / max_cols).max(1) as i32
+                }
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -187,5 +221,31 @@ mod tests {
 
         let single_char = Rope::from_str(".");
         assert!(!BufferUtils::is_empty_or_whitespace(&single_char));
+    }
+
+    #[test]
+    fn test_wrapped_line_counts() {
+        // Line 0: "0123456789" (10 chars)
+        // Line 1: "abcdef" (6 chars)
+        // Line 2: "" (empty, 0 chars)
+        // Line 3: "hello world wrap" (16 chars)
+        let text = "0123456789\nabcdef\n\r\nhello world wrap";
+        let rope = Rope::from_str(text);
+
+        // With max_cols = 5:
+        // Line 0: 10 chars -> 2 rows
+        // Line 1: 6 chars -> 2 rows
+        // Line 2: 0 chars -> 1 row
+        // Line 3: 16 chars -> 4 rows (5+5+5+1)
+        let counts = BufferUtils::get_wrapped_line_counts(&rope, 5);
+        assert_eq!(counts, vec![2, 2, 1, 4]);
+
+        // With max_cols = 10:
+        // Line 0: 1 row
+        // Line 1: 1 row
+        // Line 2: 1 row
+        // Line 3: 2 rows
+        let counts10 = BufferUtils::get_wrapped_line_counts(&rope, 10);
+        assert_eq!(counts10, vec![1, 1, 1, 2]);
     }
 }

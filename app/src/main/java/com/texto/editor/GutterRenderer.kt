@@ -57,6 +57,28 @@ class GutterRenderer(
         }
     }
 
+    fun drawBackground(canvas: Canvas, viewHeight: Float) {
+        if (!isVisible || gutterWidth <= 0f) return
+        canvas.drawRect(0f, 0f, gutterWidth, viewHeight, backgroundPaint)
+        canvas.drawLine(gutterWidth, 0f, gutterWidth, viewHeight, dividerPaint)
+    }
+
+    fun drawLineNumber(
+        canvas: Canvas,
+        visualRow: Int,
+        lineNumStr: String?,
+        lineHeight: Float,
+        textBaselineOffset: Float,
+        scrollY: Float,
+        isActive: Boolean = false
+    ) {
+        if (!isVisible || gutterWidth <= 0f || lineNumStr == null) return
+        val rightX = gutterWidth - horizontalPaddingDp
+        val lineY = (visualRow * lineHeight) - scrollY + textBaselineOffset
+        val paint = if (isActive) activeLinePaint else textPaint
+        canvas.drawText(lineNumStr, rightX, lineY, paint)
+    }
+
     fun draw(
         canvas: Canvas,
         viewHeight: Float,

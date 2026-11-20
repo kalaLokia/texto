@@ -18,6 +18,20 @@ class InputConnectionImpl(
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         if (text == null) return false
         val doc = document ?: return false
+
+        // Check if Ctrl or Alt modifier is active from ExtraKeyRow
+        val isCtrl = editorView.isCtrlModifierActive()
+        val isAlt = editorView.isAltModifierActive()
+
+        if (text.length == 1 && (isCtrl || isAlt)) {
+            val char = text[0].lowercaseChar()
+            val handled = editorView.handleShortcutChar(char, isCtrl = isCtrl, isAlt = isAlt)
+            editorView.consumeModifiers()
+            if (handled) {
+                return true
+            }
+        }
+
         if (doc.isReadOnly()) return false
 
         val textStr = text.toString()
@@ -119,6 +133,34 @@ class InputConnectionImpl(
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
+            val isCtrl = editorView.isCtrlModifierActive() || event.isCtrlPressed
+            val isAlt = editorView.isAltModifierActive() || event.isAltPressed
+
+            if (isCtrl || isAlt) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DEL -> {
+                        editorView.deleteWordBackward()
+                        editorView.consumeModifiers()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_FORWARD_DEL -> {
+                        editorView.deleteWordForward()
+                        editorView.consumeModifiers()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        editorView.moveCursorWordLeft()
+                        editorView.consumeModifiers()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        editorView.moveCursorWordRight()
+                        editorView.consumeModifiers()
+                        return true
+                    }
+                }
+            }
+
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DEL -> {
                     return deleteSurroundingText(1, 0)

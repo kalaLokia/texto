@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="190dp"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="200dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_popup_menu"
     android:elevation="8dp"
@@ -39,8 +40,7 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+T"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- 2. Open -->
@@ -70,11 +70,10 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+O"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- 3. Save (Spec: Moved to more, disabled when not modified) -->
+        <!-- 3. Save -->
         <LinearLayout
             android:id="@+id/menuSave"
             android:layout_width="match_parent"
@@ -101,8 +100,7 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+S"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- 4. Save as -->
@@ -132,8 +130,67 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+Shift+S"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- 5. Copy -->
+        <LinearLayout
+            android:id="@+id/menuCopy"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp">
+
+            <TextView
+                android:id="@+id/tvMenuCopyTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Copy"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/shortcutCopy"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Ctrl+C"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- 6. Paste -->
+        <LinearLayout
+            android:id="@+id/menuPaste"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp">
+
+            <TextView
+                android:id="@+id/tvMenuPasteTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Paste"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/shortcutPaste"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Ctrl+V"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- Separator 1 -->
@@ -142,7 +199,7 @@
             android:layout_height="1dp"
             android:background="@color/outline" />
 
-        <!-- 4. Find -->
+        <!-- 7. Find -->
         <LinearLayout
             android:id="@+id/menuFind"
             android:layout_width="match_parent"
@@ -169,11 +226,10 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+F"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- 5. Replace -->
+        <!-- 8. Replace -->
         <LinearLayout
             android:id="@+id/menuReplace"
             android:layout_width="match_parent"
@@ -200,11 +256,10 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+H"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- 6. Go to line -->
+        <!-- 9. Go to line -->
         <LinearLayout
             android:id="@+id/menuGotoLine"
             android:layout_width="match_parent"
@@ -231,7 +286,37 @@
                 android:layout_height="wrap_content"
                 android:text="Ctrl+G"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- 10. Word wrap -->
+        <LinearLayout
+            android:id="@+id/menuWordWrap"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp">
+
+            <TextView
+                android:id="@+id/tvMenuWordWrapTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Word wrap"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:id="@+id/checkMenuWordWrap"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_check"
+                android:contentDescription="Word wrap enabled"
+                app:tint="@color/accent"
                 android:visibility="gone" />
         </LinearLayout>
 
@@ -241,7 +326,7 @@
             android:layout_height="1dp"
             android:background="@color/outline" />
 
-        <!-- 7. Settings -->
+        <!-- 11. Settings -->
         <LinearLayout
             android:id="@+id/menuSettings"
             android:layout_width="match_parent"

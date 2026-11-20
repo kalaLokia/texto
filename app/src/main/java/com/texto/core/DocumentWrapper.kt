@@ -64,6 +64,11 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         return NativeLib.getLines(handle, startLine, endLine, trimNewline)
     }
 
+    fun getWrappedLineCounts(maxCols: Int): IntArray {
+        checkValid()
+        return NativeLib.getWrappedLineCounts(handle, maxCols)
+    }
+
     fun isModified(): Boolean {
         checkValid()
         return NativeLib.isModified(handle)
@@ -321,23 +326,27 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
             return DocumentWrapper(handle)
         }
 
-        fun openFile(path: String): DocumentWrapper {
-            val handle = NativeLib.openDocument(path)
+        fun openFile(path: String, encoding: String? = null): DocumentWrapper {
+            val handle = if (encoding != null) {
+                NativeLib.openDocumentWithEncoding(path, encoding)
+            } else {
+                NativeLib.openDocument(path)
+            }
             check(handle != 0L) { "Failed to open file '$path' in native core" }
             return DocumentWrapper(handle)
         }
 
-        fun openUri(context: android.content.Context, uri: android.net.Uri): DocumentWrapper {
+        fun openUri(context: android.content.Context, uri: android.net.Uri, encoding: String? = null): DocumentWrapper {
             if (uri.scheme == "file") {
                 val path = uri.path ?: throw java.io.IOException("Empty file path for: $uri")
-                return openFile(path)
+                return openFile(path, encoding)
             }
 
             try {
                 val pfd = context.contentResolver.openFileDescriptor(uri, "r")
                 if (pfd != null) {
                     return pfd.use {
-                        openFile("/proc/self/fd/${it.fd}")
+                        openFile("/proc/self/fd/${it.fd}", encoding)
                     }
                 }
             } catch (_: Exception) {
@@ -346,7 +355,13 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
 
             return context.contentResolver.openInputStream(uri)?.use { stream ->
                 val bytes = stream.readBytes()
-                val text = String(bytes, Charsets.UTF_8)
+                val charset = when (encoding?.uppercase()?.trim()) {
+                    "UTF-16LE", "UTF-16 LE" -> Charsets.UTF_16LE
+                    "UTF-16BE", "UTF-16 BE" -> Charsets.UTF_16BE
+                    "WINDOWS-1252", "ISO-8859-1", "LATIN-1" -> Charsets.ISO_8859_1
+                    else -> Charsets.UTF_8
+                }
+                val text = String(bytes, charset)
                 fromText(text)
             } ?: throw java.io.IOException("Cannot open input stream for: $uri")
         }

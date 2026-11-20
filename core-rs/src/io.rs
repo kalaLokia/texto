@@ -134,7 +134,29 @@ impl FileIO {
 
     /// Decode raw bytes into a Rust String using the specified or detected encoding.
     pub fn decode_bytes(bytes: &[u8]) -> (String, DetectedEncoding, LineEnding) {
-        let (encoding, bom_offset) = Self::detect_encoding(bytes);
+        Self::decode_bytes_with_encoding(bytes, None)
+    }
+
+    /// Decode raw bytes into a Rust String using an optionally forced encoding.
+    pub fn decode_bytes_with_encoding(
+        bytes: &[u8],
+        forced_encoding: Option<DetectedEncoding>,
+    ) -> (String, DetectedEncoding, LineEnding) {
+        let (encoding, bom_offset) = match forced_encoding {
+            Some(enc) => {
+                let bom = if enc == DetectedEncoding::Utf8 && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                    3
+                } else if enc == DetectedEncoding::Utf16Le && bytes.starts_with(&[0xFF, 0xFE]) {
+                    2
+                } else if enc == DetectedEncoding::Utf16Be && bytes.starts_with(&[0xFE, 0xFF]) {
+                    2
+                } else {
+                    0
+                };
+                (enc, bom)
+            }
+            None => Self::detect_encoding(bytes),
+        };
         let content_bytes = &bytes[bom_offset..];
 
         let (cow, _, _) = encoding.encoding_rs().decode(content_bytes);
@@ -146,19 +168,28 @@ impl FileIO {
 
     /// Load a file from a filesystem path, using memory-mapping for files >= 2 MB.
     pub fn load_file<P: AsRef<Path>>(path: P) -> io::Result<(Rope, DetectedEncoding, LineEnding)> {
+        Self::load_file_with_encoding(path, None)
+    }
+
+    /// Load a file from a filesystem path, with an optionally forced encoding.
+    pub fn load_file_with_encoding<P: AsRef<Path>>(
+        path: P,
+        forced_encoding: Option<&str>,
+    ) -> io::Result<(Rope, DetectedEncoding, LineEnding)> {
+        let forced = forced_encoding.and_then(DetectedEncoding::from_name);
         let file = File::open(path)?;
         let metadata = file.metadata()?;
         let file_len = metadata.len();
 
         let (text, encoding, line_ending) = if file_len >= 2 * 1024 * 1024 {
             let mmap = unsafe { Mmap::map(&file)? };
-            Self::decode_bytes(&mmap)
+            Self::decode_bytes_with_encoding(&mmap, forced)
         } else {
             let mut buf = Vec::with_capacity(file_len as usize);
             use std::io::Read;
             let mut reader = std::io::BufReader::new(file);
             reader.read_to_end(&mut buf)?;
-            Self::decode_bytes(&buf)
+            Self::decode_bytes_with_encoding(&buf, forced)
         };
 
         let rope = Rope::from_str(&text);

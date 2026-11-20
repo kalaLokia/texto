@@ -137,40 +137,43 @@ class ExtraKeyRow @JvmOverloads constructor(
     }
 
     private fun nextModifierState(current: ModifierState): ModifierState {
-        return when (current) {
-            ModifierState.OFF -> ModifierState.ONCE
-            ModifierState.ONCE -> ModifierState.LOCKED
-            ModifierState.LOCKED -> ModifierState.OFF
-        }
+        return if (current == ModifierState.OFF) ModifierState.ONCE else ModifierState.OFF
     }
 
     private fun updateModifierButtonStyles() {
         btnCtrl?.let { btn ->
+            val isActive = ctrlState != ModifierState.OFF
             btn.setBackgroundColor(
-                when (ctrlState) {
-                    ModifierState.OFF -> Color.parseColor("#2A2A2A")
-                    ModifierState.ONCE -> Color.parseColor("#3700B3")
-                    ModifierState.LOCKED -> Color.parseColor("#BB86FC")
-                }
+                if (isActive) Color.parseColor("#B69CFF") else Color.parseColor("#2A2A2A")
             )
             btn.setTextColor(
-                if (ctrlState == ModifierState.LOCKED) Color.BLACK else Color.WHITE
+                if (isActive) Color.parseColor("#1C1233") else Color.parseColor("#DDDDDD")
             )
         }
 
         btnAlt?.let { btn ->
+            val isActive = altState != ModifierState.OFF
             btn.setBackgroundColor(
-                when (altState) {
-                    ModifierState.OFF -> Color.parseColor("#2A2A2A")
-                    ModifierState.ONCE -> Color.parseColor("#3700B3")
-                    ModifierState.LOCKED -> Color.parseColor("#BB86FC")
-                }
+                if (isActive) Color.parseColor("#B69CFF") else Color.parseColor("#2A2A2A")
             )
             btn.setTextColor(
-                if (altState == ModifierState.LOCKED) Color.BLACK else Color.WHITE
+                if (isActive) Color.parseColor("#1C1233") else Color.parseColor("#DDDDDD")
             )
         }
     }
+
+    fun setCtrlState(state: ModifierState) {
+        ctrlState = state
+        updateModifierButtonStyles()
+    }
+
+    fun setAltState(state: ModifierState) {
+        altState = state
+        updateModifierButtonStyles()
+    }
+
+    fun isCtrlActive(): Boolean = ctrlState != ModifierState.OFF
+    fun isAltActive(): Boolean = altState != ModifierState.OFF
 
     fun consumeModifiersAfterKey() {
         if (ctrlState == ModifierState.ONCE) {

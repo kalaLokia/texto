@@ -256,12 +256,13 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <!-- Row: Tab strip -->
+            <!-- Row: Tab strip (Legacy, hidden) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
+                android:visibility="gone"
                 android:paddingHorizontal="16dp">
 
                 <TextView

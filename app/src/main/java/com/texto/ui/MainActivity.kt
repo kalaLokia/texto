@@ -276,6 +276,83 @@ class MainActivity : AppCompatActivity() {
         tvStatusLineEnding = findViewById(R.id.tvStatusLineEnding)
         tvStatusLanguage = findViewById(R.id.tvStatusLanguage)
 
+        editorView.extraKeyRow = extraKeyRow
+        editorView.onShowTipListener = { msg ->
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+        editorView.onShortcutActionListener = { action ->
+            when (action) {
+                EditorView.ShortcutAction.COPY -> {
+                    if (editorView.copySelection()) {
+                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                        true
+                    } else false
+                }
+                EditorView.ShortcutAction.PASTE -> {
+                    if (editorView.pasteFromClipboard()) {
+                        Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
+                        true
+                    } else false
+                }
+                EditorView.ShortcutAction.CUT -> {
+                    if (editorView.cutSelection()) {
+                        Toast.makeText(this, "Cut", Toast.LENGTH_SHORT).show()
+                        true
+                    } else false
+                }
+                EditorView.ShortcutAction.UNDO -> {
+                    if (editorView.undo()) {
+                        Toast.makeText(this, "Undo", Toast.LENGTH_SHORT).show()
+                        true
+                    } else false
+                }
+                EditorView.ShortcutAction.REDO -> {
+                    if (editorView.redo()) {
+                        Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
+                        true
+                    } else false
+                }
+                EditorView.ShortcutAction.SELECT_ALL -> {
+                    editorView.selectAll()
+                    true
+                }
+                EditorView.ShortcutAction.SELECT_LINE -> {
+                    editorView.selectLine()
+                    true
+                }
+                EditorView.ShortcutAction.SAVE -> {
+                    saveActiveTabOrSaveAs()
+                    Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+                    true
+                }
+                EditorView.ShortcutAction.FIND -> {
+                    showFindBar(expandReplace = false)
+                    true
+                }
+                EditorView.ShortcutAction.REPLACE -> {
+                    showFindBar(expandReplace = true)
+                    true
+                }
+                EditorView.ShortcutAction.GOTO_LINE -> {
+                    showGotoLineBar()
+                    true
+                }
+                EditorView.ShortcutAction.CLOSE_TAB -> {
+                    tabManager.activeTab?.let { requestCloseTab(it) }
+                    true
+                }
+                EditorView.ShortcutAction.NEW_TAB -> {
+                    saveCurrentTabState()
+                    tabManager.createNewTab()
+                    true
+                }
+                EditorView.ShortcutAction.OPEN_FILE -> {
+                    openDocumentLauncher.launch(arrayOf("*/*"))
+                    true
+                }
+            }
+        }
+
         extraKeyRow.onInsertText = { text ->
             editorView.insertTextAtCursor(text)
         }
@@ -337,18 +414,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         extraKeyRow.onKeyAction = { action ->
+            val isCtrl = extraKeyRow.isCtrlActive()
+            val isAlt = extraKeyRow.isAltActive()
             when (action) {
                 ExtraKeyRow.KeyAction.TAB -> {
                     val tabStr = if (settingsStore.useSpacesForTab) " ".repeat(settingsStore.tabWidth) else "\t"
                     editorView.insertTextAtCursor(tabStr)
                 }
-                ExtraKeyRow.KeyAction.ARROW_LEFT -> editorView.moveCursorLeft()
-                ExtraKeyRow.KeyAction.ARROW_RIGHT -> editorView.moveCursorRight()
+                ExtraKeyRow.KeyAction.ARROW_LEFT -> {
+                    if (isAlt) {
+                        editorView.moveCursorWordLeft()
+                    } else if (isCtrl) {
+                        editorView.moveCursorHome()
+                    } else {
+                        editorView.moveCursorLeft()
+                    }
+                }
+                ExtraKeyRow.KeyAction.ARROW_RIGHT -> {
+                    if (isAlt) {
+                        editorView.moveCursorWordRight()
+                    } else if (isCtrl) {
+                        editorView.moveCursorEnd()
+                    } else {
+                        editorView.moveCursorRight()
+                    }
+                }
                 ExtraKeyRow.KeyAction.ARROW_UP -> editorView.moveCursorUp()
                 ExtraKeyRow.KeyAction.ARROW_DOWN -> editorView.moveCursorDown()
                 ExtraKeyRow.KeyAction.HOME -> editorView.moveCursorHome()
                 ExtraKeyRow.KeyAction.END -> editorView.moveCursorEnd()
-                ExtraKeyRow.KeyAction.FORWARD_DELETE -> editorView.deleteForward()
+                ExtraKeyRow.KeyAction.FORWARD_DELETE -> {
+                    if (isAlt || isCtrl) {
+                        editorView.deleteWordForward()
+                    } else {
+                        editorView.deleteForward()
+                    }
+                }
                 ExtraKeyRow.KeyAction.PAGE_UP -> {
                     val currentLine = ViewportMath.computeFirstVisibleLine(editorView.scrollYOffset, editorView.lineHeight)
                     editorView.scrollToLine((currentLine - 20).coerceAtLeast(0))
@@ -357,8 +458,16 @@ class MainActivity : AppCompatActivity() {
                     val currentLine = ViewportMath.computeFirstVisibleLine(editorView.scrollYOffset, editorView.lineHeight)
                     editorView.scrollToLine(currentLine + 20)
                 }
-                ExtraKeyRow.KeyAction.UNDO -> editorView.undo()
-                ExtraKeyRow.KeyAction.REDO -> editorView.redo()
+                ExtraKeyRow.KeyAction.UNDO -> {
+                    if (editorView.undo()) {
+                        Toast.makeText(this, "Undo", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                ExtraKeyRow.KeyAction.REDO -> {
+                    if (editorView.redo()) {
+                        Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 ExtraKeyRow.KeyAction.FIND -> {
                     showFindBar(expandReplace = false)
                 }
@@ -1304,8 +1413,7 @@ class MainActivity : AppCompatActivity() {
     private fun reopenWithEncoding(tab: Tab, encoding: String) {
         val uri = tab.uri ?: return
         try {
-            val newDoc = DocumentWrapper.openUri(this, uri)
-            newDoc.setEncoding(encoding)
+            val newDoc = DocumentWrapper.openUri(this, uri, encoding)
             tab.document.close()
             tab.document = newDoc
             editorView.document = newDoc
@@ -1486,30 +1594,6 @@ class MainActivity : AppCompatActivity() {
             action()
         }
 
-        val hasHardwareKeyboard = resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY ||
-                (resources.configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO)
-        val scVis = if (hasHardwareKeyboard) View.VISIBLE else View.GONE
-        popupView.findViewById<View>(R.id.shortcutNewTab)?.visibility = scVis
-        popupView.findViewById<View>(R.id.shortcutOpen)?.visibility = scVis
-        popupView.findViewById<View>(R.id.shortcutSave)?.visibility = scVis
-        popupView.findViewById<View>(R.id.shortcutSaveAs)?.visibility = scVis
-        popupView.findViewById<View>(R.id.shortcutFind)?.visibility = scVis
-        popupView.findViewById<View>(R.id.shortcutReplace)?.visibility = scVis
-        popupView.findViewById<View>(R.id.shortcutGotoLine)?.visibility = scVis
-
-        popupView.findViewById<View>(R.id.menuNewTab).setOnClickListener {
-            dismissAnd {
-                saveCurrentTabState()
-                tabManager.createNewTab()
-            }
-        }
-
-        popupView.findViewById<View>(R.id.menuOpen).setOnClickListener {
-            dismissAnd {
-                openDocumentLauncher.launch(arrayOf("*/*"))
-            }
-        }
-
         val currentTab = tabManager.activeTab
         val isModified = currentTab?.isModified == true
         val menuSave = popupView.findViewById<View>(R.id.menuSave)
@@ -1530,6 +1614,69 @@ class MainActivity : AppCompatActivity() {
             tvMenuSaveTitle.alpha = 0.4f
             shortcutSave?.alpha = 0.4f
             menuSave.setOnClickListener(null)
+        }
+
+        // Copy item
+        val menuCopy = popupView.findViewById<View>(R.id.menuCopy)
+        val tvMenuCopyTitle = popupView.findViewById<TextView>(R.id.tvMenuCopyTitle)
+        val shortcutCopy = popupView.findViewById<TextView>(R.id.shortcutCopy)
+        val hasSelection = editorView.selectionManager.hasSelection
+        if (hasSelection) {
+            menuCopy?.isEnabled = true
+            tvMenuCopyTitle?.alpha = 1.0f
+            shortcutCopy?.alpha = 1.0f
+            menuCopy?.setOnClickListener {
+                dismissAnd {
+                    if (editorView.copySelection()) {
+                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        } else {
+            menuCopy?.isEnabled = false
+            tvMenuCopyTitle?.alpha = 0.4f
+            shortcutCopy?.alpha = 0.4f
+            menuCopy?.setOnClickListener(null)
+        }
+
+        // Paste item
+        val menuPaste = popupView.findViewById<View>(R.id.menuPaste)
+        val tvMenuPasteTitle = popupView.findViewById<TextView>(R.id.tvMenuPasteTitle)
+        val shortcutPaste = popupView.findViewById<TextView>(R.id.shortcutPaste)
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val hasClip = clipboard?.hasPrimaryClip() == true &&
+                (clipboard.primaryClip?.itemCount ?: 0) > 0 &&
+                !clipboard.primaryClip?.getItemAt(0)?.text.isNullOrEmpty()
+        val canPaste = hasClip && editorView.isEditable && (currentTab?.isReadOnly != true)
+        if (canPaste) {
+            menuPaste?.isEnabled = true
+            tvMenuPasteTitle?.alpha = 1.0f
+            shortcutPaste?.alpha = 1.0f
+            menuPaste?.setOnClickListener {
+                dismissAnd {
+                    if (editorView.pasteFromClipboard()) {
+                        Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        } else {
+            menuPaste?.isEnabled = false
+            tvMenuPasteTitle?.alpha = 0.4f
+            shortcutPaste?.alpha = 0.4f
+            menuPaste?.setOnClickListener(null)
+        }
+
+        // Word wrap toggle
+        val menuWordWrap = popupView.findViewById<View>(R.id.menuWordWrap)
+        val checkMenuWordWrap = popupView.findViewById<ImageView>(R.id.checkMenuWordWrap)
+        checkMenuWordWrap?.visibility = if (editorView.wordWrap) View.VISIBLE else View.INVISIBLE
+        menuWordWrap?.setOnClickListener {
+            dismissAnd {
+                val newWrap = !editorView.wordWrap
+                editorView.wordWrap = newWrap
+                settingsStore.wordWrap = newWrap
+                Toast.makeText(this, if (newWrap) "Word wrap on" else "Word wrap off", Toast.LENGTH_SHORT).show()
+            }
         }
 
         popupView.findViewById<View>(R.id.menuSaveAs).setOnClickListener {
@@ -1802,20 +1949,20 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_C -> {
-                        if (editorView.selectionManager.hasSelection) {
-                            editorView.copySelection()
+                        if (editorView.copySelection()) {
+                            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
                             return true
                         }
                     }
                     KeyEvent.KEYCODE_X -> {
-                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.selectionManager.hasSelection) {
-                            editorView.cutSelection()
+                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.cutSelection()) {
+                            Toast.makeText(this, "Cut", Toast.LENGTH_SHORT).show()
                             return true
                         }
                     }
                     KeyEvent.KEYCODE_V -> {
-                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true)) {
-                            editorView.pasteFromClipboard()
+                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.pasteFromClipboard()) {
+                            Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
                             return true
                         }
                     }
@@ -1825,14 +1972,20 @@ class MainActivity : AppCompatActivity() {
                     }
                     KeyEvent.KEYCODE_Z -> {
                         if (event.isShiftPressed) {
-                            editorView.redo()
+                            if (editorView.redo()) {
+                                Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
+                            }
                         } else {
-                            editorView.undo()
+                            if (editorView.undo()) {
+                                Toast.makeText(this, "Undo", Toast.LENGTH_SHORT).show()
+                            }
                         }
                         return true
                     }
                     KeyEvent.KEYCODE_Y -> {
-                        editorView.redo()
+                        if (editorView.redo()) {
+                            Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_W -> {
@@ -1844,6 +1997,7 @@ class MainActivity : AppCompatActivity() {
                         if (current != null) {
                             if (current.uri != null) {
                                 saveTabToUri(current, current.uri!!)
+                                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
                             } else {
                                 pendingSaveAsTab = current
                                 isPendingCloseAfterSave = false

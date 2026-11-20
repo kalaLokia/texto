@@ -3,7 +3,7 @@ use crate::io::{DetectedEncoding, LineEnding};
 use crate::search::{SearchEngine, SearchOptions};
 use crate::syntax::Language;
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jint, jintArray, jlong, jobjectArray, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jint, jintArray, jlong, jobjectArray, jsize, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::panic::catch_unwind;
 use std::sync::RwLock;
@@ -189,6 +189,52 @@ pub extern "system" fn Java_com_texto_core_NativeLib_openDocument(
         }
         Err(_) => {
             throw_exception(&mut env, "Rust panic in openDocument");
+            0
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_openDocumentWithEncoding(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+    encoding: JString,
+) -> jlong {
+    if path.is_null() {
+        throw_exception(&mut env, "File path cannot be null");
+        return 0;
+    }
+
+    let path_str: String = match env.get_string(&path) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("{e:?}"));
+            return 0;
+        }
+    };
+
+    let enc_str: Option<String> = if encoding.is_null() {
+        None
+    } else {
+        env.get_string(&encoding).ok().map(|s| s.into())
+    };
+
+    let result = catch_unwind(|| {
+        let doc = Document::open_file_with_encoding(&path_str, enc_str.as_deref())
+            .map_err(|e| format!("{e:?}"))?;
+        let boxed = Box::new(RwLock::new(doc));
+        Ok::<jlong, String>(Box::into_raw(boxed) as jlong)
+    });
+
+    match result {
+        Ok(Ok(handle)) => handle,
+        Ok(Err(e)) => {
+            throw_exception(&mut env, &e);
+            0
+        }
+        Err(_) => {
+            throw_exception(&mut env, "Rust panic in openDocumentWithEncoding");
             0
         }
     }
@@ -395,6 +441,29 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getLines(
         if let Ok(js) = env.new_string(line) {
             let _ = env.set_object_array_element(&array, i as jint, &js);
         }
+    }
+
+    array.into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_getWrappedLineCounts(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    max_cols: jint,
+) -> jintArray {
+    let counts = with_doc_read(&mut env, handle, Vec::new(), move |doc| {
+        Ok(doc.get_wrapped_line_counts(max_cols.max(1) as usize))
+    });
+
+    let array = match env.new_int_array(counts.len() as jsize) {
+        Ok(arr) => arr,
+        Err(_) => return std::ptr::null_mut(),
+    };
+
+    if env.set_int_array_region(&array, 0, &counts).is_err() {
+        return std::ptr::null_mut();
     }
 
     array.into_raw()

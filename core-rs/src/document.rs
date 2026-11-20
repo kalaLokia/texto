@@ -60,13 +60,20 @@ impl Document {
     }
 
     pub fn open_file<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+        Self::open_file_with_encoding(path, None)
+    }
+
+    pub fn open_file_with_encoding<P: AsRef<Path>>(
+        path: P,
+        forced_encoding: Option<&str>,
+    ) -> io::Result<Self> {
         let path_str = path.as_ref().to_string_lossy().to_string();
         let is_read_only = match std::fs::metadata(path.as_ref()) {
             Ok(meta) => meta.permissions().readonly(),
             Err(_) => false,
         };
 
-        let (rope, encoding, line_ending) = FileIO::load_file(&path)?;
+        let (rope, encoding, line_ending) = FileIO::load_file_with_encoding(&path, forced_encoding)?;
         let language = Language::from_file_name_or_ext(&path_str);
         let len_lines = rope.len_lines();
         Ok(Self {
@@ -210,6 +217,10 @@ impl Document {
 
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
+    }
+
+    pub fn get_wrapped_line_counts(&self, max_cols: usize) -> Vec<i32> {
+        BufferUtils::get_wrapped_line_counts(&self.rope, max_cols)
     }
 
     pub fn len_chars(&self) -> usize {
