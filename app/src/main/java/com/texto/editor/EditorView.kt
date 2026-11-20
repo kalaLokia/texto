@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -23,6 +24,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -41,6 +43,8 @@ class EditorView @JvmOverloads constructor(
 
     val selectionManager = SelectionManager()
     val gutterRenderer = GutterRenderer()
+    var currentInputConnection: InputConnectionImpl? = null
+    private var lastRecordedLineCount: Int = -1
 
     enum class ShortcutAction {
         COPY,
@@ -149,10 +153,20 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return Pair(0f, 0f)
         val (logicalLine, logicalCol) = doc.offsetToLineCol(offset)
         return if (wordWrap && wrapLayout != null) {
-            val maxCols = wrapLayout!!.maxCols
-            val subRow = logicalCol / maxCols
-            val subCol = logicalCol % maxCols
-            val visualRow = wrapLayout!!.getVisualRowForLogicalLine(logicalLine, subRow)
+            val layout = wrapLayout!!
+            val maxCols = layout.maxCols
+            val lineRowCount = layout.lineRowCounts.getOrElse(logicalLine) { 1 }
+            val lineLength = doc.getLine(logicalLine, trimNewline = true)?.length ?: 0
+
+            val (subRow, subCol) = if (logicalCol >= lineLength && lineLength > 0 && logicalCol % maxCols == 0) {
+                val row = (logicalCol / maxCols - 1).coerceIn(0, lineRowCount - 1)
+                Pair(row, maxCols)
+            } else {
+                val row = (logicalCol / maxCols).coerceIn(0, lineRowCount - 1)
+                val col = logicalCol % maxCols
+                Pair(row, col)
+            }
+            val visualRow = layout.getVisualRowForLogicalLine(logicalLine, subRow)
             val y = visualRow * lineHeight
             val x = subCol * charWidth
             Pair(x, y)
@@ -394,6 +408,7 @@ class EditorView @JvmOverloads constructor(
         selectionHandlePaint.color = t.accent
         currentLineHighlightPaint.color = t.currentLineHighlightColor
         whitespacePaint.color = t.whitespaceColor
+        composingPaint.color = t.accent
         gutterRenderer.applyTheme(t)
         for (tokenType in DocumentWrapper.TokenType.entries) {
             tokenPaints[tokenType.id].color = t.getColorForToken(tokenType)
@@ -430,6 +445,12 @@ class EditorView @JvmOverloads constructor(
     private val selectionHandlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = theme.accent
         style = Paint.Style.FILL
+    }
+
+    private val composingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = theme.accent
+        strokeWidth = 3f
+        style = Paint.Style.STROKE
     }
 
     private val searchMatchPaint = Paint().apply {
@@ -485,6 +506,7 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun scrollToMatch(match: DocumentWrapper.Match) {
+        currentInputConnection?.finishComposingText()
         val doc = document ?: return
         val (matchX, matchY) = getCoordinatesForOffset(match.startUtf16)
 
@@ -508,6 +530,7 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun gotoLine(targetLine1Based: Int, targetCol1Based: Int = 1) {
+        currentInputConnection?.finishComposingText()
         val doc = document ?: return
         val totalLines = doc.getLineCount()
         if (totalLines == 0) return
@@ -583,6 +606,7 @@ class EditorView @JvmOverloads constructor(
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             requestFocus()
+            currentInputConnection?.finishComposingText()
             val doc = document ?: return true
 
             // Convert tap (x, y) to text offset
@@ -613,6 +637,7 @@ class EditorView @JvmOverloads constructor(
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            currentInputConnection?.finishComposingText()
             val doc = document ?: return false
             val tapY = e.y + scrollYOffset
             val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
@@ -623,6 +648,7 @@ class EditorView @JvmOverloads constructor(
         }
 
         override fun onLongPress(e: MotionEvent) {
+            currentInputConnection?.finishComposingText()
             val doc = document ?: return
             lastLongPressX = e.x
             lastLongPressY = e.y
@@ -631,7 +657,7 @@ class EditorView @JvmOverloads constructor(
             val tapX = e.x - textStartX + scrollXOffset
             val offset = findOffsetAtTouch(tapX, tapY)
 
-            val (wStart, wEnd) = findWordBoundaries(doc, offset)
+            val (wStart, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = true)
             if (wStart < wEnd) {
                 selectionManager.setSelection(wStart, wEnd, doc.getUtf16Length())
                 activeDragMode = DragMode.SELECTION
@@ -954,11 +980,43 @@ class EditorView @JvmOverloads constructor(
         if (!isEditable) return null
 
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_ACTION_NONE
 
-        return InputConnectionImpl(this, selectionManager)
+        val ic = InputConnectionImpl(this, selectionManager)
+        currentInputConnection = ic
+        return ic
+    }
+
+    fun onComposingRegionChanged(start: Int, end: Int) {
+        notifySelectionChanged()
+        invalidate()
+    }
+
+    fun updateCursorAnchorInfo() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
+        val doc = document ?: return
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        val builder = CursorAnchorInfo.Builder()
+        val cursorOffset = selectionManager.cursorOffset
+        val (cursorXRel, cursorYRel) = getCoordinatesForOffset(cursorOffset)
+        val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val matrix = android.graphics.Matrix()
+        matrix.postTranslate(loc[0].toFloat(), loc[1].toFloat())
+        builder.setMatrix(matrix)
+
+        val localX = textStartX + cursorXRel
+        val localY = cursorYRel - scrollYOffset
+        builder.setInsertionMarkerLocation(
+            localX,
+            localY,
+            localY,
+            localY + lineHeight,
+            CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION
+        )
+        imm.updateCursorAnchorInfo(this, builder.build())
     }
 
     fun onTextOrSelectionChanged() {
@@ -970,7 +1028,17 @@ class EditorView @JvmOverloads constructor(
             showFirstStartTips = false
             onFirstStartTipsDismissed?.invoke()
         }
-        updateMetrics()
+
+        val totalLines = validDocument?.getLineCount() ?: 1
+        if (totalLines != lastRecordedLineCount) {
+            val oldDigits = if (lastRecordedLineCount > 0) lastRecordedLineCount.toString().length else 1
+            val newDigits = totalLines.toString().length
+            lastRecordedLineCount = totalLines
+            if (oldDigits != newDigits) {
+                gutterRenderer.updateMetrics(totalLines, textPaint.textSize)
+            }
+        }
+
         if (wordWrap) {
             recomputeWrapLayout()
         }
@@ -985,9 +1053,20 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return
         val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
         onSelectionChangedListener?.invoke(line, col, selectionManager.length)
+
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val selStart = if (selectionManager.hasSelection) selectionManager.minOffset else selectionManager.cursorOffset
+        val selEnd = if (selectionManager.hasSelection) selectionManager.maxOffset else selectionManager.cursorOffset
+        val candStart = currentInputConnection?.composingStart ?: -1
+        val candEnd = currentInputConnection?.composingEnd ?: -1
+        imm?.updateSelection(this, selStart, selEnd, candStart, candEnd)
     }
 
-    private fun findWordBoundaries(doc: DocumentWrapper, offset: Int): Pair<Int, Int> {
+    private fun findWordBoundaries(
+        doc: DocumentWrapper,
+        offset: Int,
+        preferPrecedingWordForTap: Boolean = false
+    ): Pair<Int, Int> {
         val totalLen = doc.getUtf16Length()
         if (totalLen == 0) return Pair(0, 0)
         val clampedOffset = offset.coerceIn(0, totalLen - 1)
@@ -1000,9 +1079,9 @@ class EditorView @JvmOverloads constructor(
 
         fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_'
 
-        // If tap is on non-word (e.g. whitespace right after a word), inspect preceding character
+        // If tap is on non-word (e.g. whitespace right after a word), inspect preceding character only when tapping
         var col = rawCol
-        if (!isWordChar(line[col]) && col > 0 && isWordChar(line[col - 1])) {
+        if (preferPrecedingWordForTap && !isWordChar(line[col]) && col > 0 && isWordChar(line[col - 1])) {
             col--
         }
 
@@ -1043,7 +1122,7 @@ class EditorView @JvmOverloads constructor(
 
     fun selectWordAt(offset: Int) {
         val doc = document ?: return
-        val (wStart, wEnd) = findWordBoundaries(doc, offset)
+        val (wStart, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = true)
         if (wStart < wEnd) {
             selectionManager.setSelection(wStart, wEnd, doc.getUtf16Length())
             notifySelectionChanged()
@@ -1573,6 +1652,23 @@ class EditorView @JvmOverloads constructor(
                 canvas.drawLine(cx, cyTop, cx, cyBottom, cursorPaint)
             }
 
+            // Draw composing text underline
+            val icUnwrapped = currentInputConnection
+            if (icUnwrapped != null && icUnwrapped.hasComposingText) {
+                val cStart = icUnwrapped.composingStart
+                val cEnd = icUnwrapped.composingEnd
+                val (sLine, sCol) = doc.offsetToLineCol(cStart)
+                val (eLine, eCol) = doc.offsetToLineCol(cEnd)
+                for (line in sLine..eLine) {
+                    if (line in firstVisible..lastVisible) {
+                        val lineY = (line * lineHeight) - scrollYOffset + lineHeight - 2f
+                        val x1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                        val x2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + ((doc.getLine(line, trimNewline = true)?.length ?: 0) * charWidth)
+                        canvas.drawLine(x1, lineY, max(x1 + (charWidth * 0.5f), x2), lineY, composingPaint)
+                    }
+                }
+            }
+
             // Draw selection handles
             if (selectionManager.hasSelection) {
                 val (sLine, sCol) = doc.offsetToLineCol(selectionManager.minOffset)
@@ -1773,6 +1869,28 @@ class EditorView @JvmOverloads constructor(
                 val cx = textStartX + cxRel
                 val cy = cyTop - scrollYOffset
                 canvas.drawLine(cx, cy, cx, cy + lineHeight, cursorPaint)
+            }
+
+            // Draw composing text underline in wrap mode
+            val icWrapped = currentInputConnection
+            if (icWrapped != null && icWrapped.hasComposingText) {
+                val cStart = icWrapped.composingStart
+                val cEnd = icWrapped.composingEnd
+                for (vRow in firstVisualRow..lastVisualRow) {
+                    val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
+                    val subRowStartOff = doc.lineColToOffset(lLine, subRow * maxCols)
+                    val subRowEndOff = doc.lineColToOffset(lLine, (subRow + 1) * maxCols)
+                    if (cStart < subRowEndOff && cEnd > subRowStartOff) {
+                        val oStart = max(cStart, subRowStartOff)
+                        val oEnd = min(cEnd, subRowEndOff)
+                        val col1 = doc.offsetToLineCol(oStart).second - (subRow * maxCols)
+                        val col2 = doc.offsetToLineCol(oEnd).second - (subRow * maxCols)
+                        val lineY = (vRow * lineHeight) - scrollYOffset + lineHeight - 2f
+                        val x1 = textStartX + (col1 * charWidth)
+                        val x2 = textStartX + (col2 * charWidth)
+                        canvas.drawLine(x1, lineY, max(x1 + (charWidth * 0.5f), x2), lineY, composingPaint)
+                    }
+                }
             }
 
             // Draw selection handles in wrap mode
@@ -2063,7 +2181,7 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return
         val offset = selectionManager.cursorOffset
         if (offset <= 0) return
-        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0))
+        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0), preferPrecedingWordForTap = false)
         selectionManager.setCursor(wStart, doc.getUtf16Length())
         onTextOrSelectionChanged()
     }
@@ -2073,7 +2191,7 @@ class EditorView @JvmOverloads constructor(
         val offset = selectionManager.cursorOffset
         val total = doc.getUtf16Length()
         if (offset >= total) return
-        val (_, wEnd) = findWordBoundaries(doc, offset)
+        val (_, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = false)
         val target = if (wEnd > offset) wEnd else (offset + 1).coerceAtMost(total)
         selectionManager.setCursor(target, total)
         onTextOrSelectionChanged()
@@ -2088,7 +2206,7 @@ class EditorView @JvmOverloads constructor(
         }
         val offset = selectionManager.cursorOffset
         if (offset <= 0) return
-        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0))
+        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0), preferPrecedingWordForTap = false)
         val len = offset - wStart
         if (len > 0) {
             doc.delete(wStart, len)
@@ -2107,7 +2225,7 @@ class EditorView @JvmOverloads constructor(
         val offset = selectionManager.cursorOffset
         val total = doc.getUtf16Length()
         if (offset >= total) return
-        val (_, wEnd) = findWordBoundaries(doc, offset)
+        val (_, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = false)
         val len = if (wEnd > offset) wEnd - offset else 1
         doc.delete(offset, len)
         selectionManager.setCursor(offset, doc.getUtf16Length())

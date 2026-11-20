@@ -11,6 +11,8 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -155,6 +157,21 @@ class MainActivity : AppCompatActivity() {
     private var isPendingCloseAfterSave: Boolean = false
     private var isImeVisible: Boolean = false
     var currentBottomSheet: BottomSheetDialog? = null
+
+    private val draftSaveHandler = Handler(Looper.getMainLooper())
+    private val draftSaveRunnable = Runnable {
+        tabManager.activeTab?.let { draftStore.saveDraft(it) }
+    }
+
+    private fun scheduleDebouncedDraftSave() {
+        draftSaveHandler.removeCallbacks(draftSaveRunnable)
+        draftSaveHandler.postDelayed(draftSaveRunnable, 500L)
+    }
+
+    fun flushPendingDraftSave() {
+        draftSaveHandler.removeCallbacks(draftSaveRunnable)
+        tabManager.activeTab?.let { draftStore.saveDraft(it) }
+    }
 
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -407,7 +424,7 @@ class MainActivity : AppCompatActivity() {
         editorView.onDocumentModifiedListener = {
             updateHeaderUI()
             updateStatusUI()
-            tabManager.activeTab?.let { draftStore.saveDraft(it) }
+            scheduleDebouncedDraftSave()
             if (isFindBarOpen) {
                 executeSearch()
             }
@@ -1050,6 +1067,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveCurrentTabState() {
         val current = tabManager.activeTab ?: return
+        flushPendingDraftSave()
         current.cursorOffset = editorView.selectionManager.cursorOffset
         current.scrollY = editorView.scrollYOffset
         current.scrollX = editorView.scrollXOffset
@@ -2036,6 +2054,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        flushPendingDraftSave()
         saveCurrentTabState()
         tabManager.tabs.forEachIndexed { idx, tab ->
             draftStore.saveDraft(tab, idx)

@@ -1,8 +1,11 @@
 package com.texto.editor
 
+import android.os.Build
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
 import com.texto.core.DocumentWrapper
 import kotlin.math.max
 import kotlin.math.min
@@ -15,8 +18,13 @@ class InputConnectionImpl(
     private val document: DocumentWrapper?
         get() = editorView.document
 
-    private var composingStart: Int = -1
-    private var composingEnd: Int = -1
+    var composingStart: Int = -1
+        private set
+    var composingEnd: Int = -1
+        private set
+
+    val hasComposingText: Boolean
+        get() = composingStart in 0 until composingEnd
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         if (text == null) return false
@@ -38,14 +46,16 @@ class InputConnectionImpl(
         if (doc.isReadOnly()) return false
 
         val textStr = text.toString()
+        val docLen = doc.getUtf16Length()
 
         doc.beginUndoGroup()
         if (composingStart >= 0 && composingEnd >= composingStart) {
-            val len = (composingEnd - composingStart).coerceAtMost(doc.getUtf16Length() - composingStart)
+            val validStart = composingStart.coerceIn(0, docLen)
+            val len = (composingEnd - composingStart).coerceIn(0, docLen - validStart)
             if (len > 0) {
-                doc.delete(composingStart, len)
+                doc.delete(validStart, len)
             }
-            selectionManager.setCursor(composingStart, doc.getUtf16Length())
+            selectionManager.setCursor(validStart, doc.getUtf16Length())
             composingStart = -1
             composingEnd = -1
         } else if (selectionManager.hasSelection) {
@@ -56,51 +66,28 @@ class InputConnectionImpl(
         }
 
         val insertOffset = selectionManager.cursorOffset
-        val newCursor = doc.insert(insertOffset, textStr)
-        selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        doc.insert(insertOffset, textStr)
+        val finalCursor = if (newCursorPosition > 0) {
+            (insertOffset + textStr.length) + (newCursorPosition - 1)
+        } else {
+            insertOffset + newCursorPosition
+        }.coerceIn(0, doc.getUtf16Length())
+        selectionManager.setCursor(finalCursor, doc.getUtf16Length())
         doc.endUndoGroup()
 
+        editorView.onComposingRegionChanged(-1, -1)
         editorView.onTextOrSelectionChanged()
         return true
     }
 
-    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+    override fun setComposingRegion(start: Int, end: Int): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly()) return false
-
-        finishComposingText()
-
-        if (selectionManager.hasSelection) {
-            val start = selectionManager.minOffset
-            val len = selectionManager.length
-            doc.delete(start, len)
-            selectionManager.setCursor(start, doc.getUtf16Length())
-            editorView.onTextOrSelectionChanged()
-            return true
-        }
-
-        val cursor = selectionManager.cursorOffset
-        var newCursor = cursor
-
-        // Delete before cursor
-        if (beforeLength > 0 && cursor > 0) {
-            val deleteStart = max(0, cursor - beforeLength)
-            val deleteLen = cursor - deleteStart
-            doc.delete(deleteStart, deleteLen)
-            newCursor = deleteStart
-        }
-
-        // Delete after cursor
-        if (afterLength > 0) {
-            val totalLen = doc.getUtf16Length()
-            if (newCursor < totalLen) {
-                val deleteLen = min(afterLength, totalLen - newCursor)
-                doc.delete(newCursor, deleteLen)
-            }
-        }
-
-        selectionManager.setCursor(newCursor, doc.getUtf16Length())
-        editorView.onTextOrSelectionChanged()
+        val docLen = doc.getUtf16Length()
+        val validStart = min(start, end).coerceIn(0, docLen)
+        val validEnd = max(start, end).coerceIn(0, docLen)
+        composingStart = validStart
+        composingEnd = validEnd
+        editorView.onComposingRegionChanged(composingStart, composingEnd)
         return true
     }
 
@@ -144,6 +131,7 @@ class InputConnectionImpl(
         selectionManager.setCursor(cursor, doc.getUtf16Length())
         doc.endUndoGroup()
 
+        editorView.onComposingRegionChanged(composingStart, composingEnd)
         editorView.onTextOrSelectionChanged()
         return true
     }
@@ -151,12 +139,111 @@ class InputConnectionImpl(
     override fun finishComposingText(): Boolean {
         composingStart = -1
         composingEnd = -1
+        editorView.onComposingRegionChanged(-1, -1)
+        return true
+    }
+
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        val doc = document ?: return false
+        if (doc.isReadOnly()) return false
+
+        finishComposingText()
+
+        if (selectionManager.hasSelection) {
+            val start = selectionManager.minOffset
+            val len = selectionManager.length
+            doc.delete(start, len)
+            selectionManager.setCursor(start, doc.getUtf16Length())
+            editorView.onTextOrSelectionChanged()
+            return true
+        }
+
+        val cursor = selectionManager.cursorOffset
+        var newCursor = cursor
+
+        // Delete before cursor
+        if (beforeLength > 0 && cursor > 0) {
+            val deleteStart = max(0, cursor - beforeLength)
+            val deleteLen = cursor - deleteStart
+            doc.delete(deleteStart, deleteLen)
+            newCursor = deleteStart
+        }
+
+        // Delete after cursor
+        if (afterLength > 0) {
+            val totalLen = doc.getUtf16Length()
+            if (newCursor < totalLen) {
+                val deleteLen = min(afterLength, totalLen - newCursor)
+                doc.delete(newCursor, deleteLen)
+            }
+        }
+
+        selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        editorView.onTextOrSelectionChanged()
+        return true
+    }
+
+    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
+        val doc = document ?: return false
+        if (doc.isReadOnly()) return false
+
+        finishComposingText()
+
+        if (selectionManager.hasSelection) {
+            val start = selectionManager.minOffset
+            val len = selectionManager.length
+            doc.delete(start, len)
+            selectionManager.setCursor(start, doc.getUtf16Length())
+            editorView.onTextOrSelectionChanged()
+            return true
+        }
+
+        val cursor = selectionManager.cursorOffset
+        val totalLen = doc.getUtf16Length()
+        var newCursor = cursor
+
+        // Convert code points before cursor to UTF-16 code units
+        if (beforeLength > 0 && cursor > 0) {
+            val textBefore = doc.getTextSlice(0, cursor)
+            var codePointsCount = 0
+            var charIndex = textBefore.length
+            while (charIndex > 0 && codePointsCount < beforeLength) {
+                val codePoint = Character.codePointBefore(textBefore, charIndex)
+                charIndex -= Character.charCount(codePoint)
+                codePointsCount++
+            }
+            val deleteStart = charIndex
+            val deleteLen = cursor - deleteStart
+            if (deleteLen > 0) {
+                doc.delete(deleteStart, deleteLen)
+                newCursor = deleteStart
+            }
+        }
+
+        // Convert code points after cursor to UTF-16 code units
+        if (afterLength > 0 && newCursor < totalLen) {
+            val textAfter = doc.getTextSlice(newCursor, totalLen - newCursor)
+            var codePointsCount = 0
+            var charIndex = 0
+            while (charIndex < textAfter.length && codePointsCount < afterLength) {
+                val codePoint = Character.codePointAt(textAfter, charIndex)
+                charIndex += Character.charCount(codePoint)
+                codePointsCount++
+            }
+            val deleteLen = charIndex
+            if (deleteLen > 0) {
+                doc.delete(newCursor, deleteLen)
+            }
+        }
+
+        selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        editorView.onTextOrSelectionChanged()
         return true
     }
 
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
         val doc = document ?: return ""
-        val cursor = selectionManager.cursorOffset
+        val cursor = if (selectionManager.hasSelection) selectionManager.minOffset else selectionManager.cursorOffset
         if (cursor <= 0 || n <= 0) return ""
         val start = max(0, cursor - n)
         val len = cursor - start
@@ -165,7 +252,7 @@ class InputConnectionImpl(
 
     override fun getTextAfterCursor(n: Int, flags: Int): CharSequence {
         val doc = document ?: return ""
-        val cursor = selectionManager.cursorOffset
+        val cursor = if (selectionManager.hasSelection) selectionManager.maxOffset else selectionManager.cursorOffset
         val total = doc.getUtf16Length()
         if (cursor >= total || n <= 0) return ""
         val len = min(n, total - cursor)
@@ -176,6 +263,23 @@ class InputConnectionImpl(
         val doc = document ?: return ""
         if (!selectionManager.hasSelection) return ""
         return doc.getTextSlice(selectionManager.minOffset, selectionManager.length)
+    }
+
+    override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
+        val doc = document ?: return null
+        val total = doc.getUtf16Length()
+        return ExtractedText().apply {
+            text = doc.getTextSlice(0, total)
+            startOffset = 0
+            selectionStart = selectionManager.start
+            selectionEnd = selectionManager.end
+            this.flags = 0
+        }
+    }
+
+    override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
+        editorView.updateCursorAnchorInfo()
+        return true
     }
 
     override fun setSelection(start: Int, end: Int): Boolean {
