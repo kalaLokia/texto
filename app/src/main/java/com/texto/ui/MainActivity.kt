@@ -1059,6 +1059,7 @@ class MainActivity : AppCompatActivity() {
         if (tab == null) {
             editorView.document = null
             updateHeaderUI()
+            updateStatusUI()
             return
         }
 
@@ -1225,9 +1226,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatusUI(line: Int = 0, col: Int = 0, selectionLen: Int = 0) {
-        val current = tabManager.activeTab ?: return
+        val current = tabManager.activeTab
+        if (current == null || !current.document.isValid) {
+            tvStatusPos.text = "Ln 1, Col 1"
+            tvStatusEncoding.text = "UTF-8"
+            tvStatusLineEnding.text = "LF"
+            tvStatusLanguage.text = "Plain Text"
+            return
+        }
         val doc = current.document
-        if (!doc.isValid) return
 
         val encoding = doc.getEncoding()
         val lineEnding = if (doc.getLineEnding() == "\r\n") "CRLF" else "LF"

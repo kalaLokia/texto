@@ -100,8 +100,11 @@ class EditorView @JvmOverloads constructor(
     var wrapLayout: WrapLayout? = null
         private set
 
+    val validDocument: DocumentWrapper?
+        get() = document?.takeIf { it.isValid }
+
     val totalVisualRows: Int
-        get() = if (wordWrap) (wrapLayout?.totalVisualRows ?: document?.getLineCount() ?: 1) else (document?.getLineCount() ?: 1)
+        get() = if (wordWrap) (wrapLayout?.totalVisualRows ?: validDocument?.getLineCount() ?: 1) else (validDocument?.getLineCount() ?: 1)
 
     private fun computeMaxCols(): Int {
         val availableWidth = width.toFloat() - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp) - dpToPx(8f)
@@ -109,7 +112,7 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun recomputeWrapLayout() {
-        val doc = document
+        val doc = validDocument
         if (!wordWrap || doc == null || width <= 0) {
             wrapLayout = null
             return
@@ -278,6 +281,7 @@ class EditorView @JvmOverloads constructor(
     var document: DocumentWrapper? = null
         set(value) {
             field = value
+            hideSelectionActionMode()
             if (value?.isReadOnly() == true) {
                 isEditable = false
             }
@@ -716,7 +720,7 @@ class EditorView @JvmOverloads constructor(
 
         charWidth = textPaint.measureText("M")
 
-        val totalLines = document?.getLineCount() ?: 1
+        val totalLines = validDocument?.getLineCount() ?: 1
         gutterRenderer.updateMetrics(totalLines, fontSizePx)
 
         if (wordWrap && width > 0) {
@@ -1248,6 +1252,37 @@ class EditorView @JvmOverloads constructor(
             selectLine()
             return true
         }
+        val isShift = event.isShiftPressed
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (event.isAltPressed) {
+                    moveCursorWordLeft()
+                } else if (event.isCtrlPressed) {
+                    moveCursorHome()
+                } else {
+                    moveCursorLeft(expandSelection = isShift)
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (event.isAltPressed) {
+                    moveCursorWordRight()
+                } else if (event.isCtrlPressed) {
+                    moveCursorEnd()
+                } else {
+                    moveCursorRight(expandSelection = isShift)
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                moveCursorUp(expandSelection = isShift)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                moveCursorDown(expandSelection = isShift)
+                return true
+            }
+        }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -1307,6 +1342,7 @@ class EditorView @JvmOverloads constructor(
 
     fun selectAll() {
         val doc = document ?: return
+        if (doc.getUtf16Length() == 0) return
         selectionManager.selectAll(doc.getUtf16Length())
         onTextOrSelectionChanged()
         showSelectionActionMode()
@@ -1347,7 +1383,7 @@ class EditorView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        val doc = document ?: return
+        val doc = validDocument ?: return
         val totalLines = doc.getLineCount()
         if (totalLines == 0 || lineHeight <= 0f) return
 
@@ -1923,22 +1959,35 @@ class EditorView @JvmOverloads constructor(
         onTextOrSelectionChanged()
     }
 
-    fun moveCursorLeft() {
-        document?.let {
-            selectionManager.moveCursorLeft(it.getUtf16Length())
-            onTextOrSelectionChanged()
-        }
-    }
-
-    fun moveCursorRight() {
-        document?.let {
-            selectionManager.moveCursorRight(it.getUtf16Length())
-            onTextOrSelectionChanged()
-        }
-    }
-
-    fun moveCursorUp() {
+    fun moveCursorLeft(expandSelection: Boolean = false) {
         val doc = document ?: return
+        val total = doc.getUtf16Length()
+        if (expandSelection) {
+            val newEnd = (selectionManager.end - 1).coerceAtLeast(0)
+            selectionManager.setSelection(selectionManager.start, newEnd, total)
+            if (selectionManager.hasSelection) showSelectionActionMode()
+        } else {
+            selectionManager.moveCursorLeft(total)
+        }
+        onTextOrSelectionChanged()
+    }
+
+    fun moveCursorRight(expandSelection: Boolean = false) {
+        val doc = document ?: return
+        val total = doc.getUtf16Length()
+        if (expandSelection) {
+            val newEnd = (selectionManager.end + 1).coerceAtMost(total)
+            selectionManager.setSelection(selectionManager.start, newEnd, total)
+            if (selectionManager.hasSelection) showSelectionActionMode()
+        } else {
+            selectionManager.moveCursorRight(total)
+        }
+        onTextOrSelectionChanged()
+    }
+
+    fun moveCursorUp(expandSelection: Boolean = false) {
+        val doc = document ?: return
+        val total = doc.getUtf16Length()
         if (wordWrap && wrapLayout != null) {
             val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
             val maxCols = wrapLayout!!.maxCols
@@ -1950,21 +1999,32 @@ class EditorView @JvmOverloads constructor(
                 val subCol = col % maxCols
                 val targetCol = targetSubRow * maxCols + subCol
                 val newOffset = doc.lineColToOffset(targetLine, targetCol)
-                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                if (expandSelection) {
+                    selectionManager.setSelection(selectionManager.start, newOffset, total)
+                    if (selectionManager.hasSelection) showSelectionActionMode()
+                } else {
+                    selectionManager.setCursor(newOffset, total)
+                }
                 onTextOrSelectionChanged()
             }
         } else {
             val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
             if (line > 0) {
                 val newOffset = doc.lineColToOffset(line - 1, col)
-                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                if (expandSelection) {
+                    selectionManager.setSelection(selectionManager.start, newOffset, total)
+                    if (selectionManager.hasSelection) showSelectionActionMode()
+                } else {
+                    selectionManager.setCursor(newOffset, total)
+                }
                 onTextOrSelectionChanged()
             }
         }
     }
 
-    fun moveCursorDown() {
+    fun moveCursorDown(expandSelection: Boolean = false) {
         val doc = document ?: return
+        val total = doc.getUtf16Length()
         if (wordWrap && wrapLayout != null) {
             val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
             val maxCols = wrapLayout!!.maxCols
@@ -1976,14 +2036,24 @@ class EditorView @JvmOverloads constructor(
                 val subCol = col % maxCols
                 val targetCol = targetSubRow * maxCols + subCol
                 val newOffset = doc.lineColToOffset(targetLine, targetCol)
-                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                if (expandSelection) {
+                    selectionManager.setSelection(selectionManager.start, newOffset, total)
+                    if (selectionManager.hasSelection) showSelectionActionMode()
+                } else {
+                    selectionManager.setCursor(newOffset, total)
+                }
                 onTextOrSelectionChanged()
             }
         } else {
             val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
             if (line + 1 < doc.getLineCount()) {
                 val newOffset = doc.lineColToOffset(line + 1, col)
-                selectionManager.setCursor(newOffset, doc.getUtf16Length())
+                if (expandSelection) {
+                    selectionManager.setSelection(selectionManager.start, newOffset, total)
+                    if (selectionManager.hasSelection) showSelectionActionMode()
+                } else {
+                    selectionManager.setCursor(newOffset, total)
+                }
                 onTextOrSelectionChanged()
             }
         }
@@ -2085,9 +2155,17 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun scrollToLine(lineIndex: Int) {
-        val totalLines = document?.getLineCount() ?: 1
+        val totalLines = validDocument?.getLineCount() ?: 1
         val target = lineIndex.coerceIn(0, totalLines - 1)
-        scrollYOffset = target * lineHeight
+        val visualRow = if (wordWrap && wrapLayout != null) {
+            wrapLayout!!.getVisualRowForLogicalLine(target, 0)
+        } else {
+            target
+        }
+        scrollYOffset = visualRow * lineHeight
+        if (wordWrap) {
+            scrollXOffset = 0f
+        }
         clampScroll()
         invalidate()
     }

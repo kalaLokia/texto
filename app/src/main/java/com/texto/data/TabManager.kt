@@ -138,7 +138,6 @@ class TabManager(
         if (index == -1) return
 
         draftStore?.deleteDraft(tab.id)
-        tab.close()
         _tabs.removeAt(index)
 
         if (_tabs.isEmpty()) {
@@ -151,6 +150,8 @@ class TabManager(
             onActiveTabChangedListener?.invoke(activeTab)
         }
         onTabsChangedListener?.invoke()
+
+        tab.close()
     }
 
     fun restoreDrafts(store: DraftStore): Int {

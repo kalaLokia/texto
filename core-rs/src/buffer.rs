@@ -120,18 +120,19 @@ impl BufferUtils {
         (0..total)
             .map(|idx| {
                 let line_slice = rope.line(idx);
-                let len = line_slice.len_chars();
-                let trimmed_len = if len >= 2
-                    && line_slice.char(len - 1) == '\n'
-                    && line_slice.char(len - 2) == '\r'
+                let utf16_len = line_slice.len_utf16_cu();
+                let char_len = line_slice.len_chars();
+                let trimmed_len = if char_len >= 2
+                    && line_slice.char(char_len - 1) == '\n'
+                    && line_slice.char(char_len - 2) == '\r'
                 {
-                    len - 2
-                } else if len >= 1
-                    && (line_slice.char(len - 1) == '\n' || line_slice.char(len - 1) == '\r')
+                    utf16_len.saturating_sub(2)
+                } else if char_len >= 1
+                    && (line_slice.char(char_len - 1) == '\n' || line_slice.char(char_len - 1) == '\r')
                 {
-                    len - 1
+                    utf16_len.saturating_sub(1)
                 } else {
-                    len
+                    utf16_len
                 };
                 if trimmed_len == 0 {
                     1
@@ -247,5 +248,16 @@ mod tests {
         // Line 3: 2 rows
         let counts10 = BufferUtils::get_wrapped_line_counts(&rope, 10);
         assert_eq!(counts10, vec![1, 1, 1, 2]);
+    }
+
+    #[test]
+    fn test_wrapped_line_counts_with_surrogate_pairs() {
+        // "😀" is 1 char in Rust, but 2 code units in UTF-16!
+        // 6 emojis = 12 UTF-16 code units.
+        // With max_cols = 4, 12 UTF-16 cu -> 3 visual rows.
+        let text = "😀😀😀😀😀😀\nNormal text";
+        let rope = Rope::from_str(text);
+        let counts = BufferUtils::get_wrapped_line_counts(&rope, 4);
+        assert_eq!(counts, vec![3, 3]);
     }
 }
