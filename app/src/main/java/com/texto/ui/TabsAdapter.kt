@@ -62,14 +62,14 @@ class TabsAdapter(
             }
 
             root.setOnClickListener {
-                val pos = adapterPosition
+                val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
                     onTabClick(tab, pos)
                 }
             }
 
             btnClose.setOnClickListener {
-                val pos = adapterPosition
+                val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
                     onTabCloseClick(tab, pos)
                 }

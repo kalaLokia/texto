@@ -75,7 +75,7 @@ tasks.register("cargoNdkBuild") {
     doLast {
         val ndkDir = System.getenv("ANDROID_NDK_HOME")
             ?: System.getenv("NDK_HOME")
-            ?: "${android.sdkDirectory.absolutePath}/ndk/28.2.13676358"
+            ?: "${android.sdkDirectory.absolutePath}/ndk/${android.ndkVersion}"
         val jniLibsDir = file("src/main/jniLibs")
         jniLibsDir.mkdirs()
 
