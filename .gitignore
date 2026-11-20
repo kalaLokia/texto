@@ -26,5 +26,6 @@ core-rs/target/
 **/*.rs.bk
 
 # Generated
+app/src/main/jniLibs/
 *.so
 *.dylib
