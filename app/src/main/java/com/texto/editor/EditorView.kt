@@ -1,15 +1,23 @@
 package com.texto.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import com.texto.core.DocumentWrapper
 import kotlin.math.max
@@ -21,15 +29,37 @@ class EditorView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    var document: DocumentWrapper? = null
+    val selectionManager = SelectionManager()
+    val gutterRenderer = GutterRenderer()
+
+    var onSelectionChangedListener: ((line: Int, col: Int, selectionLen: Int) -> Unit)? = null
+    var onDocumentModifiedListener: (() -> Unit)? = null
+
+    var isEditable: Boolean = true
         set(value) {
-            field = value
-            updateMetrics()
-            clampScroll()
+            val canEdit = value && (document?.isReadOnly() != true)
+            field = canEdit
+            if (!canEdit) {
+                hideKeyboard()
+                stopCursorBlink()
+            } else if (isFocused) {
+                startCursorBlink()
+            }
             invalidate()
         }
 
-    val gutterRenderer = GutterRenderer()
+    var document: DocumentWrapper? = null
+        set(value) {
+            field = value
+            if (value?.isReadOnly() == true) {
+                isEditable = false
+            }
+            selectionManager.setCursor(0, value?.getUtf16Length() ?: 0)
+            updateMetrics()
+            clampScroll()
+            notifySelectionChanged()
+            invalidate()
+        }
 
     var fontSizeSp: Float = 14f
         set(value) {
@@ -52,6 +82,17 @@ class EditorView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
+    private val cursorPaint = Paint().apply {
+        color = Color.parseColor("#BB86FC")
+        strokeWidth = 4f
+        style = Paint.Style.STROKE
+    }
+
+    private val selectionPaint = Paint().apply {
+        color = Color.parseColor("#33BB86FC")
+        style = Paint.Style.FILL
+    }
+
     private val scroller = OverScroller(context)
 
     var lineHeight: Float = 0f
@@ -67,6 +108,19 @@ class EditorView @JvmOverloads constructor(
         private set
 
     private var maxContentWidth: Float = 0f
+
+    // Cursor blink logic
+    private var isCursorVisible: Boolean = true
+    private val blinkHandler = Handler(Looper.getMainLooper())
+    private val blinkRunnable = object : Runnable {
+        override fun run() {
+            if (isFocused && isEditable) {
+                isCursorVisible = !isCursorVisible
+                invalidate()
+                blinkHandler.postDelayed(this, 500)
+            }
+        }
+    }
 
     private fun spToPx(sp: Float): Float {
         return android.util.TypedValue.applyDimension(
@@ -90,7 +144,6 @@ class EditorView @JvmOverloads constructor(
             val newSp = fontSizeSp * detector.scaleFactor
             fontSizeSp = newSp
 
-            // Keep focus point stable
             if (oldLineHeight > 0f && lineHeight > 0f) {
                 val focusY = detector.focusY
                 val lineUnderFocus = (scrollYOffset + focusY) / oldLineHeight
@@ -106,6 +159,29 @@ class EditorView @JvmOverloads constructor(
             if (!scroller.isFinished) {
                 scroller.forceFinished(true)
             }
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            requestFocus()
+            val doc = document ?: return true
+
+            // Convert tap (x, y) to text offset
+            val tapY = e.y + scrollYOffset
+            val lineIdx = ViewportMath.computeFirstVisibleLine(tapY, lineHeight)
+            val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
+            val tapX = e.x - textStartX + scrollXOffset
+            val col = max(0, if (charWidth > 0f) (tapX / charWidth).toInt() else 0)
+
+            val offset = doc.lineColToOffset(lineIdx, col)
+            selectionManager.setCursor(offset, doc.getUtf16Length())
+
+            if (isEditable) {
+                showKeyboard()
+                startCursorBlink()
+            }
+            notifySelectionChanged()
+            invalidate()
             return true
         }
 
@@ -151,6 +227,8 @@ class EditorView @JvmOverloads constructor(
     })
 
     init {
+        isFocusable = true
+        isFocusableInTouchMode = true
         updateMetrics()
     }
 
@@ -171,11 +249,13 @@ class EditorView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         clampScroll()
+        if (isFocused && isEditable) {
+            ensureCursorVisible()
+        }
     }
 
     private fun getMaxScrollY(): Float {
         val totalLines = document?.getLineCount() ?: 0
-        // Allow overscrolling 1/3 view height at the bottom
         val bottomPadding = height * 0.33f
         return ViewportMath.computeMaxScrollY(totalLines, lineHeight, height.toFloat()) + bottomPadding
     }
@@ -208,6 +288,56 @@ class EditorView @JvmOverloads constructor(
         return handled || super.onTouchEvent(event)
     }
 
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if (!isEditable) return null
+
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_ACTION_NONE
+
+        return InputConnectionImpl(this, selectionManager)
+    }
+
+    fun onTextOrSelectionChanged() {
+        updateMetrics()
+        ensureCursorVisible()
+        notifySelectionChanged()
+        onDocumentModifiedListener?.invoke()
+        resetCursorBlink()
+        invalidate()
+    }
+
+    private fun notifySelectionChanged() {
+        val doc = document ?: return
+        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+        onSelectionChangedListener?.invoke(line, col, selectionManager.length)
+    }
+
+    private fun ensureCursorVisible() {
+        val doc = document ?: return
+        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+        val cursorY = line * lineHeight
+        val cursorX = col * charWidth
+
+        // Scroll Y to keep cursor visible
+        if (cursorY < scrollYOffset) {
+            scrollYOffset = cursorY
+        } else if (cursorY + lineHeight > scrollYOffset + height) {
+            scrollYOffset = cursorY + lineHeight - height + (lineHeight * 2)
+        }
+
+        // Scroll X to keep cursor visible
+        val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
+        if (cursorX < scrollXOffset) {
+            scrollXOffset = max(0f, cursorX - (charWidth * 2))
+        } else if (cursorX > scrollXOffset + visibleAreaWidth) {
+            scrollXOffset = cursorX - visibleAreaWidth + (charWidth * 4)
+        }
+
+        clampScroll()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -223,6 +353,8 @@ class EditorView @JvmOverloads constructor(
         val visibleCount = ViewportMath.computeVisibleLineCount(height.toFloat(), lineHeight)
         val lastVisible = (firstVisible + visibleCount).coerceAtMost(totalLines - 1)
 
+        val activeLine = doc.offsetToLineCol(selectionManager.cursorOffset).first
+
         // 3. Draw gutter
         gutterRenderer.draw(
             canvas = canvas,
@@ -231,10 +363,11 @@ class EditorView @JvmOverloads constructor(
             textBaselineOffset = textBaselineOffset,
             scrollY = scrollYOffset,
             firstVisibleLine = firstVisible,
-            lastVisibleLine = lastVisible
+            lastVisibleLine = lastVisible,
+            activeLine = activeLine
         )
 
-        // 4. Draw text area (clipped to the right of the gutter)
+        // 4. Draw text area & cursor (clipped to right of gutter)
         canvas.save()
         canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
 
@@ -246,7 +379,6 @@ class EditorView @JvmOverloads constructor(
             val lineIndex = firstVisible + idx
             val lineY = (lineIndex * lineHeight) - scrollYOffset + textBaselineOffset
 
-            // Measure line width to track horizontal scroll boundary
             val lineWidth = textPaint.measureText(line)
             if (lineWidth > currentMaxLineWidth) {
                 currentMaxLineWidth = lineWidth
@@ -259,7 +391,160 @@ class EditorView @JvmOverloads constructor(
             maxContentWidth = currentMaxLineWidth
         }
 
+        // 5. Draw cursor (if editable & visible)
+        if (isEditable && isCursorVisible && !selectionManager.hasSelection) {
+            val (cursorLine, cursorCol) = doc.offsetToLineCol(selectionManager.cursorOffset)
+            val cx = textStartX + (cursorCol * charWidth)
+            val cyTop = (cursorLine * lineHeight) - scrollYOffset
+            val cyBottom = cyTop + lineHeight
+
+            canvas.drawLine(cx, cyTop, cx, cyBottom, cursorPaint)
+        }
+
         canvas.restore()
+    }
+
+    fun showKeyboard() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun hideKeyboard() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    private fun startCursorBlink() {
+        blinkHandler.removeCallbacks(blinkRunnable)
+        isCursorVisible = true
+        blinkHandler.postDelayed(blinkRunnable, 500)
+    }
+
+    private fun stopCursorBlink() {
+        blinkHandler.removeCallbacks(blinkRunnable)
+        isCursorVisible = false
+        invalidate()
+    }
+
+    private fun resetCursorBlink() {
+        blinkHandler.removeCallbacks(blinkRunnable)
+        isCursorVisible = true
+        blinkHandler.postDelayed(blinkRunnable, 500)
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (gainFocus && isEditable) {
+            startCursorBlink()
+        } else {
+            stopCursorBlink()
+        }
+    }
+
+    // Key Row Actions
+    fun insertTextAtCursor(text: String) {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+
+        if (selectionManager.hasSelection) {
+            val start = selectionManager.minOffset
+            val len = selectionManager.length
+            doc.delete(start, len)
+            selectionManager.setCursor(start, doc.getUtf16Length())
+        }
+
+        val newCursor = doc.insert(selectionManager.cursorOffset, text)
+        selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        onTextOrSelectionChanged()
+    }
+
+    fun deleteForward() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+
+        if (selectionManager.hasSelection) {
+            val start = selectionManager.minOffset
+            val len = selectionManager.length
+            doc.delete(start, len)
+            selectionManager.setCursor(start, doc.getUtf16Length())
+        } else {
+            val cursor = selectionManager.cursorOffset
+            val total = doc.getUtf16Length()
+            if (cursor < total) {
+                doc.delete(cursor, 1)
+            }
+        }
+        onTextOrSelectionChanged()
+    }
+
+    fun moveCursorLeft() {
+        document?.let {
+            selectionManager.moveCursorLeft(it.getUtf16Length())
+            onTextOrSelectionChanged()
+        }
+    }
+
+    fun moveCursorRight() {
+        document?.let {
+            selectionManager.moveCursorRight(it.getUtf16Length())
+            onTextOrSelectionChanged()
+        }
+    }
+
+    fun moveCursorUp() {
+        val doc = document ?: return
+        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+        if (line > 0) {
+            val newOffset = doc.lineColToOffset(line - 1, col)
+            selectionManager.setCursor(newOffset, doc.getUtf16Length())
+            onTextOrSelectionChanged()
+        }
+    }
+
+    fun moveCursorDown() {
+        val doc = document ?: return
+        val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
+        if (line + 1 < doc.getLineCount()) {
+            val newOffset = doc.lineColToOffset(line + 1, col)
+            selectionManager.setCursor(newOffset, doc.getUtf16Length())
+            onTextOrSelectionChanged()
+        }
+    }
+
+    fun moveCursorHome() {
+        val doc = document ?: return
+        val (line, _) = doc.offsetToLineCol(selectionManager.cursorOffset)
+        val lineStart = doc.lineColToOffset(line, 0)
+        selectionManager.setCursor(lineStart, doc.getUtf16Length())
+        onTextOrSelectionChanged()
+    }
+
+    fun moveCursorEnd() {
+        val doc = document ?: return
+        val (line, _) = doc.offsetToLineCol(selectionManager.cursorOffset)
+        val lineEnd = doc.lineColToOffset(line, Int.MAX_VALUE)
+        selectionManager.setCursor(lineEnd, doc.getUtf16Length())
+        onTextOrSelectionChanged()
+    }
+
+    fun undo() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+        val newCursor = doc.undo()
+        if (newCursor != -1) {
+            selectionManager.setCursor(newCursor, doc.getUtf16Length())
+            onTextOrSelectionChanged()
+        }
+    }
+
+    fun redo() {
+        val doc = document ?: return
+        if (doc.isReadOnly() || !isEditable) return
+        val newCursor = doc.redo()
+        if (newCursor != -1) {
+            selectionManager.setCursor(newCursor, doc.getUtf16Length())
+            onTextOrSelectionChanged()
+        }
     }
 
     fun scrollToLine(lineIndex: Int) {

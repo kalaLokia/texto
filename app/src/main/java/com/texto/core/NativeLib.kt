@@ -34,4 +34,9 @@ object NativeLib {
     external fun setReadOnly(handle: Long, readOnly: Boolean)
     external fun getEncoding(handle: Long): String
     external fun getLineEnding(handle: Long): String
+
+    // Position mapping & text slicing
+    external fun offsetToLineCol(handle: Long, utf16Offset: Int): IntArray
+    external fun lineColToOffset(handle: Long, lineIndex: Int, colUtf16: Int): Int
+    external fun getTextSlice(handle: Long, utf16Offset: Int, lengthUtf16: Int): String
 }

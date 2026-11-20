@@ -171,6 +171,25 @@ impl Document {
         BufferUtils::total_utf16_len(&self.rope)
     }
 
+    pub fn offset_to_line_col(&self, utf16_offset: usize) -> (usize, usize) {
+        BufferUtils::offset_to_line_col(&self.rope, utf16_offset)
+    }
+
+    pub fn line_col_to_offset(&self, line_idx: usize, col_utf16: usize) -> usize {
+        BufferUtils::line_col_to_offset(&self.rope, line_idx, col_utf16)
+    }
+
+    pub fn get_text_slice_utf16(&self, utf16_offset: usize, length_utf16: usize) -> String {
+        let total = self.len_utf16();
+        if utf16_offset >= total || length_utf16 == 0 {
+            return String::new();
+        }
+        let start_char = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
+        let end_utf16 = (utf16_offset + length_utf16).min(total);
+        let end_char = BufferUtils::utf16_offset_to_char_idx(&self.rope, end_utf16);
+        self.rope.slice(start_char..end_char).to_string()
+    }
+
     pub fn get_line(&self, line_idx: usize, trim: bool) -> Option<String> {
         BufferUtils::get_line(&self.rope, line_idx, trim)
     }

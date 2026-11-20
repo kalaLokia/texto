@@ -89,6 +89,22 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         return NativeLib.getLineEnding(handle)
     }
 
+    fun offsetToLineCol(utf16Offset: Int): Pair<Int, Int> {
+        checkValid()
+        val arr = NativeLib.offsetToLineCol(handle, utf16Offset)
+        return if (arr.size >= 2) Pair(arr[0], arr[1]) else Pair(0, 0)
+    }
+
+    fun lineColToOffset(lineIndex: Int, colUtf16: Int): Int {
+        checkValid()
+        return NativeLib.lineColToOffset(handle, lineIndex, colUtf16)
+    }
+
+    fun getTextSlice(utf16Offset: Int, lengthUtf16: Int): String {
+        checkValid()
+        return NativeLib.getTextSlice(handle, utf16Offset, lengthUtf16)
+    }
+
     fun save(path: String? = null): Boolean {
         checkValid()
         return NativeLib.saveDocument(handle, path)

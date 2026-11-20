@@ -4,14 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#121212"
-    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <!-- Top Action Bar -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="52dp"
         android:background="#1F1F1F"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -29,6 +28,14 @@
             android:textSize="16sp"
             android:textStyle="bold"
             android:text="Untitled" />
+
+        <Button
+            android:id="@+id/btnModeToggle"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#03DAC6"
+            android:text="Edit" />
 
         <Button
             android:id="@+id/btnOpen"
@@ -55,7 +62,7 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
-    <!-- Bottom Status Bar -->
+    <!-- Status Bar (above extra keys in edit mode) -->
     <LinearLayout
         android:id="@+id/statusBar"
         android:layout_width="match_parent"
@@ -75,5 +82,12 @@
             android:text="Ln 1, Col 1 · UTF-8 · LF · Plain Text" />
 
     </LinearLayout>
+
+    <!-- Extra Key Row (Directly above soft keyboard when open) -->
+    <com.texto.editor.ExtraKeyRow
+        android:id="@+id/extraKeyRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
 
 </LinearLayout>

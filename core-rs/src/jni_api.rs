@@ -465,3 +465,59 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getLineEnding(
         Err(_) => std::ptr::null_mut(),
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_offsetToLineCol(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    utf16_offset: jint,
+) -> jni::sys::jintArray {
+    let (line, col) = with_doc_read(&mut env, handle, (0usize, 0usize), move |doc| {
+        Ok(doc.offset_to_line_col(utf16_offset.max(0) as usize))
+    });
+
+    let output = [line as jint, col as jint];
+    let result = env.new_int_array(2);
+    if let Ok(arr) = result {
+        let _ = env.set_int_array_region(&arr, 0, &output);
+        arr.into_raw()
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_lineColToOffset(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    line_index: jint,
+    col_utf16: jint,
+) -> jint {
+    with_doc_read(&mut env, handle, 0, move |doc| {
+        let line = line_index.max(0) as usize;
+        let col = col_utf16.max(0) as usize;
+        Ok(doc.line_col_to_offset(line, col) as jint)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_texto_core_NativeLib_getTextSlice(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    utf16_offset: jint,
+    length_utf16: jint,
+) -> jstring {
+    let slice = with_doc_read(&mut env, handle, String::new(), move |doc| {
+        let offset = utf16_offset.max(0) as usize;
+        let len = length_utf16.max(0) as usize;
+        Ok(doc.get_text_slice_utf16(offset, len))
+    });
+
+    match env.new_string(slice) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}

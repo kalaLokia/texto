@@ -15,6 +15,46 @@ impl BufferUtils {
         rope.char_to_utf16_cu(char_idx)
     }
 
+    /// Convert a UTF-16 code unit offset to (line_index, col_utf16_offset).
+    pub fn offset_to_line_col(rope: &Rope, utf16_offset: usize) -> (usize, usize) {
+        if rope.len_chars() == 0 {
+            return (0, 0);
+        }
+        let clamped_offset = utf16_offset.min(rope.len_utf16_cu());
+        let char_idx = rope.utf16_cu_to_char(clamped_offset);
+        let line_idx = rope.char_to_line(char_idx);
+        let line_start_char = rope.line_to_char(line_idx);
+        let line_start_utf16 = rope.char_to_utf16_cu(line_start_char);
+        let col = clamped_offset.saturating_sub(line_start_utf16);
+        (line_idx, col)
+    }
+
+    /// Convert (line_index, col_utf16_offset) to a UTF-16 code unit offset in the rope.
+    pub fn line_col_to_offset(rope: &Rope, line_idx: usize, col_utf16: usize) -> usize {
+        let total_lines = rope.len_lines();
+        if total_lines == 0 {
+            return 0;
+        }
+        let clamped_line = line_idx.min(total_lines - 1);
+        let line_start_char = rope.line_to_char(clamped_line);
+        let line_start_utf16 = rope.char_to_utf16_cu(line_start_char);
+        let line_slice = rope.line(clamped_line);
+        let line_utf16_len = line_slice.len_utf16_cu();
+
+        // If line ends with newline, don't allow cursor past the newline character
+        let mut max_col = line_utf16_len;
+        if clamped_line < total_lines - 1 {
+            let s = line_slice.to_string();
+            if s.ends_with("\r\n") {
+                max_col = max_col.saturating_sub(2);
+            } else if s.ends_with('\n') || s.ends_with('\r') {
+                max_col = max_col.saturating_sub(1);
+            }
+        }
+
+        line_start_utf16 + col_utf16.min(max_col)
+    }
+
     /// Total length of the rope in UTF-16 code units.
     pub fn total_utf16_len(rope: &Rope) -> usize {
         rope.len_utf16_cu()
@@ -101,5 +141,23 @@ mod tests {
 
         let lines = BufferUtils::get_lines(&rope, 0, 1, true);
         assert_eq!(lines, vec!["Line 1", "Line 2"]);
+    }
+
+    #[test]
+    fn test_offset_and_line_col_conversions() {
+        let text = "Hello\nWorld 🌍\nThird line";
+        let rope = Rope::from_str(text);
+
+        // "Hello\n" is 6 UTF-16 code units (0..5 is "Hello", 5 is '\n', 6 is 'W')
+        assert_eq!(BufferUtils::offset_to_line_col(&rope, 0), (0, 0));
+        assert_eq!(BufferUtils::offset_to_line_col(&rope, 3), (0, 3));
+        assert_eq!(BufferUtils::offset_to_line_col(&rope, 6), (1, 0)); // Start of "World 🌍"
+        assert_eq!(BufferUtils::offset_to_line_col(&rope, 12), (1, 6)); // '🌍' starts at col 6
+
+        // Reverse conversions
+        assert_eq!(BufferUtils::line_col_to_offset(&rope, 0, 0), 0);
+        assert_eq!(BufferUtils::line_col_to_offset(&rope, 0, 3), 3);
+        assert_eq!(BufferUtils::line_col_to_offset(&rope, 1, 0), 6);
+        assert_eq!(BufferUtils::line_col_to_offset(&rope, 1, 6), 12);
     }
 }
