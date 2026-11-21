@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -51,14 +52,14 @@ class TabsAdapter(
 
         fun bind(tab: Tab, isActive: Boolean) {
             tvTitle.text = tab.title
-            tvTitle.isSelected = true
             tvModifiedDot.visibility = if (tab.isModified) View.VISIBLE else View.GONE
 
             tvSubtitle.text = if (tab.uri != null) {
                 formatDisplayPath(itemView.context, tab.uri!!)
             } else {
-                "Draft"
+                "[Draft]"
             }
+            tvSubtitle.isSelected = true
 
             if (isActive) {
                 root.setBackgroundResource(R.drawable.bg_tab_item_active)
@@ -93,12 +94,11 @@ class TabsAdapter(
         fun formatDisplayPath(context: Context, uri: Uri): String {
             if (uri.scheme == "file") {
                 val path = uri.path ?: return uri.toString()
-                val file = java.io.File(path)
-                val parent = file.parent ?: return "/"
-                return parent.replace("/storage/emulated/0/", "")
-                    .replace("/storage/emulated/0", "Internal storage")
-                    .removePrefix("/")
-                    .ifEmpty { "Internal storage" }
+                return if (path.startsWith("/sdcard")) {
+                    path.replaceFirst("/sdcard", "/storage/emulated/0")
+                } else {
+                    path
+                }
             }
 
             val authority = uri.authority ?: ""
@@ -112,17 +112,16 @@ class TabsAdapter(
                         val docId = DocumentsContract.getDocumentId(uri)
                         if (docId != null && docId.startsWith("raw:")) {
                             val rawPath = docId.removePrefix("raw:")
-                            val file = java.io.File(rawPath)
-                            val parent = file.parent
-                            if (!parent.isNullOrEmpty()) {
-                                return parent.replace("/storage/emulated/0/", "")
-                                    .replace("/storage/emulated/0", "Downloads")
-                                    .ifEmpty { "Downloads" }
+                            return if (rawPath.startsWith("/sdcard")) {
+                                rawPath.replaceFirst("/sdcard", "/storage/emulated/0")
+                            } else {
+                                rawPath
                             }
                         }
                     }
                 } catch (_: Exception) {}
-                return "Downloads"
+                val displayName = queryDisplayName(context, uri)
+                return if (displayName != null) "/storage/emulated/0/Download/$displayName" else "/storage/emulated/0/Download"
             }
 
             // 2. Check for External Storage Provider
@@ -131,20 +130,12 @@ class TabsAdapter(
                     val docId = DocumentsContract.getDocumentId(uri)
                     if (docId != null) {
                         if (docId.startsWith("primary:")) {
-                            val rel = docId.removePrefix("primary:")
-                            return if (rel.contains("/")) {
-                                rel.substringBeforeLast("/")
-                            } else {
-                                "Internal storage"
-                            }
+                            val rel = docId.removePrefix("primary:").trimStart('/')
+                            return "/storage/emulated/0/$rel"
                         } else if (docId.contains(":") && !docId.startsWith("document:")) {
                             val parts = docId.split(":", limit = 2)
-                            val rel = parts[1]
-                            return if (rel.contains("/")) {
-                                rel.substringBeforeLast("/")
-                            } else {
-                                parts[0]
-                            }
+                            val rel = parts[1].trimStart('/')
+                            return "/storage/${parts[0]}/$rel"
                         }
                     }
                 }
@@ -152,47 +143,70 @@ class TabsAdapter(
 
             // 3. Check MediaStore / media documents provider
             try {
-                val projection = arrayOf(MediaStore.MediaColumns.DATA, "relative_path")
+                val projection = arrayOf(MediaStore.MediaColumns.DATA, "relative_path", OpenableColumns.DISPLAY_NAME)
                 context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
-                        val relIdx = cursor.getColumnIndex("relative_path")
-                        if (relIdx >= 0) {
-                            val rel = cursor.getString(relIdx)
-                            if (!rel.isNullOrEmpty()) return rel.trim('/', '\\')
-                        }
                         val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
                         if (dataIdx >= 0) {
                             val path = cursor.getString(dataIdx)
                             if (!path.isNullOrEmpty()) {
-                                val file = java.io.File(path)
-                                val parent = file.parent
-                                if (!parent.isNullOrEmpty()) {
-                                    return parent.replace("/storage/emulated/0/", "")
-                                        .replace("/storage/emulated/0", "Internal storage")
-                                        .ifEmpty { "Internal storage" }
+                                return if (path.startsWith("/sdcard")) {
+                                    path.replaceFirst("/sdcard", "/storage/emulated/0")
+                                } else {
+                                    path
                                 }
+                            }
+                        }
+                        val relIdx = cursor.getColumnIndex("relative_path")
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (relIdx >= 0 && nameIdx >= 0) {
+                            val rel = cursor.getString(relIdx)?.trim('/') ?: ""
+                            val name = cursor.getString(nameIdx) ?: ""
+                            if (rel.isNotEmpty() && name.isNotEmpty()) {
+                                return "/storage/emulated/0/$rel/$name"
                             }
                         }
                     }
                 }
             } catch (_: Exception) {}
 
-            // 4. Fallback: parse path segments, avoiding internal document IDs
+            // 4. Termux Document Provider
+            if (authority == "com.termux.documents") {
+                try {
+                    val docId = DocumentsContract.getDocumentId(uri)
+                    if (!docId.isNullOrEmpty()) {
+                        return docId
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // 5. Fallback: parse path segments, avoiding internal document IDs
+            val displayName = queryDisplayName(context, uri)
             val segments = uri.pathSegments
             if (!segments.isNullOrEmpty()) {
                 val last = Uri.decode(segments.last())
-                if (segments.size > 1) {
-                    val parent = Uri.decode(segments[segments.size - 2])
-                    if (parent != "document" && !last.all { it.isDigit() }) {
-                        return "$parent / $last"
-                    }
+                if (displayName != null) {
+                    return "/storage/emulated/0/Documents/$displayName"
                 }
                 if (!last.all { it.isDigit() } && last != "document") {
-                    return last
+                    return "/storage/emulated/0/$last"
                 }
             }
 
-            return "Documents"
+            return if (displayName != null) "/storage/emulated/0/$displayName" else "/storage/emulated/0/Documents"
+        }
+
+        private fun queryDisplayName(context: Context, uri: Uri): String? {
+            return try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else null
+                    } else null
+                }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 }

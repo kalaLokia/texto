@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark & Default Semantic Color Roles (UI_SPEC.md) -->
+    <!-- Dark & Default Semantic Color Roles -->
     <color name="page_background">#0A0A0B</color>
     <color name="editor_background">#121214</color>
     <color name="surface">#1B1B1E</color>

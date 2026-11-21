@@ -8,7 +8,7 @@ import xyz.kalalokia.texto.core.DocumentWrapper.TokenType
 data class EditorTheme(
     val id: String,
     val displayName: String,
-    // UI Semantic Colors (UI_SPEC.md Section 1)
+    // UI Semantic Colors
     val pageBackground: Int,
     val editorBackground: Int,
     val surface: Int,
@@ -65,7 +65,7 @@ data class EditorTheme(
         val DARK = EditorTheme(
             id = "dark",
             displayName = "Dark",
-            // UI Semantic Roles (from UI_SPEC.md & ui_reference.html)
+            // UI Semantic Roles
             pageBackground = Color.parseColor("#0A0A0B"),
             editorBackground = Color.parseColor("#121214"),
             surface = Color.parseColor("#1B1B1E"),
@@ -105,7 +105,7 @@ data class EditorTheme(
         val AMOLED = EditorTheme(
             id = "amoled",
             displayName = "AMOLED Black",
-            // UI Semantic Roles (from UI_SPEC.md & ui_reference.html)
+            // UI Semantic Roles
             pageBackground = Color.parseColor("#000000"),
             editorBackground = Color.parseColor("#000000"),
             surface = Color.parseColor("#0B0B0B"),
@@ -145,7 +145,7 @@ data class EditorTheme(
         val LIGHT = EditorTheme(
             id = "light",
             displayName = "Light",
-            // UI Semantic Roles (from UI_SPEC.md & ui_reference.html)
+            // UI Semantic Roles
             pageBackground = Color.parseColor("#E9E9EE"),
             editorBackground = Color.parseColor("#FFFFFF"),
             surface = Color.parseColor("#F6F6F9"),

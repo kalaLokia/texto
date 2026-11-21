@@ -1,0 +1,341 @@
+# Texto
+
+> A fast, lightweight, phone-first plain text viewer and editor for Android, powered by a high-performance Rust core.
+
+---
+
+## Overview
+
+Texto is an ultra-responsive, distraction-free plain text editor designed specifically for one-handed mobile use. Built from the ground up for speed, reliability, and minimal resource usage, Texto uses a custom canvas-rendered editing surface in Kotlin backed by a native Rust engine (`ropey`) via JNI.
+
+Whether reading a 100 MB log file, tweaking a configuration script, or taking quick notes on the go, Texto opens files instantly and ensures your work is never lost.
+
+### Core Principles
+
+- **Speed First:** Instant cold start, sub-second 100 MB file loading, and 60/120 fps smooth scrolling.
+- **Lightweight & Efficient:** Minimal dependencies and lean native binaries optimized via LTO and R8.
+- **Phone-First UX:** Slim top chrome, dual-pill tab switcher, docked bottom find/replace bar within thumb reach, and docked go-to-line bar.
+- **Safe by Design:** Debounced draft persistence for instant crash recovery across app restarts, with explicit save controls.
+- **Configurable:** Fully customizable extra key row, syntax themes, line numbers, word wrap, and formatting settings.
+
+---
+
+## Features
+
+### ⚡ Text Engine & Performance
+- **Rope Buffer:** Powered by Rust's `ropey` data structure for $O(\log n)$ text inserts, deletions, and line lookups.
+- **Memory-Mapped I/O:** Fast, low-memory opening of large files via `memmap2`.
+- **Zero Full-Text JNI Copying:** Only visible lines are transferred across the JNI boundary per frame.
+- **Safe JNI Boundary:** All native entry points are wrapped with `catch_unwind`, operating purely on UTF-16 code unit offsets to seamlessly interface with Android's IME and `InputConnection`.
+
+### 📱 Phone-First Interface
+- **Dual View / Edit Modes:** Quick one-tap toggle between viewing (read-only posture with no virtual keyboard) and editing.
+- **Intelligent Mode Defaulting:** Files opened from external sources (File Manager, Share sheet, or `texto` CLI) default to **View Mode** to prevent accidental keyboard popups, while files created or opened within the app default to **Edit Mode**.
+- **Read-Only Protection:** Non-writable or protected files automatically open with a lock indicator and hide the edit toggle, preventing accidental modifications.
+- **Compact Dual-Pill Header:** Shows the active file pill and adjacent tab pill, with an interactive tab count chip and middle ellipsis for long file names.
+- **Dropdown Tab Switcher:** Slide-down panel from the header with tab count, drag-and-drop reordering, individual close buttons, stationary file titles with middle ellipsis, and full absolute POSIX paths (`/storage/emulated/0/...`) with smooth marquee scrolling for long paths.
+- **Right-Aligned Status Bar:** Tappable items for cursor position (`Ln`, `Col`) / selection character count, file encoding, line endings, and syntax highlighter.
+
+### ⌨️ Terminal-Style Extra Key Row
+- Scrollable accessory bar docked directly above the virtual keyboard in edit mode.
+- Sticky `Ctrl` and `Alt` modifier keys with single-tap toggle and double-tap persistent lock.
+- Navigation and editing keys: Arrow keys (`←`, `↑`, `↓`, `→`), `Home`, `End`, `Del` (forward delete), `PgUp`, `PgDn`, `Undo`, `Redo`, and `Find`.
+- **Customizable:** Show, hide, and drag-and-drop reorder buttons (including optional programming symbols) via the Key Row Customizer in Settings.
+
+### 🔍 Find, Replace & Go To Line
+- **Bottom Find Bar:** Non-intrusive bottom search bar docked above the keyboard.
+- **Regex & Plain Search:** Linear-time regex search and replace with capture group replacement (`$1`), case sensitivity, and whole-word toggles.
+- **Cancellable Background Search:** Searches execute off the UI thread via coroutines and atomic cancellation.
+- **Docked Go to Line:** Jump to `line` or `line:col` with instantaneous bounds validation.
+
+### 🎨 Syntax Highlighting & Themes
+- Built-in lightweight, line-based lexers for common formats:
+  - JSON, Markdown, XML/HTML, YAML/INI, Shell scripts, Python, JavaScript, Kotlin/Java, C/C++
+- Tokenization executed strictly on visible viewport lines with line-state caching.
+- Themes: **Light**, **Dark**, **AMOLED Black**, and **Follow System**.
+
+### 📄 Encoding & Line Endings
+- Encoding detection and conversion for **UTF-8**, **UTF-16 LE**, **UTF-16 BE**, and **Latin-1 (Windows-1252)**.
+- Reopen files with a selected encoding or convert in-place.
+- Line ending preservation and conversion: **LF** (Unix/macOS), **CRLF** (Windows), and **CR** (Classic Mac).
+
+---
+
+## Architecture
+
+Texto employs a layered architecture cleanly separating Android UI and platform integration from core text and file data structures.
+
+```mermaid
+flowchart TD
+    subgraph Android["Android App (Kotlin)"]
+        UI["UI Layer\n(MainActivity, SettingsActivity, KeyRowCustomizer)"]
+        EV["EditorView\n(Custom Canvas View)"]
+        TM["TabManager"]
+        DS["DraftStore"]
+        SAF["SAF File Access"]
+        JNI["JNI Bridge\n(NativeLib & DocumentWrapper)"]
+    end
+
+    subgraph Rust["Rust Core (libeditor_core.so)"]
+        DOC["Document\n(ropey rope buffer)"]
+        UNDO["UndoManager\n(grouped edit stack)"]
+        SEARCH["SearchEngine\n(regex engine)"]
+        HL["Highlighter\n(line-based lexers)"]
+        FIO["FileIO\n(encoding_rs + memmap2)"]
+        JAPI["jni_api.rs\n(#[unsafe(no_mangle)] exports)"]
+    end
+
+    UI --> EV
+    UI --> TM
+    UI --> SAF
+    TM --> DS
+    EV --> JNI
+    SAF --> JNI
+    JNI --> JAPI
+    JAPI --> DOC
+    JAPI --> SEARCH
+    JAPI --> HL
+    JAPI --> FIO
+    DOC --> UNDO
+```
+
+### Data Flow
+
+#### Opening a File
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant UI as Kotlin UI
+    participant SAF as SAF
+    participant JNI as JNI Bridge
+    participant RS as Rust Core
+
+    U->>UI: Tap Open
+    UI->>SAF: Launch file picker
+    SAF-->>UI: URI + permissions
+    UI->>JNI: openFile(uri, fd)
+    JNI->>RS: file_open(fd)
+    RS->>RS: mmap + detect encoding
+    RS->>RS: Create Document (rope)
+    RS-->>JNI: document_handle (Long)
+    JNI-->>UI: DocumentWrapper
+    UI->>JNI: getVisibleLines(handle, start, end)
+    JNI->>RS: get_lines(handle, range)
+    RS-->>JNI: line data (UTF-16)
+    JNI-->>UI: String[]
+    UI->>UI: EditorView.draw()
+```
+
+#### Editing Text
+```mermaid
+sequenceDiagram
+    participant IME as Android IME
+    participant EV as EditorView
+    participant JNI as JNI Bridge
+    participant RS as Rust Core
+
+    IME->>EV: commitText("hello")
+    EV->>JNI: insert(handle, offset_utf16, "hello")
+    JNI->>RS: doc_insert(handle, offset, text)
+    RS->>RS: rope.insert() + push undo
+    RS-->>JNI: new cursor offset
+    JNI-->>EV: updated offset
+    EV->>JNI: getVisibleLines(handle, range)
+    RS-->>JNI: updated lines
+    EV->>EV: invalidate() -> redraw
+```
+
+### Threading Model
+
+```mermaid
+flowchart LR
+    subgraph Main["Main / UI Thread"]
+        draw["EditorView.onDraw()"]
+        input["InputConnectionImpl"]
+        touch["Touch & Gesture Events"]
+    end
+
+    subgraph BG["Background Coroutines"]
+        search["Search & Replace"]
+        fileio["File Open / Save"]
+        draft["Draft Persistence"]
+        highlight["Syntax Highlighting"]
+    end
+
+    subgraph Rust["Rust Native Core"]
+        rope["Rope Document (RwLock)"]
+    end
+
+    draw -->|"read lock (viewport)"| rope
+    input -->|"write lock (brief)"| rope
+    search -->|"read lock + AtomicBool cancel"| rope
+    fileio -->|"write lock"| rope
+    highlight -->|"read lock (visible lines)"| rope
+```
+
+### JNI Boundary Conventions
+1. **Opaque Native Handles:** Kotlin references Rust documents via an opaque `Long` pointer.
+2. **UTF-16 Code Units:** All string offsets crossing the JNI boundary are indexed in UTF-16 code units, matching Android IME and `Spannable` semantics.
+3. **Viewport Batching:** Only visible viewport lines are requested for rendering, keeping per-frame JNI overhead minimal.
+4. **Packed Return Arrays:** Search matches and token spans are returned as flat primitive `IntArray` buffers (`[start, end, type, ...]`) rather than heavy object allocations.
+5. **Panic Safety:** Every JNI export function wraps execution in `std::panic::catch_unwind` to translate panics into JVM exceptions rather than process aborts.
+
+---
+
+## Project Structure
+
+```
+texto/
+├── app/                        # Android application module (Kotlin)
+│   ├── src/
+│   │   ├── main/
+│   │   │   ├── java/xyz/kalalokia/texto/
+│   │   │   │   ├── core/       # JNI declarations (NativeLib) and DocumentWrapper
+│   │   │   │   ├── data/       # TabManager, DraftStore, SettingsStore, RecentFilesStore
+│   │   │   │   ├── editor/     # EditorView, GutterRenderer, InputConnectionImpl, ExtraKeyRow
+│   │   │   │   ├── theme/      # EditorTheme semantic color definitions
+│   │   │   │   └── ui/         # MainActivity, SettingsActivity, KeyRowCustomizerActivity
+│   │   │   └── res/            # Layouts, vector drawables, themes, and colors
+│   │   ├── test/               # Local JVM unit tests
+│   │   └── androidTest/        # Connected Android instrumented tests
+│   └── build.gradle.kts
+│
+├── core-rs/                    # Rust core library (libeditor_core.so)
+│   ├── Cargo.toml
+│   └── src/
+│       ├── lib.rs              # Crate root
+│       ├── document.rs         # Document struct, ropey integration, metadata
+│       ├── buffer.rs           # Buffer operations, line & offset conversions
+│       ├── undo.rs             # Undo/Redo stack with time-proximity grouping
+│       ├── search.rs           # Regex and plain search engine
+│       ├── syntax.rs           # Hand-written line-based lexers
+│       ├── io.rs               # Encoding detection, memmap loading, and saving
+│       └── jni_api.rs          # Exported JNI endpoints
+│
+├── gradle/                     # Gradle wrapper and version catalog
+├── build.gradle.kts            # Root build script
+├── settings.gradle.kts         # Settings script
+└── README.md                   # Project documentation
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Android Studio** or Android SDK command-line tools:
+  - Android SDK Platforms: 26+ (compiled against SDK 35/36)
+  - Android NDK: version 28+ (e.g., `28.2.13676358`)
+  - JDK 17 or higher
+- **Rust Toolchain:**
+  - `rustup` with stable toolchain (1.100+)
+  - `cargo-ndk` (`cargo install cargo-ndk`)
+  - Android target architectures:
+    ```bash
+    rustup target add aarch64-linux-android
+    rustup target add x86_64-linux-android
+    ```
+
+### Building the Rust Native Core
+
+From the `core-rs/` directory:
+
+```bash
+cd core-rs
+
+# Run unit tests on host
+cargo test
+
+# Build for x86_64 Android Emulator (Debug)
+cargo ndk -t x86_64 -o ../app/src/main/jniLibs build
+
+# Build for ARM64 Devices (Release)
+cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
+```
+
+### Building and Running the Android App
+
+From the repository root:
+
+```bash
+# Build debug APK
+./gradlew assembleDebug
+
+# Run unit tests
+./gradlew test
+
+# Run instrumented tests on an emulator
+./gradlew connectedAndroidTest
+```
+
+---
+
+## Terminal Integration (`texto` CLI)
+
+Texto can be launched directly from **Termux** or any Android terminal, mirroring the familiar `code <file>` workflow of VS Code.
+
+### Commands
+
+| Command | Action |
+|---------|--------|
+| `texto <file>` | Opens the specified file (or creates it if it doesn't exist yet) |
+| `texto .` | Opens all text files in the current working directory as tabs |
+| `texto` | Brings Texto to the foreground |
+| `texto file1 file2` | Opens multiple files across tabs |
+
+### 1-Step Setup (Termux, ADB & Local Terminal)
+
+In Texto, navigate to **Settings** → **Terminal CLI (Termux & ADB)** and tap **Copy Script**, then paste into your terminal:
+
+```bash
+INSTALL_PATH="${PREFIX:-/data/local/tmp}/bin/texto"
+[ ! -d "${PREFIX:-/data/local/tmp}/bin" ] && INSTALL_PATH="${PREFIX:-/data/local/tmp}/texto"
+
+cat << 'EOF' > "$INSTALL_PATH"
+#!/bin/sh
+if [ $# -eq 0 ]; then
+  am start -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+  exit 0
+fi
+for arg in "$@"; do
+  if [ "$arg" = "." ]; then
+    am start -a android.intent.action.VIEW -d "file://$(pwd)" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+    continue
+  fi
+  TARGET=$(realpath "$arg" 2>/dev/null || echo "$(pwd)/$arg")
+  if [ -d "$TARGET" ]; then
+    am start -a android.intent.action.VIEW -d "file://$TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+  else
+    [ ! -e "$TARGET" ] && touch "$TARGET" 2>/dev/null
+    which termux-open >/dev/null 2>&1 && termux-open --send "$TARGET" 2>/dev/null || \
+    am start -a android.intent.action.VIEW -d "file://$TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+  fi
+done
+EOF
+chmod +x "$INSTALL_PATH"
+[ -z "$PREFIX" ] && alias texto="$INSTALL_PATH"
+```
+
+---
+
+## Keyboard Shortcuts (Hardware Keyboard)
+
+| Action | Shortcut |
+|--------|----------|
+| **Find** | `Ctrl + F` |
+| **Replace** | `Ctrl + H` |
+| **Go to Line** | `Ctrl + G` |
+| **Select Line** | `Ctrl + L` |
+| **Save** | `Ctrl + S` |
+| **New Tab** | `Ctrl + T` |
+| **Close Tab** | `Ctrl + W` |
+| **Next / Previous Tab** | `Ctrl + Tab` / `Ctrl + Shift + Tab` |
+| **Next / Previous Match** | `F3` / `Shift + F3` |
+| **Undo / Redo** | `Ctrl + Z` / `Ctrl + Y` |
+
+---
+
+## License & Credits
+
+Created by **kalaLokia**.

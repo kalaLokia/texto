@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
 
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            uri?.let { openUriInTab(it) }
+            uri?.let { openUriInTab(it, fromExternal = false) }
         }
 
     private val saveDocumentLauncher =
@@ -725,8 +725,51 @@ class MainActivity : AppCompatActivity() {
         if (intent == null) return
         when (intent.action) {
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
-                val uri = intent.data ?: return
-                openUriInTab(uri)
+                val uri = intent.data
+                if (uri != null) {
+                    if (uri.scheme == "file") {
+                        val path = uri.path
+                        if (path != null) {
+                            val file = java.io.File(path)
+                            if (file.isDirectory) {
+                                // Directory passed from terminal CLI (e.g. `texto .` or `texto <dir>`)
+                                val textFiles = file.listFiles { f ->
+                                    f.isFile && !f.name.startsWith(".") && (
+                                        f.name.endsWith(".txt") || f.name.endsWith(".md") ||
+                                        f.name.endsWith(".json") || f.name.endsWith(".xml") ||
+                                        f.name.endsWith(".rs") || f.name.endsWith(".kt") ||
+                                        f.name.endsWith(".py") || f.name.endsWith(".js") ||
+                                        f.name.endsWith(".sh") || f.name.endsWith(".yaml") ||
+                                        f.name.endsWith(".yml") || f.name.endsWith(".html") ||
+                                        f.length() < 2 * 1024 * 1024
+                                    )
+                                }?.sortedBy { it.name }?.take(10) ?: emptyList()
+
+                                if (textFiles.isNotEmpty()) {
+                                    textFiles.forEach { openUriInTab(Uri.fromFile(it), fromExternal = true) }
+                                } else {
+                                    Toast.makeText(this, "No text files found in ${file.name}", Toast.LENGTH_SHORT).show()
+                                }
+                                return
+                            } else if (!file.exists()) {
+                                // Create file if invoked with a new file path via CLI (e.g. `texto new_file.txt`)
+                                try {
+                                    file.parentFile?.mkdirs()
+                                    file.createNewFile()
+                                } catch (_: Exception) {}
+                            }
+                        }
+                    }
+                    openUriInTab(uri, fromExternal = true)
+                }
+
+                // Support extra files passed in a batch from terminal
+                intent.getStringArrayExtra("extra_files")?.forEach { filePath ->
+                    val f = java.io.File(filePath)
+                    if (f.isFile) {
+                        openUriInTab(Uri.fromFile(f), fromExternal = true)
+                    }
+                }
             }
             Intent.ACTION_SEND -> {
                 if (intent.type?.startsWith("text/") == true) {
@@ -738,6 +781,7 @@ class MainActivity : AppCompatActivity() {
                             initialText = sharedText
                         )
                         recentFilesStore.addRecent(Uri.parse("text://shared"), tab.title)
+                        switchToViewMode()
                     } else {
                         val streamUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -746,7 +790,7 @@ class MainActivity : AppCompatActivity() {
                             intent.getParcelableExtra(Intent.EXTRA_STREAM)
                         }
                         if (streamUri != null) {
-                            openUriInTab(streamUri)
+                            openUriInTab(streamUri, fromExternal = true)
                         }
                     }
                 }
@@ -789,11 +833,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun openUriInTab(uri: Uri) {
+    fun openUriInTab(uri: Uri, fromExternal: Boolean = false) {
         saveCurrentTabState()
         val existing = tabManager.getTabForUri(uri)
         if (existing != null) {
             tabManager.selectTab(existing)
+            if (existing.isReadOnly || fromExternal || settingsStore.openInViewMode) {
+                switchToViewMode()
+            } else {
+                switchToEditMode()
+            }
             Toast.makeText(this, "Switched to ${existing.title}", Toast.LENGTH_SHORT).show()
             return
         }
@@ -817,14 +866,26 @@ class MainActivity : AppCompatActivity() {
                 uri = uri,
                 isReadOnly = doc.isReadOnly()
             )
+            // If the only tab is an initial clean empty untitled tab, replace it
+            val singleTab = tabManager.tabs.singleOrNull()
+            if (singleTab != null && singleTab.uri == null && singleTab.isEmptyOrWhitespace && !singleTab.isModified) {
+                tabManager.closeTab(singleTab, force = true)
+            }
             tabManager.addTab(tab, makeActive = true)
             recentFilesStore.addRecent(uri, fileName)
+
+            if (tab.isReadOnly || fromExternal || settingsStore.openInViewMode) {
+                switchToViewMode()
+            } else {
+                switchToEditMode()
+            }
+
             Toast.makeText(this, "Opened ${doc.getLineCount()} lines", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             val msg = e.message ?: ""
             if (msg.contains("PermissionDenied", ignoreCase = true) || msg.contains("Permission denied", ignoreCase = true)) {
                 checkStoragePermission {
-                    openUriInTab(uri)
+                    openUriInTab(uri, fromExternal)
                 }
             } else {
                 Toast.makeText(this, "Failed to open: $msg", Toast.LENGTH_LONG).show()
@@ -1084,6 +1145,12 @@ class MainActivity : AppCompatActivity() {
         editorView.document = tab.document
         editorView.selectionManager.setCursor(tab.cursorOffset, tab.document.getUtf16Length())
         editorView.setScrollOffsets(tab.scrollX, tab.scrollY)
+
+        if (tab.uri == null && !tab.isReadOnly && !settingsStore.openInViewMode) {
+            editorView.isEditable = true
+        } else if (tab.isReadOnly) {
+            editorView.isEditable = false
+        }
 
         updateHeaderUI()
         updateStatusUI()

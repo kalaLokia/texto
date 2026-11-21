@@ -102,7 +102,7 @@ class TabManager(
     }
 
     /**
-     * Determine close action according to Section 3.4 of PROJECT_PLAN.md:
+     * Determine close action for tabs:
      * - Unmodified file -> closes silently
      * - Modified file -> prompt: Save / Discard / Cancel
      * - Untitled tab that is empty or only whitespace/blank lines -> closes silently

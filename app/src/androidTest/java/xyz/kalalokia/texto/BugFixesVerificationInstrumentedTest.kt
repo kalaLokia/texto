@@ -1,13 +1,19 @@
 package xyz.kalalokia.texto
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
+import android.text.TextUtils
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
+import android.widget.TextView
+import java.io.File
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -274,7 +280,7 @@ class BugFixesVerificationInstrumentedTest {
 
     /**
      * BUG-07:
-     * - Tab subtitle displays user-friendly folder path (e.g. "Downloads" or "Documents/Projects").
+     * - Tab subtitle displays terminal-style path (e.g. "/sdcard/Download/test1.txt" or "/sdcard/Documents/Projects/test.txt").
      * - Never displays raw internal document ID like "document / 27".
      */
     @Test
@@ -282,22 +288,118 @@ class BugFixesVerificationInstrumentedTest {
         // Downloads SAF Uri
         val downloadsUri = Uri.parse("content://com.android.providers.downloads.documents/document/27")
         val downloadsDisplay = TabsAdapter.formatDisplayPath(context, downloadsUri)
-        assertEquals("Downloads", downloadsDisplay)
+        assertEquals("/storage/emulated/0/Download", downloadsDisplay)
         assertFalse("Must never display raw document ID", downloadsDisplay.contains("document / 27"))
 
         // External Storage primary Downloads
         val extStorageUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2Ftest1.txt")
         val extDisplay = TabsAdapter.formatDisplayPath(context, extStorageUri)
-        assertEquals("Download", extDisplay)
+        assertEquals("/storage/emulated/0/Download/test1.txt", extDisplay)
 
         // External Storage subfolder
         val subfolderUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments%2FProjects%2Ftest.txt")
         val subfolderDisplay = TabsAdapter.formatDisplayPath(context, subfolderUri)
-        assertEquals("Documents/Projects", subfolderDisplay)
+        assertEquals("/storage/emulated/0/Documents/Projects/test.txt", subfolderDisplay)
 
         // Root file
         val rootUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3Atest.txt")
         val rootDisplay = TabsAdapter.formatDisplayPath(context, rootUri)
-        assertEquals("Internal storage", rootDisplay)
+        assertEquals("/storage/emulated/0/test.txt", rootDisplay)
+
+        // File URI normalization
+        val fileUri = Uri.parse("file:///storage/emulated/0/Documents/code.rs")
+        assertEquals("/storage/emulated/0/Documents/code.rs", TabsAdapter.formatDisplayPath(context, fileUri))
+
+        val sdcardUri = Uri.parse("file:///sdcard/Notes/todo.txt")
+        assertEquals("/storage/emulated/0/Notes/todo.txt", TabsAdapter.formatDisplayPath(context, sdcardUri))
+
+        // Tab item view inflation verification: title has middle ellipsis; subtitle has marquee
+        val contextThemeWrapper = ContextThemeWrapper(context, R.style.Theme_Texto)
+        val inflater = LayoutInflater.from(contextThemeWrapper)
+        val tabView = inflater.inflate(R.layout.item_tab, null)
+        val tvTitle = tabView.findViewById<TextView>(R.id.tvTabTitle)
+        val tvSub = tabView.findViewById<TextView>(R.id.tvTabSubtitle)
+        assertNotNull(tvTitle)
+        assertNotNull(tvSub)
+        assertEquals(TextUtils.TruncateAt.MIDDLE, tvTitle.ellipsize)
+        assertNotEquals(TextUtils.TruncateAt.MARQUEE, tvTitle.ellipsize)
+        assertEquals(TextUtils.TruncateAt.MARQUEE, tvSub.ellipsize)
+        assertTrue(tvSub.isHorizontallyScrollable)
+    }
+
+    /**
+     * Test Terminal CLI (Termux) integration:
+     * - Opening file directly via file:// intent
+     * - Opening directory (like `texto .`) to load text files
+     * - Settings row for Terminal CLI
+     */
+    @Test
+    fun testTerminalCliIntegration() {
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+
+        // 1. Test opening a single file via file:// Intent
+        val testFile = File(targetContext.filesDir, "cli_test_file.txt").apply {
+            writeText("Hello from Texto CLI!\nLine 2\nLine 3")
+        }
+
+        val fileIntent = Intent(targetContext, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            setDataAndType(Uri.fromFile(testFile), "text/plain")
+        }
+
+        ActivityScenario.launch<MainActivity>(fileIntent).use { scenario ->
+            scenario.onActivity { activity ->
+                val activeTab = activity.tabManager.activeTab
+                assertNotNull(activeTab)
+                assertEquals(testFile.name, activeTab!!.title)
+                assertEquals(Uri.fromFile(testFile), activeTab.uri)
+                assertEquals(3, activeTab.document.getLineCount())
+                assertFalse("External file open must default to view mode", activity.editorView.isEditable)
+            }
+        }
+
+        // 2. Test opening directory via file:// Intent (like `texto .`)
+        val testDir = File(targetContext.filesDir, "cli_project_dir").apply {
+            mkdirs()
+        }
+        val fileA = File(testDir, "alpha.txt").apply { writeText("Alpha file") }
+        val fileB = File(testDir, "beta.md").apply { writeText("Beta markdown") }
+
+        val dirIntent = Intent(targetContext, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            setDataAndType(Uri.fromFile(testDir), "text/*")
+        }
+
+        ActivityScenario.launch<MainActivity>(dirIntent).use { scenario ->
+            scenario.onActivity { activity ->
+                val tabs = activity.tabManager.tabs
+                val titles = tabs.map { it.title }
+                assertTrue("Must contain alpha.txt", titles.contains("alpha.txt"))
+                assertTrue("Must contain beta.md", titles.contains("beta.md"))
+                assertFalse("External file open must default to view mode", activity.editorView.isEditable)
+            }
+        }
+
+        // 3. Test opening a file from inside the app defaults to edit mode
+        val inAppFile = File(targetContext.filesDir, "in_app_test_file.txt").apply {
+            writeText("In-app created file")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.openUriInTab(Uri.fromFile(inAppFile), fromExternal = false)
+                val activeTab = activity.tabManager.activeTab
+                assertNotNull(activeTab)
+                assertTrue("Opening from inside app must default to edit mode", activity.editorView.isEditable)
+            }
+        }
+
+        // 4. Test SettingsActivity has rowTerminalCli
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val rowTerminal = activity.findViewById<View>(R.id.rowTerminalCli)
+                assertNotNull("rowTerminalCli must exist in Settings", rowTerminal)
+                assertEquals(View.VISIBLE, rowTerminal.visibility)
+            }
+        }
     }
 }

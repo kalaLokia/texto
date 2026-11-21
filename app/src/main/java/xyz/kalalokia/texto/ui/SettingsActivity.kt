@@ -158,6 +158,65 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<android.view.View>(R.id.rowKeyRowCustomizer).setOnClickListener {
             startActivity(Intent(this, KeyRowCustomizerActivity::class.java))
         }
+        findViewById<android.view.View>(R.id.rowTerminalCli).setOnClickListener {
+            showTerminalCliDialog()
+        }
+    }
+
+    private fun showTerminalCliDialog() {
+        val script = """
+INSTALL_PATH="${'$'}{PREFIX:-/data/local/tmp}/bin/texto"
+[ ! -d "${'$'}{PREFIX:-/data/local/tmp}/bin" ] && INSTALL_PATH="${'$'}{PREFIX:-/data/local/tmp}/texto"
+
+cat << 'EOF' > "${'$'}INSTALL_PATH"
+#!/bin/sh
+# 'texto' CLI - Universal launcher for Android terminals & Termux
+if [ ${'$'}# -eq 0 ]; then
+  am start -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+  exit 0
+fi
+for arg in "${'$'}@"; do
+  if [ "${'$'}arg" = "." ]; then
+    am start -a android.intent.action.VIEW -d "file://${'$'}(pwd)" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+    continue
+  fi
+  TARGET=${'$'}(realpath "${'$'}arg" 2>/dev/null || echo "${'$'}(pwd)/${'$'}arg")
+  if [ -d "${'$'}TARGET" ]; then
+    am start -a android.intent.action.VIEW -d "file://${'$'}TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+  else
+    [ ! -e "${'$'}TARGET" ] && touch "${'$'}TARGET" 2>/dev/null
+    which termux-open >/dev/null 2>&1 && termux-open --send "${'$'}TARGET" 2>/dev/null || \
+    am start -a android.intent.action.VIEW -d "file://${'$'}TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
+  fi
+done
+EOF
+chmod +x "${'$'}INSTALL_PATH"
+[ -z "${'$'}PREFIX" ] && alias texto="${'$'}INSTALL_PATH"
+        """.trimIndent()
+
+        val message = """
+Run 'texto' from any terminal (Termux, ADB, or local shell)!
+
+Commands:
+• texto <file>     Open or create file
+• texto .          Open text files in current directory
+• texto            Open Texto app
+
+Installation:
+• Termux: Tap 'Copy Script', paste, and hit Enter (installs to ${'$'}PREFIX/bin/texto).
+• Standard Terminal / ADB: Tap 'Copy Script', paste, and hit Enter (installs to /data/local/tmp/texto with an alias).
+        """.trimIndent()
+
+        AlertDialog.Builder(this)
+            .setTitle("Terminal CLI (Termux & ADB)")
+            .setMessage(message)
+            .setPositiveButton("Copy Script") { _, _ ->
+                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("texto CLI setup", script))
+                android.widget.Toast.makeText(this, "CLI setup script copied to clipboard", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showFontSizeDialog() {

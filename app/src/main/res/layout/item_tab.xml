@@ -38,11 +38,7 @@
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:singleLine="true"
-                android:ellipsize="marquee"
-                android:marqueeRepeatLimit="marquee_forever"
-                android:focusable="true"
-                android:focusableInTouchMode="true"
-                android:scrollHorizontally="true"
+                android:ellipsize="middle"
                 android:text="document.txt" />
 
             <TextView
@@ -59,13 +55,17 @@
 
         <TextView
             android:id="@+id/tvTabSubtitle"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/text_secondary"
             android:textSize="12sp"
             android:singleLine="true"
-            android:ellipsize="start"
-            android:text="Not saved" />
+            android:ellipsize="marquee"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:scrollHorizontally="true"
+            android:text="[Draft]" />
 
     </LinearLayout>
 
