@@ -310,6 +310,21 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 
 **Done when:** all budgets in section 6 are met.
 
+### Phase 8: QA Defect Resolution & Verification ✅
+- Resolved all 10 confirmed QA findings (BUG-01 through BUG-10):
+  - BUG-06 (Critical): Wired responsive click listeners for "New tab" and "Open" in overflow menu
+  - BUG-01 (High): Applied edge-to-edge window insets to SettingsActivity and KeyRowCustomizerActivity
+  - BUG-08 (Medium): Implemented ExtraKeyRow sticky modifier double-tap LOCKED state machine
+  - BUG-09 (Medium): Resolved triple-tap gesture line selection retention in EditorView
+  - BUG-10 (Medium): Mode toggle button hidden for read-only documents per UI Spec Section 2 & 13
+  - BUG-03 (Medium): Reconciled overflow menu to strictly contain the 8 prescribed items
+  - BUG-07 (Medium): Displayed user-friendly directory path in tab switcher subtitle
+  - BUG-02 (Low): Replaced revert icon with ic_arrow_back vector drawable in secondary activities
+  - BUG-04 (Low): Bound hardware keyboard shortcut hints to physical keyboard presence
+  - BUG-05 (Low): Formatted first-start onboarding tips to prevent right-margin truncation
+- Automated tests: Added `BugFixesVerificationInstrumentedTest.kt` (all 85 connected instrumented tests pass)
+- Release verdict: 100% verified on Android 15 emulator with zero regressions
+
 ---
 
 ## 8. Working with the Agent
