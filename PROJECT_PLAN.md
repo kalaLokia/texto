@@ -325,6 +325,15 @@ Each phase ends with a working, testable app and clear acceptance criteria. **On
 - Automated tests: Added `BugFixesVerificationInstrumentedTest.kt` (all 85 connected instrumented tests pass)
 - Release verdict: 100% verified on Android 15 emulator with zero regressions
 
+### Phase 9: Domain/Namespace Migration & Settings Signature ✅
+- Migrated application ID and namespace from `com.texto` to `xyz.kalalokia.texto`
+- Refactored all source files across `main`, `test`, and `androidTest` into `xyz.kalalokia.texto`
+- Synchronized JNI exports in `core-rs/src/jni_api.rs` to `Java_xyz_kalalokia_texto_core_NativeLib_*`
+- Recompiled Rust native binaries for `arm64-v8a` and `x86_64` via `cargo-ndk`
+- Updated Proguard/R8 rules and layout definitions
+- Appended centered creator signature text `"Created by kalaLokia"` to the bottom of `activity_settings.xml`
+- Verified: All 38 Rust unit tests pass, all Gradle unit tests pass, and connected instrumented tests pass on Android 15 emulator with visual screenshot verification
+
 ---
 
 ## 8. Working with the Agent

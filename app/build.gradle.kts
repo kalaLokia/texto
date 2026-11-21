@@ -6,12 +6,12 @@ plugins {
 }
 
 android {
-    namespace = "com.texto"
+    namespace = "xyz.kalalokia.texto"
     compileSdk = 35
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.texto"
+        applicationId = "xyz.kalalokia.texto"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

@@ -230,7 +230,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <com.texto.editor.EditorView
+        <xyz.kalalokia.texto.editor.EditorView
             android:id="@+id/editorView"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
@@ -420,7 +420,7 @@
     <include layout="@layout/layout_goto_line_bar" />
 
     <!-- Extra Key Row (Directly above soft keyboard when open) -->
-    <com.texto.editor.ExtraKeyRow
+    <xyz.kalalokia.texto.editor.ExtraKeyRow
         android:id="@+id/extraKeyRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

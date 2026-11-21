@@ -193,7 +193,7 @@ All JNI functions are in `jni_api.rs`. They follow this pattern:
 ```rust
 // NOTE: Rust 1.100+ requires #[unsafe(no_mangle)] instead of #[no_mangle]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_insert(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_insert(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,

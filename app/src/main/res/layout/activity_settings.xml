@@ -438,6 +438,18 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <!-- Creator Signature -->
+            <TextView
+                android:id="@+id/tvSettingsSignature"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingTop="32dp"
+                android:paddingBottom="24dp"
+                android:text="Created by kalaLokia"
+                android:textColor="#888888"
+                android:textSize="13sp" />
+
         </LinearLayout>
     </ScrollView>
 

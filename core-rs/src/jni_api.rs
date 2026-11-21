@@ -79,7 +79,7 @@ where
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_stringFromJNI(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_stringFromJNI(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -100,7 +100,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_stringFromJNI(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_coreVersion(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_coreVersion(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -121,7 +121,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_coreVersion(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_createDocument(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_createDocument(
     mut env: JNIEnv,
     _class: JClass,
     initial_text: JString,
@@ -157,7 +157,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_createDocument(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_openDocument(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_openDocument(
     mut env: JNIEnv,
     _class: JClass,
     path: JString,
@@ -195,7 +195,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_openDocument(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_openDocumentWithEncoding(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_openDocumentWithEncoding(
     mut env: JNIEnv,
     _class: JClass,
     path: JString,
@@ -241,7 +241,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_openDocumentWithEncoding(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_saveDocument(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_saveDocument(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -264,7 +264,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_saveDocument(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_destroyDocument(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_destroyDocument(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -280,7 +280,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_destroyDocument(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_insertText(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_insertText(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -306,7 +306,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_insertText(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_deleteText(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_deleteText(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -322,7 +322,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_deleteText(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_undo(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_undo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -333,7 +333,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_undo(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_beginUndoGroup(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_beginUndoGroup(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -345,7 +345,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_beginUndoGroup(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_endUndoGroup(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_endUndoGroup(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -357,7 +357,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_endUndoGroup(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_redo(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_redo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -368,7 +368,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_redo(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_canUndo(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_canUndo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -379,7 +379,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_canUndo(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_canRedo(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_canRedo(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -390,7 +390,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_canRedo(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getLineCount(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLineCount(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -399,7 +399,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getLineCount(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getUtf16Length(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getUtf16Length(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -408,7 +408,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getUtf16Length(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getLine(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLine(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -432,7 +432,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getLine(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getLines(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLines(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -471,7 +471,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getLines(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getWrappedLineCounts(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getWrappedLineCounts(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -494,7 +494,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getWrappedLineCounts(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_isModified(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_isModified(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -509,7 +509,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_isModified(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_setModified(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_setModified(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -522,7 +522,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_setModified(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_isReadOnly(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_isReadOnly(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -537,7 +537,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_isReadOnly(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_setReadOnly(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_setReadOnly(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -550,7 +550,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_setReadOnly(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getEncoding(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getEncoding(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -563,7 +563,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getEncoding(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getLineEnding(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLineEnding(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -576,7 +576,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getLineEnding(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_offsetToLineCol(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_offsetToLineCol(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -597,7 +597,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_offsetToLineCol(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_lineColToOffset(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_lineColToOffset(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -612,7 +612,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_lineColToOffset(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_getTextSlice(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getTextSlice(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -632,7 +632,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_getTextSlice(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_isEmptyOrWhitespace(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_isEmptyOrWhitespace(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -648,7 +648,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_isEmptyOrWhitespace(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_exportSnapshot(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_exportSnapshot(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -675,7 +675,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_exportSnapshot(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_validateSearchRegex(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_validateSearchRegex(
     mut env: JNIEnv,
     _class: JClass,
     pattern: JString,
@@ -705,7 +705,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_validateSearchRegex(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_searchFindMatches(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -755,7 +755,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_searchFindMatches(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceMatch(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceMatch(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -809,7 +809,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceMatch(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceAll(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceAll(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -848,7 +848,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_searchReplaceAll(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentGetLanguage(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetLanguage(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -867,7 +867,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_documentGetLanguage(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentSetLanguage(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentSetLanguage(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -889,7 +889,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_documentSetLanguage(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentAutoDetectLanguage(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentAutoDetectLanguage(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -916,7 +916,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_documentAutoDetectLanguage(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentGetVisibleTokens(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetVisibleTokens(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -941,7 +941,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_documentGetVisibleTokens(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentSetEncoding(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentSetEncoding(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -967,7 +967,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_documentSetEncoding(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentSetLineEnding(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentSetLineEnding(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -993,7 +993,7 @@ pub extern "system" fn Java_com_texto_core_NativeLib_documentSetLineEnding(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_texto_core_NativeLib_documentConvertLineEndings(
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentConvertLineEndings(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
