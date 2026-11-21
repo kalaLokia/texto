@@ -2,10 +2,14 @@ package com.texto.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.ImageButton
 import android.widget.TextView
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.texto.R
 import com.texto.data.SettingsStore
@@ -32,7 +36,24 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContentView(R.layout.activity_settings)
+
+        val root = findViewById<View>(R.id.settingsRoot)
+        val topBar = findViewById<View>(R.id.settingsTopBar)
+        val topBarBaseHeight = (52 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topBar.setPadding(
+                topBar.paddingLeft,
+                sysInsets.top,
+                topBar.paddingRight,
+                topBar.paddingBottom
+            )
+            topBar.layoutParams.height = topBarBaseHeight + sysInsets.top
+            root.setPadding(sysInsets.left, 0, sysInsets.right, sysInsets.bottom)
+            insets
+        }
 
         settingsStore = SettingsStore(this)
 

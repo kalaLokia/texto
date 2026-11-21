@@ -1176,14 +1176,11 @@ class MainActivity : AppCompatActivity() {
         chipTabList.isSelected = isDropdownOpen
         ivTabListChevron.setImageResource(if (isDropdownOpen) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down)
 
-        // 4. Single mode toggle
-        btnModeToggleView.visibility = View.VISIBLE
+        // 4. Single mode toggle (Spec Section 2 & 13: hidden for read-only files)
         if (current.isReadOnly) {
-            btnModeToggleView.setImageResource(R.drawable.ic_lock)
-            btnModeToggleView.setColorFilter(editorView.theme.textSecondary)
-            btnModeToggleView.contentDescription = "Read only"
-            btnModeToggleView.isEnabled = false
+            btnModeToggleView.visibility = View.GONE
         } else {
+            btnModeToggleView.visibility = View.VISIBLE
             btnModeToggleView.isEnabled = true
             if (editorView.isEditable) {
                 btnModeToggleView.setImageResource(R.drawable.ic_mode_edit)
@@ -1623,6 +1620,30 @@ class MainActivity : AppCompatActivity() {
             action()
         }
 
+        val hasHardwareKeyboard = resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY
+        val shortcutViews = listOfNotNull(
+            popupView.findViewById<View>(R.id.shortcutNewTab),
+            popupView.findViewById<View>(R.id.shortcutOpen),
+            popupView.findViewById<View>(R.id.shortcutSave),
+            popupView.findViewById<View>(R.id.shortcutSaveAs),
+            popupView.findViewById<View>(R.id.shortcutFind),
+            popupView.findViewById<View>(R.id.shortcutReplace),
+            popupView.findViewById<View>(R.id.shortcutGotoLine)
+        )
+        shortcutViews.forEach { it.visibility = if (hasHardwareKeyboard) View.VISIBLE else View.GONE }
+
+        popupView.findViewById<View>(R.id.menuNewTab).setOnClickListener {
+            dismissAnd {
+                tabManager.createNewTab()
+            }
+        }
+
+        popupView.findViewById<View>(R.id.menuOpen).setOnClickListener {
+            dismissAnd {
+                openDocumentLauncher.launch(arrayOf("*/*"))
+            }
+        }
+
         val currentTab = tabManager.activeTab
         val isModified = currentTab?.isModified == true
         val menuSave = popupView.findViewById<View>(R.id.menuSave)
@@ -1643,69 +1664,6 @@ class MainActivity : AppCompatActivity() {
             tvMenuSaveTitle.alpha = 0.4f
             shortcutSave?.alpha = 0.4f
             menuSave.setOnClickListener(null)
-        }
-
-        // Copy item
-        val menuCopy = popupView.findViewById<View>(R.id.menuCopy)
-        val tvMenuCopyTitle = popupView.findViewById<TextView>(R.id.tvMenuCopyTitle)
-        val shortcutCopy = popupView.findViewById<TextView>(R.id.shortcutCopy)
-        val hasSelection = editorView.selectionManager.hasSelection
-        if (hasSelection) {
-            menuCopy?.isEnabled = true
-            tvMenuCopyTitle?.alpha = 1.0f
-            shortcutCopy?.alpha = 1.0f
-            menuCopy?.setOnClickListener {
-                dismissAnd {
-                    if (editorView.copySelection()) {
-                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        } else {
-            menuCopy?.isEnabled = false
-            tvMenuCopyTitle?.alpha = 0.4f
-            shortcutCopy?.alpha = 0.4f
-            menuCopy?.setOnClickListener(null)
-        }
-
-        // Paste item
-        val menuPaste = popupView.findViewById<View>(R.id.menuPaste)
-        val tvMenuPasteTitle = popupView.findViewById<TextView>(R.id.tvMenuPasteTitle)
-        val shortcutPaste = popupView.findViewById<TextView>(R.id.shortcutPaste)
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val hasClip = clipboard?.hasPrimaryClip() == true &&
-                (clipboard.primaryClip?.itemCount ?: 0) > 0 &&
-                !clipboard.primaryClip?.getItemAt(0)?.text.isNullOrEmpty()
-        val canPaste = hasClip && editorView.isEditable && (currentTab?.isReadOnly != true)
-        if (canPaste) {
-            menuPaste?.isEnabled = true
-            tvMenuPasteTitle?.alpha = 1.0f
-            shortcutPaste?.alpha = 1.0f
-            menuPaste?.setOnClickListener {
-                dismissAnd {
-                    if (editorView.pasteFromClipboard()) {
-                        Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        } else {
-            menuPaste?.isEnabled = false
-            tvMenuPasteTitle?.alpha = 0.4f
-            shortcutPaste?.alpha = 0.4f
-            menuPaste?.setOnClickListener(null)
-        }
-
-        // Word wrap toggle
-        val menuWordWrap = popupView.findViewById<View>(R.id.menuWordWrap)
-        val checkMenuWordWrap = popupView.findViewById<ImageView>(R.id.checkMenuWordWrap)
-        checkMenuWordWrap?.visibility = if (editorView.wordWrap) View.VISIBLE else View.INVISIBLE
-        menuWordWrap?.setOnClickListener {
-            dismissAnd {
-                val newWrap = !editorView.wordWrap
-                editorView.wordWrap = newWrap
-                settingsStore.wordWrap = newWrap
-                Toast.makeText(this, if (newWrap) "Word wrap on" else "Word wrap off", Toast.LENGTH_SHORT).show()
-            }
         }
 
         popupView.findViewById<View>(R.id.menuSaveAs).setOnClickListener {

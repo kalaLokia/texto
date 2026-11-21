@@ -57,6 +57,10 @@ class ExtraKeyRow @JvmOverloads constructor(
         FIND
     }
 
+    private var lastCtrlClickTime = 0L
+    private var lastAltClickTime = 0L
+    val doubleTapTimeoutMs = 500L
+
     init {
         isHorizontalScrollBarEnabled = false
         setBackgroundColor(Color.parseColor("#1E1E1E"))
@@ -78,14 +82,12 @@ class ExtraKeyRow @JvmOverloads constructor(
                 "Tab" -> addKeyButton("Tab") { onKeyAction?.invoke(KeyAction.TAB) }
                 "Ctrl" -> {
                     btnCtrl = addKeyButton("Ctrl") {
-                        ctrlState = nextModifierState(ctrlState)
-                        updateModifierButtonStyles()
+                        handleCtrlClick()
                     }
                 }
                 "Alt" -> {
                     btnAlt = addKeyButton("Alt") {
-                        altState = nextModifierState(altState)
-                        updateModifierButtonStyles()
+                        handleAltClick()
                     }
                 }
                 "←" -> addKeyButton("←") { onKeyAction?.invoke(KeyAction.ARROW_LEFT) }
@@ -136,29 +138,61 @@ class ExtraKeyRow @JvmOverloads constructor(
         return btn
     }
 
-    private fun nextModifierState(current: ModifierState): ModifierState {
-        return if (current == ModifierState.OFF) ModifierState.ONCE else ModifierState.OFF
+    private fun handleCtrlClick() {
+        val now = android.os.SystemClock.uptimeMillis()
+        ctrlState = when {
+            ctrlState == ModifierState.OFF -> ModifierState.ONCE
+            ctrlState == ModifierState.ONCE && (now - lastCtrlClickTime <= doubleTapTimeoutMs) -> ModifierState.LOCKED
+            else -> ModifierState.OFF
+        }
+        lastCtrlClickTime = now
+        updateModifierButtonStyles()
+    }
+
+    private fun handleAltClick() {
+        val now = android.os.SystemClock.uptimeMillis()
+        altState = when {
+            altState == ModifierState.OFF -> ModifierState.ONCE
+            altState == ModifierState.ONCE && (now - lastAltClickTime <= doubleTapTimeoutMs) -> ModifierState.LOCKED
+            else -> ModifierState.OFF
+        }
+        lastAltClickTime = now
+        updateModifierButtonStyles()
     }
 
     private fun updateModifierButtonStyles() {
         btnCtrl?.let { btn ->
-            val isActive = ctrlState != ModifierState.OFF
-            btn.setBackgroundColor(
-                if (isActive) Color.parseColor("#B69CFF") else Color.parseColor("#2A2A2A")
-            )
-            btn.setTextColor(
-                if (isActive) Color.parseColor("#1C1233") else Color.parseColor("#DDDDDD")
-            )
+            when (ctrlState) {
+                ModifierState.OFF -> {
+                    btn.setBackgroundColor(Color.parseColor("#2A2A2A"))
+                    btn.setTextColor(Color.parseColor("#DDDDDD"))
+                }
+                ModifierState.ONCE -> {
+                    btn.setBackgroundColor(Color.parseColor("#B69CFF"))
+                    btn.setTextColor(Color.parseColor("#1C1233"))
+                }
+                ModifierState.LOCKED -> {
+                    btn.setBackgroundColor(Color.parseColor("#7C4DFF"))
+                    btn.setTextColor(Color.parseColor("#FFFFFF"))
+                }
+            }
         }
 
         btnAlt?.let { btn ->
-            val isActive = altState != ModifierState.OFF
-            btn.setBackgroundColor(
-                if (isActive) Color.parseColor("#B69CFF") else Color.parseColor("#2A2A2A")
-            )
-            btn.setTextColor(
-                if (isActive) Color.parseColor("#1C1233") else Color.parseColor("#DDDDDD")
-            )
+            when (altState) {
+                ModifierState.OFF -> {
+                    btn.setBackgroundColor(Color.parseColor("#2A2A2A"))
+                    btn.setTextColor(Color.parseColor("#DDDDDD"))
+                }
+                ModifierState.ONCE -> {
+                    btn.setBackgroundColor(Color.parseColor("#B69CFF"))
+                    btn.setTextColor(Color.parseColor("#1C1233"))
+                }
+                ModifierState.LOCKED -> {
+                    btn.setBackgroundColor(Color.parseColor("#7C4DFF"))
+                    btn.setTextColor(Color.parseColor("#FFFFFF"))
+                }
+            }
         }
     }
 

@@ -61,17 +61,27 @@ class ModifierAndWordWrapInstrumentedTest {
             assertTrue(extraKeyRow.isCtrlActive())
             assertEquals(ModifierState.ONCE, extraKeyRow.ctrlState)
 
-            // 2. Click Ctrl again -> OFF (Inactive)
+            // 2. Double-tap Ctrl (click again within timeout) -> LOCKED (Active)
+            btnCtrl.performClick()
+            assertTrue(extraKeyRow.isCtrlActive())
+            assertEquals(ModifierState.LOCKED, extraKeyRow.ctrlState)
+
+            // 3. Click Ctrl third time -> OFF (Inactive)
             btnCtrl.performClick()
             assertFalse(extraKeyRow.isCtrlActive())
             assertEquals(ModifierState.OFF, extraKeyRow.ctrlState)
 
-            // 3. Click Alt once -> ONCE (Active)
+            // 4. Click Alt once -> ONCE (Active)
             btnAlt!!.performClick()
             assertTrue(extraKeyRow.isAltActive())
             assertEquals(ModifierState.ONCE, extraKeyRow.altState)
 
-            // 4. Click Alt again -> OFF (Inactive)
+            // 5. Double-tap Alt (click again within timeout) -> LOCKED (Active)
+            btnAlt.performClick()
+            assertTrue(extraKeyRow.isAltActive())
+            assertEquals(ModifierState.LOCKED, extraKeyRow.altState)
+
+            // 6. Click Alt third time -> OFF (Inactive)
             btnAlt.performClick()
             assertFalse(extraKeyRow.isAltActive())
             assertEquals(ModifierState.OFF, extraKeyRow.altState)
@@ -181,41 +191,55 @@ class ModifierAndWordWrapInstrumentedTest {
     }
 
     @Test
-    fun testMoreMenuCopyPasteAndWordWrapToggle() {
+    fun testMoreMenuEightItemsAndNewTabWiring() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val btnMore = activity.findViewById<View>(R.id.btnMore)
-                val editorView = activity.findViewById<EditorView>(R.id.editorView)
+                val initialTabCount = activity.tabManager.tabs.size
 
-                // 1. Initial word wrap state
-                val initialWrap = editorView.wordWrap
-
-                // 2. Click More button to show overflow popup
+                // 1. Click More button to show overflow popup
                 btnMore.performClick()
                 val popup = activity.lastOverflowPopupView
                 assertNotNull("Overflow popup view should be inflated", popup)
 
-                val menuCopy = popup!!.findViewById<View>(R.id.menuCopy)
-                val menuPaste = popup.findViewById<View>(R.id.menuPaste)
-                val menuWordWrap = popup.findViewById<View>(R.id.menuWordWrap)
-                val checkMenuWordWrap = popup.findViewById<ImageView>(R.id.checkMenuWordWrap)
+                // 2. Prohibited items must NOT exist in the 8-item More menu (BUG-03)
+                val res = activity.resources
+                val pkg = activity.packageName
+                assertEquals(0, res.getIdentifier("menuCopy", "id", pkg))
+                assertEquals(0, res.getIdentifier("menuPaste", "id", pkg))
+                assertEquals(0, res.getIdentifier("menuWordWrap", "id", pkg))
 
-                assertNotNull(menuCopy)
-                assertNotNull(menuPaste)
-                assertNotNull(menuWordWrap)
-                assertNotNull(checkMenuWordWrap)
+                // Count clickable items in popup: exactly 8 items!
+                val container = (popup as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+                var menuItemCount = 0
+                for (i in 0 until container.childCount) {
+                    val child = container.getChildAt(i)
+                    if (child.isClickable) menuItemCount++
+                }
+                assertEquals(8, menuItemCount)
 
-                // Copy should be disabled when nothing is selected
-                assertFalse("Copy should be disabled without selection", menuCopy.isEnabled)
+                // 3. Exactly 8 prescribed items must exist
+                val menuNewTab = popup.findViewById<View>(R.id.menuNewTab)
+                val menuOpen = popup.findViewById<View>(R.id.menuOpen)
+                val menuSave = popup.findViewById<View>(R.id.menuSave)
+                val menuSaveAs = popup.findViewById<View>(R.id.menuSaveAs)
+                val menuFind = popup.findViewById<View>(R.id.menuFind)
+                val menuReplace = popup.findViewById<View>(R.id.menuReplace)
+                val menuGotoLine = popup.findViewById<View>(R.id.menuGotoLine)
+                val menuSettings = popup.findViewById<View>(R.id.menuSettings)
 
-                // Checkmark initial visibility matches initialWrap
-                assertEquals(if (initialWrap) View.VISIBLE else View.INVISIBLE, checkMenuWordWrap.visibility)
+                assertNotNull(menuNewTab)
+                assertNotNull(menuOpen)
+                assertNotNull(menuSave)
+                assertNotNull(menuSaveAs)
+                assertNotNull(menuFind)
+                assertNotNull(menuReplace)
+                assertNotNull(menuGotoLine)
+                assertNotNull(menuSettings)
 
-                // Click Word wrap toggle
-                menuWordWrap.performClick()
-
-                // Word wrap state should now be toggled
-                assertEquals(!initialWrap, editorView.wordWrap)
+                // 4. Test menuNewTab click listener works and creates a new tab (BUG-06)
+                menuNewTab.performClick()
+                assertEquals(initialTabCount + 1, activity.tabManager.tabs.size)
             }
         }
     }

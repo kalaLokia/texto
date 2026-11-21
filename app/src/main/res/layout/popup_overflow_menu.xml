@@ -133,66 +133,6 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- 5. Copy -->
-        <LinearLayout
-            android:id="@+id/menuCopy"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
-                android:id="@+id/tvMenuCopyTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Copy"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutCopy"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+C"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- 6. Paste -->
-        <LinearLayout
-            android:id="@+id/menuPaste"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
-                android:id="@+id/tvMenuPasteTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Paste"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutPaste"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+V"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
-
         <!-- Separator 1 -->
         <View
             android:layout_width="match_parent"
@@ -287,37 +227,6 @@
                 android:text="Ctrl+G"
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- 10. Word wrap -->
-        <LinearLayout
-            android:id="@+id/menuWordWrap"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
-                android:id="@+id/tvMenuWordWrapTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Word wrap"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <ImageView
-                android:id="@+id/checkMenuWordWrap"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:src="@drawable/ic_check"
-                android:contentDescription="Word wrap enabled"
-                app:tint="@color/accent"
-                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Separator 2 -->

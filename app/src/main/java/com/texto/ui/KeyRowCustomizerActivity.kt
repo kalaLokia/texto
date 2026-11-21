@@ -9,7 +9,10 @@ import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -27,7 +30,24 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContentView(R.layout.activity_key_row_customizer)
+
+        val root = findViewById<View>(R.id.keyRowRoot)
+        val topBar = findViewById<View>(R.id.keyRowTopBar)
+        val topBarBaseHeight = dpToPx(52)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topBar.setPadding(
+                topBar.paddingLeft,
+                sysInsets.top,
+                topBar.paddingRight,
+                topBar.paddingBottom
+            )
+            topBar.layoutParams.height = topBarBaseHeight + sysInsets.top
+            root.setPadding(sysInsets.left, 0, sysInsets.right, sysInsets.bottom)
+            insets
+        }
 
         settingsStore = SettingsStore(this)
         activeKeys.clear()

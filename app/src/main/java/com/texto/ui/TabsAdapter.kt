@@ -92,46 +92,107 @@ class TabsAdapter(
     companion object {
         fun formatDisplayPath(context: Context, uri: Uri): String {
             if (uri.scheme == "file") {
-                return uri.path ?: uri.toString()
+                val path = uri.path ?: return uri.toString()
+                val file = java.io.File(path)
+                val parent = file.parent ?: return "/"
+                return parent.replace("/storage/emulated/0/", "")
+                    .replace("/storage/emulated/0", "Internal storage")
+                    .removePrefix("/")
+                    .ifEmpty { "Internal storage" }
             }
+
+            val authority = uri.authority ?: ""
+
+            // 1. Check for Downloads provider
+            if (authority == "com.android.providers.downloads.documents" ||
+                authority.contains("downloads", ignoreCase = true)
+            ) {
+                try {
+                    if (DocumentsContract.isDocumentUri(context, uri)) {
+                        val docId = DocumentsContract.getDocumentId(uri)
+                        if (docId != null && docId.startsWith("raw:")) {
+                            val rawPath = docId.removePrefix("raw:")
+                            val file = java.io.File(rawPath)
+                            val parent = file.parent
+                            if (!parent.isNullOrEmpty()) {
+                                return parent.replace("/storage/emulated/0/", "")
+                                    .replace("/storage/emulated/0", "Downloads")
+                                    .ifEmpty { "Downloads" }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+                return "Downloads"
+            }
+
+            // 2. Check for External Storage Provider
             try {
                 if (DocumentsContract.isDocumentUri(context, uri)) {
                     val docId = DocumentsContract.getDocumentId(uri)
                     if (docId != null) {
                         if (docId.startsWith("primary:")) {
-                            return "/storage/emulated/0/${docId.removePrefix("primary:")}"
+                            val rel = docId.removePrefix("primary:")
+                            return if (rel.contains("/")) {
+                                rel.substringBeforeLast("/")
+                            } else {
+                                "Internal storage"
+                            }
                         } else if (docId.contains(":") && !docId.startsWith("document:")) {
                             val parts = docId.split(":", limit = 2)
-                            return "/storage/${parts[0]}/${parts[1]}"
+                            val rel = parts[1]
+                            return if (rel.contains("/")) {
+                                rel.substringBeforeLast("/")
+                            } else {
+                                parts[0]
+                            }
                         }
                     }
                 }
             } catch (_: Exception) {}
 
+            // 3. Check MediaStore / media documents provider
             try {
-                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { cursor ->
+                val projection = arrayOf(MediaStore.MediaColumns.DATA, "relative_path")
+                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                        if (idx >= 0) {
-                            val path = cursor.getString(idx)
-                            if (!path.isNullOrEmpty()) return path
+                        val relIdx = cursor.getColumnIndex("relative_path")
+                        if (relIdx >= 0) {
+                            val rel = cursor.getString(relIdx)
+                            if (!rel.isNullOrEmpty()) return rel.trim('/', '\\')
+                        }
+                        val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                        if (dataIdx >= 0) {
+                            val path = cursor.getString(dataIdx)
+                            if (!path.isNullOrEmpty()) {
+                                val file = java.io.File(path)
+                                val parent = file.parent
+                                if (!parent.isNullOrEmpty()) {
+                                    return parent.replace("/storage/emulated/0/", "")
+                                        .replace("/storage/emulated/0", "Internal storage")
+                                        .ifEmpty { "Internal storage" }
+                                }
+                            }
                         }
                     }
                 }
             } catch (_: Exception) {}
 
+            // 4. Fallback: parse path segments, avoiding internal document IDs
             val segments = uri.pathSegments
-            return if (!segments.isNullOrEmpty() && segments.size > 1) {
+            if (!segments.isNullOrEmpty()) {
                 val last = Uri.decode(segments.last())
-                val parent = Uri.decode(segments[segments.size - 2])
-                if (last.contains(":") && !last.startsWith("document:")) {
-                    last.replace("primary:", "/storage/emulated/0/")
-                } else {
-                    "$parent / $last"
+                if (segments.size > 1) {
+                    val parent = Uri.decode(segments[segments.size - 2])
+                    if (parent != "document" && !last.all { it.isDigit() }) {
+                        return "$parent / $last"
+                    }
                 }
-            } else {
-                uri.lastPathSegment?.let { Uri.decode(it) } ?: uri.toString()
+                if (!last.all { it.isDigit() } && last != "document") {
+                    return last
+                }
             }
+
+            return "Documents"
         }
     }
 }

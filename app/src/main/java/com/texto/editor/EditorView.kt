@@ -605,9 +605,10 @@ class EditorView @JvmOverloads constructor(
         }
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (tapCount >= 2) return true
             requestFocus()
             currentInputConnection?.finishComposingText()
-            val doc = document ?: return true
+            val doc = validDocument ?: return true
 
             // Convert tap (x, y) to text offset
             val tapY = e.y + scrollYOffset
@@ -638,7 +639,7 @@ class EditorView @JvmOverloads constructor(
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
             currentInputConnection?.finishComposingText()
-            val doc = document ?: return false
+            val doc = validDocument ?: return false
             val tapY = e.y + scrollYOffset
             val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
             val tapX = e.x - textStartX + scrollXOffset
@@ -649,7 +650,7 @@ class EditorView @JvmOverloads constructor(
 
         override fun onLongPress(e: MotionEvent) {
             currentInputConnection?.finishComposingText()
-            val doc = document ?: return
+            val doc = validDocument ?: return
             lastLongPressX = e.x
             lastLongPressY = e.y
             val tapY = e.y + scrollYOffset
@@ -821,7 +822,11 @@ class EditorView @JvmOverloads constructor(
                     return true
                 }
 
-                if (doc != null && selectionManager.hasSelection) {
+                val now = System.currentTimeMillis()
+                val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
+                val isMultiTap = (now - lastTapTime <= doubleTapTimeout)
+
+                if (doc != null && selectionManager.hasSelection && !isMultiTap) {
                     val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
                     val handleRadius = dpToPx(16f)
 
@@ -966,13 +971,15 @@ class EditorView @JvmOverloads constructor(
                             visualRow.coerceIn(0, doc.getLineCount().coerceAtLeast(1) - 1)
                         }
                         selectLine(lineIdx)
-                        tapCount = 0
                     }
                 }
             }
         }
 
         handled = gestureDetector.onTouchEvent(event) || handled
+        if (event.actionMasked == MotionEvent.ACTION_UP && tapCount >= 3) {
+            tapCount = 0
+        }
         return handled || super.onTouchEvent(event)
     }
 
@@ -1593,7 +1600,8 @@ class EditorView @JvmOverloads constructor(
                             canvas.drawText("Texto", textStartX, lineY + (lineHeight * 1.5f), placeholderPaint)
                             canvas.drawText("• Start typing anywhere to begin", textStartX, lineY + (lineHeight * 2.8f), placeholderPaint)
                             canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, lineY + (lineHeight * 4.1f), placeholderPaint)
-                            canvas.drawText("• Double tap to select word, triple tap to select line", textStartX, lineY + (lineHeight * 5.4f), placeholderPaint)
+                            canvas.drawText("• Double tap to select word", textStartX, lineY + (lineHeight * 5.4f), placeholderPaint)
+                            canvas.drawText("• Triple tap to select line", textStartX, lineY + (lineHeight * 6.7f), placeholderPaint)
                         } else {
                             canvas.drawText("Start typing, or open a file", textStartX, lineY, placeholderPaint)
                         }
@@ -1816,7 +1824,8 @@ class EditorView @JvmOverloads constructor(
                         canvas.drawText("Texto", textStartX, rowY + (lineHeight * 1.5f), placeholderPaint)
                         canvas.drawText("• Start typing anywhere to begin", textStartX, rowY + (lineHeight * 2.8f), placeholderPaint)
                         canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, rowY + (lineHeight * 4.1f), placeholderPaint)
-                        canvas.drawText("• Double tap to select word, triple tap to select line", textStartX, rowY + (lineHeight * 5.4f), placeholderPaint)
+                        canvas.drawText("• Double tap to select word", textStartX, rowY + (lineHeight * 5.4f), placeholderPaint)
+                        canvas.drawText("• Triple tap to select line", textStartX, rowY + (lineHeight * 6.7f), placeholderPaint)
                     } else {
                         canvas.drawText("Start typing, or open a file", textStartX, rowY, placeholderPaint)
                     }
