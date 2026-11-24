@@ -85,4 +85,9 @@ object NativeLib {
     external fun documentSetEncoding(handle: Long, encodingName: String): Boolean
     external fun documentSetLineEnding(handle: Long, lineEndingName: String): Boolean
     external fun documentConvertLineEndings(handle: Long, lineEndingName: String): Boolean
+
+    // Markdown & Document stats
+    external fun markdownToHtml(handle: Long): String
+    external fun documentGetRevision(handle: Long): Long
+    external fun documentGetByteLength(handle: Long): Long
 }

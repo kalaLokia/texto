@@ -235,6 +235,29 @@
             android:layout_height="1dp"
             android:background="@color/outline" />
 
+        <!-- Read as Markdown (eligible files only, top of last group) -->
+        <LinearLayout
+            android:id="@+id/menuReadMarkdown"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="false"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvMenuReadMarkdownTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Read as Markdown"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
         <!-- 11. Settings -->
         <LinearLayout
             android:id="@+id/menuSettings"

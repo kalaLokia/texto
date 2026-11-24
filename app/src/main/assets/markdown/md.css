@@ -1,0 +1,295 @@
+:root {
+  --background: #121214;
+  --text: #ECECF0;
+  --text-secondary: #A2A2AB;
+  --text-muted: #6E6E78;
+  --accent: #B69CFF;
+  --outline: #38383E;
+  --surface: #1B1B1E;
+  --font-size: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--background);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--font-size);
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  padding: 12px 16px;
+  padding-bottom: 48px;
+  max-width: 70ch;
+  margin-left: auto;
+  margin-right: auto;
+  word-break: break-word;
+}
+
+/* Headings: tight margins, hairline bottom border on h1/h2 */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--text);
+  font-weight: 700;
+  line-height: 1.3;
+  margin-top: 1.1em;
+  margin-bottom: 0.35em;
+}
+
+h1 {
+  font-size: 1.55em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--outline);
+}
+
+h2 {
+  font-size: 1.3em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--outline);
+}
+
+h3 {
+  font-size: 1.15em;
+}
+
+h4 {
+  font-size: 1.02em;
+}
+
+h5 {
+  font-size: 0.92em;
+}
+
+h6 {
+  font-size: 0.85em;
+  color: var(--text-secondary);
+}
+
+p {
+  margin-top: 0.4em;
+  margin-bottom: 0.7em;
+}
+
+/* Links */
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Blockquote: 3px accent left bar, muted text */
+blockquote {
+  margin: 0.7em 0;
+  padding: 0.3em 0 0.3em 12px;
+  border-left: 3px solid var(--accent);
+  color: var(--text-muted);
+}
+
+blockquote p {
+  margin: 0.2em 0;
+}
+
+/* Lists: compact, nested indent about 1.4em */
+ul, ol {
+  margin: 0.4em 0 0.7em 0;
+  padding-left: 1.4em;
+}
+
+li {
+  margin: 0.2em 0;
+}
+
+li input[type="checkbox"] {
+  margin-right: 0.4em;
+  vertical-align: middle;
+}
+
+/* Hairline horizontal rule */
+hr {
+  border: 0;
+  height: 1px;
+  background-color: var(--outline);
+  margin: 1.4em 0;
+}
+
+/* Inline code: subtle surface background, 4px radius */
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+  background-color: var(--surface);
+  padding: 0.15em 0.35em;
+  border-radius: 4px;
+}
+
+/* Code blocks: surface background, 8px radius, monospace at 0.85em, no wrapping */
+.code {
+  margin: 0.8em 0;
+  background-color: var(--surface);
+  border-radius: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.code pre {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.85em;
+  line-height: 1.45;
+  white-space: pre;
+  word-wrap: normal;
+  overflow-x: visible;
+}
+
+.code pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  white-space: pre;
+}
+
+/* Front matter: muted small code block */
+.frontmatter {
+  margin: 0.8em 0 1.2em 0;
+  padding: 8px 12px;
+  background-color: var(--surface);
+  border-radius: 6px;
+  border-left: 2px solid var(--outline);
+  font-size: 0.8em;
+  color: var(--text-muted);
+}
+
+.frontmatter pre {
+  margin: 0;
+  white-space: pre;
+}
+
+.frontmatter code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+/* Tables: overflow-x auto, cells do not wrap below readable min-width */
+.tbl {
+  margin: 1em 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.tbl table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9em;
+}
+
+.tbl th, .tbl td {
+  border: 1px solid var(--outline);
+  padding: 8px 12px;
+  min-width: 72px;
+  white-space: nowrap;
+}
+
+.tbl th {
+  background-color: var(--surface);
+  font-weight: 600;
+  text-align: left;
+}
+
+/* Mermaid diagrams container */
+.mermaid {
+  margin: 1em 0;
+  padding: 12px;
+  background-color: var(--surface);
+  border-radius: 8px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  max-height: 70vh;
+  white-space: pre;
+}
+
+.mermaid svg {
+  max-width: none !important;
+  height: auto;
+  display: block;
+}
+
+/* Diagram error fallback */
+.diagram-error {
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  background-color: var(--surface);
+  border-left: 3px solid var(--outline);
+  border-radius: 6px;
+  font-size: 0.85em;
+}
+
+.diagram-error-msg {
+  color: var(--text-muted);
+  font-style: italic;
+  margin-bottom: 6px;
+}
+
+/* Image placeholder */
+.img-placeholder {
+  color: var(--text-muted);
+  font-style: italic;
+  background-color: var(--surface);
+  padding: 2px 6px;
+  border-radius: 4px;
+  display: inline-block;
+  font-size: 0.9em;
+}
+
+/* Footnotes */
+.footnotes {
+  margin-top: 2em;
+  padding-top: 0.5em;
+  font-size: 0.85em;
+  color: var(--text-secondary);
+}
+
+.footnote-ref {
+  font-size: 0.75em;
+  vertical-align: super;
+  line-height: 0;
+}
+
+.footnote-def {
+  margin: 0.4em 0;
+}
+
+.footnote-label {
+  font-weight: bold;
+  margin-right: 4px;
+}
+
+/* Empty doc */
+.empty-doc {
+  color: var(--text-muted);
+  font-style: italic;
+  text-align: center;
+  padding: 48px 16px;
+  font-size: 1.1em;
+}
+
+/* Edge shadow / fade indicator for dedicated scroll containers */
+.tbl, .code, .mermaid {
+  background-image:
+    linear-gradient(to right, var(--background) 0%, rgba(0,0,0,0) 12px),
+    linear-gradient(to left, var(--background) 0%, rgba(0,0,0,0) 12px);
+  background-position: left center, right center;
+  background-repeat: no-repeat;
+  background-size: 12px 100%, 12px 100%;
+  background-attachment: local, local;
+}

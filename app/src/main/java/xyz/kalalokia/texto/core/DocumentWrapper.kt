@@ -116,6 +116,21 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
         return NativeLib.getLineEnding(handle)
     }
 
+    fun toMarkdownHtml(): String {
+        checkValid()
+        return NativeLib.markdownToHtml(handle)
+    }
+
+    fun getRevision(): Long {
+        checkValid()
+        return NativeLib.documentGetRevision(handle)
+    }
+
+    fun getByteLength(): Long {
+        checkValid()
+        return NativeLib.documentGetByteLength(handle)
+    }
+
     fun offsetToLineCol(utf16Offset: Int): Pair<Int, Int> {
         checkValid()
         val arr = NativeLib.offsetToLineCol(handle, utf16Offset)

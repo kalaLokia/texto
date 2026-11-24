@@ -26,8 +26,13 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -89,6 +94,61 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var btnModeToggleView: ImageView
     private lateinit var btnMore: ImageView
+
+    // Reader Screen (Spec: Markdown reader mobile layer)
+    lateinit var mainEditorContainer: View
+    lateinit var readerContainer: View
+    lateinit var readerBar: View
+    lateinit var readerDivider: View
+    lateinit var btnReaderClose: ImageView
+    lateinit var tvReaderTitle: TextView
+    lateinit var btnReaderTheme: ImageView
+    lateinit var btnReaderEdit: ImageView
+    lateinit var readerContentContainer: FrameLayout
+    var tvReaderPlaceholder: TextView? = null
+
+    var isReaderOpen: Boolean = false
+        private set
+
+    var readerWebView: WebView? = null
+        private set
+
+    data class CachedMarkdown(
+        val revision: Long,
+        val themeId: String,
+        val fontSizeSp: Float,
+        val html: String,
+        val hasMermaid: Boolean
+    )
+    private val markdownHtmlCache = mutableMapOf<String, CachedMarkdown>()
+
+    // Scroll memory per tab: tabId -> Pair(revision, scrollY)
+    val readerScrollMemory = mutableMapOf<String, Pair<Long, Int>>()
+
+    private var lastOpenTimeMs: Long = 0L
+    private var lastReopenDurationMs: Long = 0L
+    private var webViewDestroyRunnable: Runnable? = null
+    private val webViewDestroyHandler = Handler(Looper.getMainLooper())
+
+    private var readerBackPressedCallback: androidx.activity.OnBackPressedCallback? = null
+
+    data class SavedEditorState(
+        val tabId: String,
+        val isEditable: Boolean,
+        val cursorOffset: Int,
+        val selectionStart: Int,
+        val selectionEnd: Int,
+        val hasSelection: Boolean,
+        val scrollX: Float,
+        val scrollY: Float
+    )
+    private var savedEditorState: SavedEditorState? = null
+
+    fun isMarkdownEligible(fileName: String?): Boolean {
+        if (fileName.isNullOrEmpty()) return false
+        val lower = fileName.lowercase()
+        return lower.endsWith(".md") || lower.endsWith(".markdown")
+    }
 
     // Backwards compatibility accessors for test suites & helpers
     val titleText: TextView get() = tvActiveTitle
@@ -287,6 +347,28 @@ class MainActivity : AppCompatActivity() {
         btnModeToggleView = findViewById(R.id.btnModeToggle)
         btnMore = findViewById(R.id.btnMore)
 
+        // Reader views
+        mainEditorContainer = findViewById(R.id.mainEditorContainer)
+        readerContainer = findViewById(R.id.readerContainer)
+        readerBar = findViewById(R.id.readerBar)
+        readerDivider = findViewById(R.id.readerDivider)
+        btnReaderClose = findViewById(R.id.btnReaderClose)
+        tvReaderTitle = findViewById(R.id.tvReaderTitle)
+        btnReaderTheme = findViewById(R.id.btnReaderTheme)
+        btnReaderEdit = findViewById(R.id.btnReaderEdit)
+        readerContentContainer = findViewById(R.id.readerContentContainer)
+        tvReaderPlaceholder = findViewById(R.id.tvReaderPlaceholder)
+
+        btnReaderClose.setOnClickListener {
+            closeMarkdownReader(switchToEdit = false)
+        }
+        btnReaderTheme.setOnClickListener {
+            toggleReaderTheme()
+        }
+        btnReaderEdit.setOnClickListener {
+            closeMarkdownReader(switchToEdit = true)
+        }
+
         statusBar = findViewById(R.id.statusBar)
         tvStatusPos = findViewById(R.id.tvStatusPos)
         tvStatusEncoding = findViewById(R.id.tvStatusEncoding)
@@ -395,6 +477,17 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (editorView.isEditable) switchToViewMode() else switchToEditMode()
+        }
+
+        btnModeToggleView.setOnLongClickListener {
+            val current = tabManager.activeTab ?: return@setOnLongClickListener false
+            if (!editorView.isEditable && isMarkdownEligible(current.title)) {
+                btnModeToggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                openMarkdownReader()
+                true
+            } else {
+                false
+            }
         }
 
         btnMore.setOnClickListener {
@@ -584,7 +677,9 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (tabDropdownOverlay.visibility == View.VISIBLE) {
+                if (isReaderOpen) {
+                    closeMarkdownReader(switchToEdit = false)
+                } else if (tabDropdownOverlay.visibility == View.VISIBLE) {
                     hideTabSwitcher()
                 } else if (gotoLineBar.visibility == View.VISIBLE) {
                     hideGotoLineBar()
@@ -1106,6 +1201,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isReaderOpen) {
+            return super.dispatchTouchEvent(ev)
+        }
         if (::swipeGestureDetector.isInitialized) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1155,6 +1253,9 @@ class MainActivity : AppCompatActivity() {
         updateHeaderUI()
         updateStatusUI()
         editorView.invalidate()
+        if (!editorView.isEditable) {
+            checkMarkdownHint()
+        }
     }
 
     fun updateTabsUI() {
@@ -1287,6 +1388,7 @@ class MainActivity : AppCompatActivity() {
         editorView.isEditable = false
         editorView.hideKeyboard()
         updateHeaderUI()
+        checkMarkdownHint()
     }
 
     fun saveActiveTabOrSaveAs() {
@@ -1345,6 +1447,9 @@ class MainActivity : AppCompatActivity() {
         editorView.tabWidth = settingsStore.tabWidth
         editorView.useSpacesForTab = settingsStore.useSpacesForTab
         editorView.theme = EditorTheme.resolve(this, settingsStore.theme)
+        if (isReaderOpen) {
+            applyThemeToReader()
+        }
 
         extraKeyRow.configureKeys(settingsStore.keyRowKeys)
 
@@ -1760,6 +1865,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val menuReadMarkdown = popupView.findViewById<View>(R.id.menuReadMarkdown)
+        val isEligible = isMarkdownEligible(currentTab?.title)
+        if (isEligible) {
+            menuReadMarkdown.visibility = View.VISIBLE
+            menuReadMarkdown.setOnClickListener {
+                dismissAnd {
+                    openMarkdownReader()
+                }
+            }
+            menuReadMarkdown.isClickable = true
+        } else {
+            menuReadMarkdown.visibility = View.GONE
+            menuReadMarkdown.setOnClickListener(null)
+            menuReadMarkdown.isClickable = false
+        }
+
         popupView.findViewById<View>(R.id.menuSettings).setOnClickListener {
             dismissAnd {
                 startActivity(Intent(this, SettingsActivity::class.java))
@@ -1952,6 +2073,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isReaderOpen) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.isCtrlPressed) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_TAB,
+                        KeyEvent.KEYCODE_F,
+                        KeyEvent.KEYCODE_H,
+                        KeyEvent.KEYCODE_G,
+                        KeyEvent.KEYCODE_T,
+                        KeyEvent.KEYCODE_W,
+                        KeyEvent.KEYCODE_O -> return true
+                    }
+                }
+                if (event.keyCode == KeyEvent.KEYCODE_F3) {
+                    return true
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_ESCAPE -> {
@@ -2101,6 +2241,355 @@ class MainActivity : AppCompatActivity() {
             draftStore.saveDraft(tab, idx)
         }
         editorView.document = null
+        destroyCachedWebViewNow()
         tabManager.closeAllTabs()
+    }
+
+    fun checkMarkdownHint() {
+        val current = tabManager.activeTab ?: return
+        if (!editorView.isEditable && isMarkdownEligible(current.title)) {
+            if (!settingsStore.hasShownMarkdownHint) {
+                settingsStore.hasShownMarkdownHint = true
+                Toast.makeText(this, "Long-press the eye to read as Markdown", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun getEffectiveReaderTheme(): EditorTheme {
+        val pref = settingsStore.readerTheme
+        return when (pref?.lowercase()) {
+            "light" -> EditorTheme.LIGHT
+            "dark", "amoled" -> EditorTheme.DARK
+            else -> if (editorView.theme.id == "light") EditorTheme.LIGHT else EditorTheme.DARK
+        }
+    }
+
+    fun buildFullHtml(bodyHtml: String, hasMermaid: Boolean, theme: EditorTheme = getEffectiveReaderTheme()): String {
+        return xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.generateHtml(
+            bodyHtml = bodyHtml,
+            hasMermaid = hasMermaid,
+            theme = theme,
+            fontSizeSp = settingsStore.fontSizeSp
+        )
+    }
+
+    fun openMarkdownReader() {
+        val currentTab = tabManager.activeTab ?: return
+        if (!isMarkdownEligible(currentTab.title)) return
+
+        // 5 MB cap check
+        val byteLength = currentTab.document.getByteLength()
+        if (byteLength > 5 * 1024 * 1024) {
+            Toast.makeText(this, "File too large for Markdown view", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val openStartTime = System.currentTimeMillis()
+
+        // Hide keyboard when opening
+        editorView.hideKeyboard()
+
+        // Save current editor state for exact restore
+        savedEditorState = SavedEditorState(
+            tabId = currentTab.id,
+            isEditable = editorView.isEditable,
+            cursorOffset = editorView.selectionManager.cursorOffset,
+            selectionStart = editorView.selectionManager.start,
+            selectionEnd = editorView.selectionManager.end,
+            hasSelection = editorView.selectionManager.hasSelection,
+            scrollX = editorView.scrollXOffset,
+            scrollY = editorView.scrollYOffset
+        )
+
+        isReaderOpen = true
+
+        tvReaderTitle.text = currentTab.title
+        btnReaderEdit.visibility = if (currentTab.isReadOnly) View.GONE else View.VISIBLE
+
+        val theme = getEffectiveReaderTheme()
+        applyThemeToReader(theme)
+
+        mainEditorContainer.visibility = View.GONE
+        readerContainer.visibility = View.VISIBLE
+
+        // Cancel any pending destroy runnable for cached WebView
+        webViewDestroyRunnable?.let {
+            webViewDestroyHandler.removeCallbacks(it)
+            webViewDestroyRunnable = null
+        }
+
+        // Setup or create WebView
+        val webView = readerWebView ?: WebView(this).also { wv ->
+            readerWebView = wv
+        }
+
+        // Set WebView background and page background BEFORE loading to prevent white flash
+        webView.setBackgroundColor(theme.editorBackground)
+
+        if (webView.parent == null) {
+            readerContentContainer.removeAllViews()
+            val lp = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            readerContentContainer.addView(webView, lp)
+        }
+
+        // Security configuration
+        webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
+            blockNetworkLoads = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            defaultFontSize = settingsStore.fontSizeSp.toInt().coerceAtLeast(8)
+        }
+
+        val tabId = currentTab.id
+        val currentRevision = currentTab.document.getRevision()
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url ?: return true
+                val scheme = url.scheme?.lowercase() ?: ""
+                val urlStr = url.toString()
+
+                if (urlStr.startsWith("#") || (url.fragment != null && urlStr.startsWith("file:///android_asset/markdown/"))) {
+                    // #fragment navigates in page
+                    return false
+                }
+
+                if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, url)
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                    }
+                    return true
+                }
+
+                // Block everything else
+                return true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                val memory = readerScrollMemory[tabId]
+                if (memory != null && memory.first == currentRevision) {
+                    view?.post {
+                        view.scrollTo(0, memory.second)
+                    }
+                }
+                lastReopenDurationMs = System.currentTimeMillis() - openStartTime
+            }
+        }
+
+        // Check HTML cache
+        val cached = markdownHtmlCache[tabId]
+        if (cached != null && cached.revision == currentRevision && cached.themeId == theme.id && cached.fontSizeSp == settingsStore.fontSizeSp) {
+            webView.settings.javaScriptEnabled = cached.hasMermaid
+            webView.loadDataWithBaseURL("file:///android_asset/markdown/", cached.html, "text/html", "UTF-8", null)
+        } else {
+            // Render on background thread
+            Thread {
+                val bodyHtml = currentTab.document.toMarkdownHtml()
+                val hasMermaid = bodyHtml.contains("class=\"mermaid\"")
+                val fullHtml = buildFullHtml(bodyHtml, hasMermaid, theme)
+
+                // Cache HTML
+                markdownHtmlCache[tabId] = CachedMarkdown(
+                    revision = currentRevision,
+                    themeId = theme.id,
+                    fontSizeSp = settingsStore.fontSizeSp,
+                    html = fullHtml,
+                    hasMermaid = hasMermaid
+                )
+
+                runOnUiThread {
+                    if (isReaderOpen && tabManager.activeTab?.id == tabId) {
+                        webView.settings.javaScriptEnabled = hasMermaid
+                        webView.loadDataWithBaseURL("file:///android_asset/markdown/", fullHtml, "text/html", "UTF-8", null)
+                    }
+                }
+            }.start()
+        }
+    }
+
+    fun closeMarkdownReader(switchToEdit: Boolean = false) {
+        if (!isReaderOpen) return
+
+        isReaderOpen = false
+
+        // Remember scroll position per tab in memory (not persisted)
+        val currentTab = tabManager.activeTab
+        if (currentTab != null && readerWebView != null) {
+            val scrollY = readerWebView!!.scrollY
+            readerScrollMemory[currentTab.id] = Pair(currentTab.document.getRevision(), scrollY)
+        }
+
+        readerContainer.visibility = View.GONE
+        mainEditorContainer.visibility = View.VISIBLE
+
+        val wv = readerWebView
+        if (wv != null) {
+            readerContentContainer.removeView(wv)
+            if (lastReopenDurationMs > 400) {
+                val destroyRunnable = Runnable {
+                    wv.destroy()
+                    if (readerWebView === wv) {
+                        readerWebView = null
+                    }
+                }
+                webViewDestroyRunnable = destroyRunnable
+                webViewDestroyHandler.postDelayed(destroyRunnable, 30_000L)
+            } else {
+                wv.destroy()
+                readerWebView = null
+            }
+        }
+
+        val state = savedEditorState
+        savedEditorState = null
+
+        if (state != null) {
+            val tab = tabManager.tabs.find { it.id == state.tabId }
+            if (tab != null && tabManager.activeTab?.id != tab.id) {
+                tabManager.selectTab(tab)
+            }
+
+            val targetTab = tabManager.activeTab
+            val docLen = targetTab?.document?.getUtf16Length() ?: 0
+
+            if (switchToEdit && targetTab?.isReadOnly != true) {
+                switchToEditMode()
+            } else {
+                if (state.isEditable && targetTab?.isReadOnly != true) {
+                    switchToEditMode()
+                } else {
+                    switchToViewMode()
+                }
+            }
+
+            if (state.hasSelection) {
+                editorView.selectionManager.setSelection(
+                    state.selectionStart.coerceIn(0, docLen),
+                    state.selectionEnd.coerceIn(0, docLen),
+                    docLen
+                )
+            } else {
+                editorView.selectionManager.setCursor(
+                    state.cursorOffset.coerceIn(0, docLen),
+                    docLen
+                )
+            }
+
+            editorView.setScrollOffsets(state.scrollX, state.scrollY)
+            editorView.invalidate()
+        }
+    }
+
+    fun applyThemeToReader(theme: EditorTheme = getEffectiveReaderTheme()) {
+        readerContainer.setBackgroundColor(theme.pageBackground)
+        readerBar.setBackgroundColor(theme.surface)
+        readerDivider.setBackgroundColor(theme.outline)
+        tvReaderTitle.setTextColor(theme.textPrimary)
+        btnReaderClose.setColorFilter(theme.textPrimary)
+        btnReaderTheme.setColorFilter(theme.textPrimary)
+        btnReaderEdit.setColorFilter(theme.accent)
+
+        val isLight = theme.id == "light"
+        if (isLight) {
+            btnReaderTheme.setImageResource(R.drawable.ic_theme_dark)
+            btnReaderTheme.contentDescription = "Switch to dark theme"
+        } else {
+            btnReaderTheme.setImageResource(R.drawable.ic_theme_light)
+            btnReaderTheme.contentDescription = "Switch to light theme"
+        }
+
+        readerContentContainer.setBackgroundColor(theme.editorBackground)
+        readerWebView?.setBackgroundColor(theme.editorBackground)
+        tvReaderPlaceholder?.setTextColor(theme.textMuted)
+    }
+
+    fun toggleReaderTheme() {
+        val currentTheme = getEffectiveReaderTheme()
+        val newTheme = if (currentTheme.id == "light") EditorTheme.DARK else EditorTheme.LIGHT
+        settingsStore.readerTheme = newTheme.id
+        applyThemeToReader(newTheme)
+
+        val webView = readerWebView ?: return
+        val currentTab = tabManager.activeTab ?: return
+        val tabId = currentTab.id
+        val currentRevision = currentTab.document.getRevision()
+
+        webView.setBackgroundColor(newTheme.editorBackground)
+
+        val hexBg = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.editorBackground)
+        val hexText = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.textPrimary)
+        val hexSec = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.textSecondary)
+        val hexMuted = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.textMuted)
+        val hexAccent = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.accent)
+        val hexOutline = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.outline)
+        val hexSurface = xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer.hexColor(newTheme.surface)
+
+        val js = """
+            (function() {
+                var styleEl = document.getElementById('theme-vars');
+                if (styleEl) {
+                    styleEl.textContent = ':root { --background: $hexBg; --text: $hexText; --text-secondary: $hexSec; --text-muted: $hexMuted; --accent: $hexAccent; --outline: $hexOutline; --surface: $hexSurface; --font-size: ${settingsStore.fontSizeSp}px; }';
+                }
+                var root = document.documentElement;
+                root.style.setProperty('--background', '$hexBg');
+                root.style.setProperty('--text', '$hexText');
+                root.style.setProperty('--text-secondary', '$hexSec');
+                root.style.setProperty('--text-muted', '$hexMuted');
+                root.style.setProperty('--accent', '$hexAccent');
+                root.style.setProperty('--outline', '$hexOutline');
+                root.style.setProperty('--surface', '$hexSurface');
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+
+        val cached = markdownHtmlCache[tabId]
+        if (cached?.hasMermaid == true) {
+            val currentScrollY = webView.scrollY
+            readerScrollMemory[tabId] = Pair(currentRevision, currentScrollY)
+            val bodyHtml = currentTab.document.toMarkdownHtml()
+            val fullHtml = buildFullHtml(bodyHtml, true, newTheme)
+            markdownHtmlCache[tabId] = CachedMarkdown(
+                revision = currentRevision,
+                themeId = newTheme.id,
+                fontSizeSp = settingsStore.fontSizeSp,
+                html = fullHtml,
+                hasMermaid = true
+            )
+            webView.loadDataWithBaseURL("file:///android_asset/markdown/", fullHtml, "text/html", "UTF-8", null)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        destroyCachedWebViewNow()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            destroyCachedWebViewNow()
+        }
+    }
+
+    private fun destroyCachedWebViewNow() {
+        webViewDestroyRunnable?.let {
+            webViewDestroyHandler.removeCallbacks(it)
+            webViewDestroyRunnable = null
+        }
+        if (!isReaderOpen && readerWebView != null) {
+            readerWebView?.destroy()
+            readerWebView = null
+        }
     }
 }

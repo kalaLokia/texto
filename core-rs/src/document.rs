@@ -17,6 +17,7 @@ pub struct Document {
     language: Language,
     line_states: Vec<LexerState>,
     states_valid_up_to: usize,
+    revision: u64,
 }
 
 impl Default for Document {
@@ -38,6 +39,7 @@ impl Document {
             language: Language::PlainText,
             line_states: vec![LexerState::Normal; 1],
             states_valid_up_to: 1,
+            revision: 0,
         }
     }
 
@@ -56,6 +58,7 @@ impl Document {
             language: Language::PlainText,
             line_states: vec![LexerState::Normal; len_lines],
             states_valid_up_to: 0,
+            revision: 0,
         }
     }
 
@@ -87,6 +90,7 @@ impl Document {
             language,
             line_states: vec![LexerState::Normal; len_lines],
             states_valid_up_to: 0,
+            revision: 0,
         })
     }
 
@@ -122,6 +126,7 @@ impl Document {
         self.rope.insert(char_idx, text);
         self.undo_mgr.push_insert(char_idx, text);
         self.is_modified = true;
+        self.revision += 1;
 
         let inserted_utf16_len: usize = text.chars().map(|c| c.len_utf16()).sum();
         utf16_offset + inserted_utf16_len
@@ -148,6 +153,7 @@ impl Document {
             self.rope.remove(start_char..actual_end);
             self.undo_mgr.push_delete(start_char, &deleted_text);
             self.is_modified = true;
+            self.revision += 1;
         }
 
         utf16_offset
@@ -160,6 +166,7 @@ impl Document {
         }
         let char_cursor = self.undo_mgr.undo(&mut self.rope)?;
         self.is_modified = true;
+        self.revision += 1;
         self.states_valid_up_to = 0;
         Some(BufferUtils::char_idx_to_utf16_offset(
             &self.rope,
@@ -174,6 +181,7 @@ impl Document {
         }
         let char_cursor = self.undo_mgr.redo(&mut self.rope)?;
         self.is_modified = true;
+        self.revision += 1;
         self.states_valid_up_to = 0;
         Some(BufferUtils::char_idx_to_utf16_offset(
             &self.rope,
@@ -199,6 +207,10 @@ impl Document {
 
     pub fn rope(&self) -> &Rope {
         &self.rope
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Replace text range [utf16_start, utf16_end) with new_text.

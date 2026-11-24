@@ -7,6 +7,13 @@
     android:background="@color/page_background"
     android:orientation="vertical">
 
+    <!-- Main Editor Container (replaces with Reader when open) -->
+    <LinearLayout
+        android:id="@+id/mainEditorContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
     <!-- Top Header Bar (Spec Section 2: 48dp, edge-to-edge) -->
     <LinearLayout
         android:id="@+id/topBar"
@@ -425,5 +432,109 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:visibility="gone" />
+
+    </LinearLayout>
+
+    <!-- Reader Screen Container (Spec: full-screen layer replacing header, editor, status bar, and key row) -->
+    <LinearLayout
+        android:id="@+id/readerContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@color/page_background"
+        android:visibility="gone">
+
+        <!-- Reader Top Bar (48dp, Close X on left, title center/truncates, Edit pencil on right) -->
+        <LinearLayout
+            android:id="@+id/readerBar"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@color/surface"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+            <ImageView
+                android:id="@+id/btnReaderClose"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Close"
+                android:scaleType="centerInside"
+                android:padding="12dp"
+                android:src="@drawable/ic_close"
+                app:tint="@color/text_primary" />
+
+            <TextView
+                android:id="@+id/tvReaderTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="document.md"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnReaderTheme"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Switch theme"
+                android:scaleType="centerInside"
+                android:padding="12dp"
+                android:src="@drawable/ic_theme_light"
+                app:tint="@color/text_primary" />
+
+            <ImageView
+                android:id="@+id/btnReaderEdit"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Edit"
+                android:scaleType="centerInside"
+                android:padding="12dp"
+                android:src="@drawable/ic_mode_edit"
+                app:tint="@color/text_primary" />
+
+        </LinearLayout>
+
+        <View
+            android:id="@+id/readerDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/outline" />
+
+        <!-- Reader Content (holds placeholder in Step 1, WebView in Step 3) -->
+        <FrameLayout
+            android:id="@+id/readerContentContainer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/editor_background">
+
+            <TextView
+                android:id="@+id/tvReaderPlaceholder"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="Markdown Preview"
+                android:textColor="@color/text_muted"
+                android:textSize="16sp" />
+
+        </FrameLayout>
+
+    </LinearLayout>
 
 </LinearLayout>

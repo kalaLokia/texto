@@ -1017,3 +1017,43 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentConvertLi
         Ok(JNI_TRUE)
     })
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_markdownToHtml(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let html = with_doc_read(&mut env, handle, String::new(), |doc| {
+        Ok(crate::markdown::markdown_to_html(doc))
+    });
+    match env.new_string(html) {
+        Ok(s) => s.into_raw(),
+        Err(e) => {
+            throw_exception(&mut env, &format!("Failed to create markdown HTML string: {e:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetRevision(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jlong {
+    with_doc_read(&mut env, handle, 0i64, |doc| {
+        Ok(doc.revision() as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetByteLength(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jlong {
+    with_doc_read(&mut env, handle, 0i64, |doc| {
+        Ok(doc.rope().len_bytes() as jlong)
+    })
+}

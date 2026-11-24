@@ -54,6 +54,28 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 - Tokenization executed strictly on visible viewport lines with line-state caching.
 - Themes: **Light**, **Dark**, **AMOLED Black**, and **Follow System**.
 
+### 📖 Mobile Markdown Reader (with Offline Mermaid)
+- **Full-Screen Reader:** Read `.md` and `.markdown` documents in an elegant, mobile-optimized typography layout.
+- **Intuitive Entry Points:**
+  - **Long-press on Eye Toggle:** Long press the View segment while viewing an eligible Markdown file (with haptic tick) to open the Reader.
+  - **Overflow Menu:** Tap `"Read as Markdown"` at the top of the overflow menu's action group (works across Edit, View, and Read-Only files).
+  - **Live Buffer Support:** Opening from Edit mode renders live unsaved edits immediately while hiding the virtual keyboard.
+- **Dedicated Container Scrolling:**
+  - Tables (`.tbl`), fenced code blocks (`.code`), and Mermaid diagrams (`.mermaid`) scroll horizontally in dedicated containers with `-webkit-overflow-scrolling: touch` and subtle edge fades, ensuring the main document never scrolls sideways.
+- **Dedicated Dark / Light Reader Theme Toggle:**
+  - Instant theme switcher in the Reader top bar (Sun / Moon icon) to toggle between Dark and Light reading modes on the fly.
+  - Reader-specific: changes only the Markdown reading surface and Reader bar without modifying the underlying editor theme or app settings.
+- **Offline Mermaid Integration:**
+  - Bundled offline `mermaid.min.js` renders diagrams at natural size without any network access.
+  - Resilient error handling: syntax errors in diagrams render a clean `"Diagram error: <message>"` notice with the source, keeping the rest of the page intact.
+- **Seamless State & Scroll Restoration:**
+  - Exiting the Reader (via Close button, Android Back button, or system back gesture) restores the exact tab, mode, scroll position, cursor offset, and selection bounds.
+  - In-memory per-tab scroll memory resumes reading position if document revision is unchanged.
+  - Fast-path Edit button switches directly to editing mode.
+- **Sandboxed Security & Zero White Flash:**
+  - Sandboxed WebView with file/content access disabled, network loads blocked, and external links routed via system browser.
+  - Background color is injected from the active editor theme before loading, preventing white flashes in Dark and AMOLED Black modes.
+
 ### 📄 Encoding & Line Endings
 - Encoding detection and conversion for **UTF-8**, **UTF-16 LE**, **UTF-16 BE**, and **Latin-1 (Windows-1252)**.
 - Reopen files with a selected encoding or convert in-place.
@@ -189,10 +211,12 @@ texto/
 ├── app/                        # Android application module (Kotlin)
 │   ├── src/
 │   │   ├── main/
+│   │   │   ├── assets/markdown/ # md.html, md.css, and offline mermaid.min.js
 │   │   │   ├── java/xyz/kalalokia/texto/
 │   │   │   │   ├── core/       # JNI declarations (NativeLib) and DocumentWrapper
 │   │   │   │   ├── data/       # TabManager, DraftStore, SettingsStore, RecentFilesStore
 │   │   │   │   ├── editor/     # EditorView, GutterRenderer, InputConnectionImpl, ExtraKeyRow
+│   │   │   │   ├── markdown/   # MarkdownHtmlRenderer and theme injection
 │   │   │   │   ├── theme/      # EditorTheme semantic color definitions
 │   │   │   │   └── ui/         # MainActivity, SettingsActivity, KeyRowCustomizerActivity
 │   │   │   └── res/            # Layouts, vector drawables, themes, and colors
@@ -206,6 +230,7 @@ texto/
 │       ├── lib.rs              # Crate root
 │       ├── document.rs         # Document struct, ropey integration, metadata
 │       ├── buffer.rs           # Buffer operations, line & offset conversions
+│       ├── markdown.rs         # pulldown-cmark pipeline with custom event mapping
 │       ├── undo.rs             # Undo/Redo stack with time-proximity grouping
 │       ├── search.rs           # Regex and plain search engine
 │       ├── syntax.rs           # Hand-written line-based lexers

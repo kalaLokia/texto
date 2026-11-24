@@ -164,6 +164,21 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var hasShownMarkdownHint: Boolean
+        get() = storage.getBoolean(KEY_HAS_SHOWN_MARKDOWN_HINT, false)
+        set(value) {
+            storage.putBoolean(KEY_HAS_SHOWN_MARKDOWN_HINT, value)
+        }
+
+    var readerTheme: String?
+        get() {
+            val v = storage.getString(KEY_READER_THEME, "")
+            return if (v.isEmpty()) null else v
+        }
+        set(value) {
+            storage.putString(KEY_READER_THEME, value ?: "")
+        }
+
     var tabWidth: Int
         get() = storage.getInt(KEY_TAB_WIDTH, 4)
         set(value) {
@@ -226,6 +241,8 @@ class SettingsStore(private val storage: SettingsStorage) {
         const val KEY_TAB_STRIP_ENABLED = "tab_strip_enabled"
 
         const val KEY_OPEN_IN_VIEW_MODE = "open_in_view_mode"
+        const val KEY_HAS_SHOWN_MARKDOWN_HINT = "has_shown_markdown_hint"
+        const val KEY_READER_THEME = "reader_theme"
         const val KEY_TAB_WIDTH = "tab_width"
         const val KEY_USE_SPACES_FOR_TAB = "use_spaces_for_tab"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
