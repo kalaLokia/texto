@@ -1,11 +1,11 @@
 package xyz.kalalokia.texto.editor
 
-import android.os.Build
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.TextAttribute
 import xyz.kalalokia.texto.core.DocumentWrapper
 import kotlin.math.max
 import kotlin.math.min
@@ -45,37 +45,54 @@ class InputConnectionImpl(
 
         if (doc.isReadOnly()) return false
 
-        val textStr = text.toString()
-        val docLen = doc.getUtf16Length()
+        val composing = composingStart >= 0 && composingEnd >= composingStart
+        val start = if (composing) composingStart else selectionManager.minOffset
+        val end = if (composing) composingEnd else selectionManager.maxOffset
+        return commitRange(doc, start, end, text, newCursorPosition)
+    }
+
+    // Android 14+ IMEs can replace just a suffix without setting a composing span.
+    // BaseInputConnection would write to its own Editable instead of our document.
+    override fun replaceText(
+        start: Int,
+        end: Int,
+        text: CharSequence,
+        newCursorPosition: Int,
+        textAttribute: TextAttribute?
+    ): Boolean {
+        val doc = document ?: return false
+        if (!editorView.isEditable || doc.isReadOnly() || start < 0 || end < 0) return false
+        return commitRange(doc, min(start, end), max(start, end), text, newCursorPosition)
+    }
+
+    private fun commitRange(
+        doc: DocumentWrapper,
+        start: Int,
+        end: Int,
+        text: CharSequence,
+        newCursorPosition: Int
+    ): Boolean {
+        val length = doc.getUtf16Length()
+        val from = start.coerceAtMost(length)
+        val to = end.coerceAtMost(length)
+        val replacement = text.toString()
 
         doc.beginUndoGroup()
-        if (composingStart >= 0 && composingEnd >= composingStart) {
-            val validStart = composingStart.coerceIn(0, docLen)
-            val len = (composingEnd - composingStart).coerceIn(0, docLen - validStart)
-            if (len > 0) {
-                doc.delete(validStart, len)
-            }
-            selectionManager.setCursor(validStart, doc.getUtf16Length())
-            composingStart = -1
-            composingEnd = -1
-        } else if (selectionManager.hasSelection) {
-            val start = selectionManager.minOffset
-            val len = selectionManager.length
-            doc.delete(start, len)
-            selectionManager.setCursor(start, doc.getUtf16Length())
+        try {
+            if (to > from) doc.delete(from, to - from)
+            if (replacement.isNotEmpty()) doc.insert(from, replacement)
+        } finally {
+            doc.endUndoGroup()
         }
 
-        val insertOffset = selectionManager.cursorOffset
-        doc.insert(insertOffset, textStr)
-        val finalCursor = if (newCursorPosition > 0) {
-            (insertOffset + textStr.length) + (newCursorPosition - 1)
+        composingStart = -1
+        composingEnd = -1
+        val cursor = if (newCursorPosition > 0) {
+            from + replacement.length + (newCursorPosition - 1)
         } else {
-            insertOffset + newCursorPosition
-        }.coerceIn(0, doc.getUtf16Length())
-        selectionManager.setCursor(finalCursor, doc.getUtf16Length())
-        doc.endUndoGroup()
-
-        editorView.onComposingRegionChanged(-1, -1)
+            from + newCursorPosition
+        }
+        selectionManager.setCursor(cursor, doc.getUtf16Length())
         editorView.onTextOrSelectionChanged()
         return true
     }

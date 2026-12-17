@@ -6,6 +6,8 @@ import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
+import xyz.kalalokia.texto.core.DocumentWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.InputConnectionImpl
@@ -19,6 +21,59 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class EditorPadDeepQAInstrumentedTest {
+
+    @Test
+    @SdkSuppress(minSdkVersion = 34)
+    fun testGboardRangeReplacement() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                DocumentWrapper.createEmpty().use { doc ->
+                    val view = EditorView(activity)
+                    view.document = doc
+                    val ic = view.onCreateInputConnection(EditorInfo()) as InputConnectionImpl
+                    fun contents() = doc.getTextSlice(0, doc.getUtf16Length())
+
+                    // Gboard keeps the common prefix and replaces only the suffix.
+                    for (letter in "devloper") ic.commitText(letter.toString(), 1)
+                    assertTrue(ic.replaceText(3, 8, "eloper ", 1, null))
+                    assertEquals("developer ", contents())
+                    assertEquals(10, view.selectionManager.cursorOffset)
+                    assertTrue(view.undo())
+                    assertEquals("devloper", contents())
+                    assertTrue(view.redo())
+                    assertEquals("developer ", contents())
+                    assertTrue(ic.commitText("next", 1))
+                    assertEquals("developer next", contents())
+                }
+            }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 34)
+    fun testReplacementUsesExplicitUtf16RangeAndRespectsViewMode() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                DocumentWrapper.createEmpty().use { doc ->
+                    val view = EditorView(activity)
+                    view.document = doc
+                    val ic = view.onCreateInputConnection(EditorInfo()) as InputConnectionImpl
+                    val prefix = "😀 café "
+                    ic.commitText(prefix + "tehhr, 世界", 1)
+                    ic.setComposingRegion(0, 2)
+                    ic.setSelection(0, 2)
+                    assertTrue(ic.replaceText(prefix.length + 5, prefix.length, "the", 0, null))
+                    assertEquals(prefix + "the, 世界", doc.getTextSlice(0, doc.getUtf16Length()))
+                    assertEquals(prefix.length, view.selectionManager.cursorOffset)
+                    assertFalse(ic.hasComposingText)
+                    assertFalse(view.selectionManager.hasSelection)
+                    view.isEditable = false
+                    assertFalse(ic.replaceText(0, 2, "lost", 1, null))
+                    assertEquals(prefix + "the, 世界", doc.getTextSlice(0, doc.getUtf16Length()))
+                }
+            }
+        }
+    }
 
     @Test
     fun testKeyboardSuggestionsInputTypeConfiguration() {
