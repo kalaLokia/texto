@@ -71,8 +71,146 @@ impl SearchEngine {
             .map_err(|e| e.to_string())
     }
 
-    /// Find matches in the given rope up to `max_matches`.
-    /// Matches are returned in ascending order as UTF-16 offset ranges.
+    // Windows overlap by the maximum possible match plus assertion context.
+    // When byte width is unbounded, use the maximum number of line breaks.
+    fn max_lf(hir: &regex_syntax::hir::Hir) -> Option<usize> {
+        use regex_syntax::hir::{Class, HirKind};
+        match hir.kind() {
+            HirKind::Literal(lit) => Some(lit.0.iter().filter(|&&b| b == b'\n').count()),
+            HirKind::Class(Class::Unicode(c)) => Some(usize::from(
+                c.iter().any(|r| r.start() <= '\n' && r.end() >= '\n'),
+            )),
+            HirKind::Class(Class::Bytes(c)) => Some(usize::from(
+                c.iter().any(|r| r.start() <= b'\n' && r.end() >= b'\n'),
+            )),
+            HirKind::Repetition(r) => match Self::max_lf(&r.sub)? {
+                0 => Some(0),
+                n => n.checked_mul(r.max? as usize),
+            },
+            HirKind::Alternation(subs) => subs
+                .iter()
+                .try_fold(0, |n, h| Some(n.max(Self::max_lf(h)?))),
+            kind => kind
+                .subs()
+                .iter()
+                .try_fold(0usize, |n, h| n.checked_add(Self::max_lf(h)?)),
+        }
+    }
+
+    fn scan(
+        rope: &Rope,
+        query: &str,
+        options: &SearchOptions,
+        flag: Option<&AtomicBool>,
+        mut visit: impl FnMut(usize, usize, &Regex, &str, usize) -> Result<bool, String>,
+    ) -> Result<bool, String> {
+        const STEP: usize = 128 * 1024;
+        let cancelled = || flag.is_some_and(|c| c.load(Ordering::Relaxed));
+        if cancelled() || query.is_empty() {
+            return Ok(false);
+        }
+        let re = Self::build_regex(query, options)?;
+        let (width, max_lf) = if options.is_regex {
+            let hir = regex_syntax::ParserBuilder::new()
+                .case_insensitive(!options.match_case)
+                .build()
+                .parse(query)
+                .map_err(|e| e.to_string())?;
+            (hir.properties().maximum_len(), Self::max_lf(&hir))
+        } else {
+            (Some(query.len().saturating_mul(4)), None)
+        };
+        let len = rope.len_bytes();
+        let boundary = |byte: usize| rope.char_to_byte(rope.byte_to_char(byte.min(len)));
+        let mut text = String::new();
+        let mut base = 0;
+        let mut next = 0;
+        let mut previous_end = None;
+        loop {
+            if cancelled() {
+                return Ok(false);
+            }
+            let mut stop = boundary(base + STEP);
+            let left = boundary(base.saturating_sub(4));
+            let mut right = len;
+            if let Some(bytes) = width {
+                right = boundary(stop.saturating_add(bytes).saturating_add(8));
+            } else if let Some(mut remaining) = max_lf {
+                let mut offset = stop;
+                'lines: for chunk in rope.byte_slice(stop..).chunks() {
+                    if cancelled() {
+                        return Ok(false);
+                    }
+                    for (i, _) in chunk.match_indices('\n') {
+                        if remaining == 0 {
+                            if max_lf == Some(0) {
+                                stop = offset + i + 1;
+                            }
+                            right = boundary(offset + i + 8);
+                            break 'lines;
+                        }
+                        remaining -= 1;
+                    }
+                    offset += chunk.len();
+                }
+            }
+            // Once the window reaches EOF there is no undecidable suffix.
+            if right == len {
+                stop = len;
+            }
+            // Never silently truncate a match that can span arbitrary lines.
+            if right - left > 128 * 1024 * 1024 {
+                return Err(
+                    "Pattern needs more than 128 MiB of search space. Limit its repetition.".into(),
+                );
+            }
+            text.clear();
+            text.try_reserve_exact(right - left)
+                .map_err(|_| "Insufficient memory for search")?;
+            for chunk in rope.byte_slice(left..right).chunks() {
+                if cancelled() {
+                    return Ok(false);
+                }
+                text.push_str(chunk);
+            }
+            next = next.max(base);
+            while next <= right {
+                if cancelled() {
+                    return Ok(false);
+                }
+                let Some(m) = re.find_at(&text, next - left) else {
+                    break;
+                };
+                let (a, b) = (left + m.start(), left + m.end());
+                if a >= stop && stop < len {
+                    break;
+                }
+                next = if m.is_empty() {
+                    b + text[m.end()..].chars().next().map_or(1, char::len_utf8)
+                } else {
+                    b
+                };
+                // Match regex::find_iter's suppression of adjacent empty matches.
+                if m.is_empty() && previous_end == Some(b) {
+                    continue;
+                }
+                previous_end = Some(b);
+                if options.whole_word
+                    && !Self::is_whole_word(rope, rope.byte_to_char(a), rope.byte_to_char(b))
+                {
+                    continue;
+                }
+                if !visit(a, b, &re, &text, m.start())? {
+                    return Ok(!cancelled());
+                }
+            }
+            if stop == len {
+                return Ok(!cancelled());
+            }
+            base = stop;
+        }
+    }
+
     pub fn find_matches(
         rope: &Rope,
         query: &str,
@@ -80,97 +218,32 @@ impl SearchEngine {
         max_matches: usize,
         cancel_flag: Option<&AtomicBool>,
     ) -> Result<Vec<SearchMatch>, String> {
-        if query.is_empty() || max_matches == 0 {
-            return Ok(Vec::new());
-        }
-
-        let re = Self::build_regex(query, options)?;
         let mut matches = Vec::new();
-
-        let query_has_newlines = query.contains('\n')
-            || (options.is_regex && (query.contains("\\n") || query.contains("\\r")));
-        let is_large_file = rope.len_bytes() > 4 * 1024 * 1024;
-
-        if !query_has_newlines && is_large_file {
-            // Stream line-by-line for large files to avoid 100MB buffer allocations
-            for line_idx in 0..rope.len_lines() {
-                if let Some(flag) = cancel_flag {
-                    if flag.load(Ordering::Relaxed) {
-                        break;
-                    }
-                }
-
-                let line_slice = rope.line(line_idx);
-                let line_str = line_slice.to_string();
-                let line_start_char = rope.line_to_char(line_idx);
-
-                for mat in re.find_iter(&line_str) {
-                    let byte_start = mat.start();
-                    let byte_end = mat.end();
-
-                    let char_start_in_line = line_str[..byte_start].chars().count();
-                    let match_char_len = line_str[byte_start..byte_end].chars().count();
-
-                    let match_start_char = line_start_char + char_start_in_line;
-                    let match_end_char = match_start_char + match_char_len;
-
-                    if options.whole_word
-                        && !Self::is_whole_word(rope, match_start_char, match_end_char)
-                    {
-                        continue;
-                    }
-
-                    let start_utf16 = rope.char_to_utf16_cu(match_start_char);
-                    let end_utf16 = rope.char_to_utf16_cu(match_end_char);
-
-                    matches.push(SearchMatch {
-                        start_utf16,
-                        end_utf16,
-                    });
-
-                    if matches.len() >= max_matches {
-                        return Ok(matches);
-                    }
-                }
-            }
-        } else {
-            // Contiguous search over full text (handles multiline regex or normal-sized documents)
-            let full_text = rope.to_string();
-
-            for mat in re.find_iter(&full_text) {
-                if let Some(flag) = cancel_flag {
-                    if flag.load(Ordering::Relaxed) {
-                        break;
-                    }
-                }
-
-                let byte_start = mat.start();
-                let byte_end = mat.end();
-
-                let match_start_char = full_text[..byte_start].chars().count();
-                let match_char_len = full_text[byte_start..byte_end].chars().count();
-                let match_end_char = match_start_char + match_char_len;
-
-                if options.whole_word
-                    && !Self::is_whole_word(rope, match_start_char, match_end_char)
-                {
-                    continue;
-                }
-
-                let start_utf16 = rope.char_to_utf16_cu(match_start_char);
-                let end_utf16 = rope.char_to_utf16_cu(match_end_char);
-
-                matches.push(SearchMatch {
-                    start_utf16,
-                    end_utf16,
-                });
-
-                if matches.len() >= max_matches {
-                    break;
-                }
-            }
+        if max_matches == 0 {
+            return Ok(matches);
         }
-
+        let mut last_byte = 0;
+        let mut last_offset = 0;
+        if !Self::scan(rope, query, options, cancel_flag, |a, b, _, text, start| {
+            let left = a - start;
+            // Count nearby matches incrementally. Jump over long gaps via Ropey.
+            let mut utf16 = |byte: usize| {
+                last_offset = if last_byte >= left && byte - last_byte <= 256 {
+                    last_offset + text[last_byte - left..byte - left].encode_utf16().count()
+                } else {
+                    rope.char_to_utf16_cu(rope.byte_to_char(byte))
+                };
+                last_byte = byte;
+                last_offset
+            };
+            matches.push(SearchMatch {
+                start_utf16: utf16(a),
+                end_utf16: utf16(b),
+            });
+            Ok(matches.len() < max_matches)
+        })? {
+            matches.clear();
+        }
         Ok(matches)
     }
 
@@ -189,7 +262,7 @@ impl SearchEngine {
             let rope = doc.rope();
             let start_char = BufferUtils::utf16_offset_to_char_idx(rope, match_start_utf16);
             let end_char = BufferUtils::utf16_offset_to_char_idx(rope, match_end_utf16);
-            if start_char >= end_char || end_char > rope.len_chars() {
+            if start_char > end_char || end_char > rope.len_chars() {
                 return Err("Invalid match range".to_string());
             }
             rope.slice(start_char..end_char).to_string()
@@ -206,8 +279,7 @@ impl SearchEngine {
         Ok(new_text)
     }
 
-    /// Replaces all matches in the document within a single atomic undo transaction.
-    /// Returns the number of replacements made.
+    /// Stream into a private rope. No match list or per-occurrence undo entries.
     pub fn replace_all(
         doc: &mut Document,
         query: &str,
@@ -215,40 +287,57 @@ impl SearchEngine {
         options: &SearchOptions,
         cancel_flag: Option<&AtomicBool>,
     ) -> Result<usize, String> {
-        let matches = Self::find_matches(doc.rope(), query, options, usize::MAX, cancel_flag)?;
-        if matches.is_empty() {
+        if doc.is_read_only() {
             return Ok(0);
         }
-
-        let re = if options.is_regex {
-            Some(Self::build_regex(query, options)?)
-        } else {
-            None
-        };
-
-        let count = matches.len();
-
-        doc.begin_undo_group();
-
-        // Iterate in reverse order so earlier offsets are not perturbed
-        for m in matches.into_iter().rev() {
-            let matched_text = {
-                let rope = doc.rope();
-                let start_char = BufferUtils::utf16_offset_to_char_idx(rope, m.start_utf16);
-                let end_char = BufferUtils::utf16_offset_to_char_idx(rope, m.end_utf16);
-                rope.slice(start_char..end_char).to_string()
-            };
-
-            let new_text = if let Some(ref r) = re {
-                r.replace(&matched_text, replacement).to_string()
-            } else {
-                replacement.to_string()
-            };
-
-            doc.replace_utf16(m.start_utf16, m.end_utf16, &new_text);
+        let rope = doc.rope();
+        let mut result = Rope::new();
+        let mut output = ropey::RopeBuilder::new();
+        let mut count = 0;
+        let mut cursor = 0;
+        let mut expanded = String::new();
+        let cancelled = || cancel_flag.is_some_and(|c| c.load(Ordering::Relaxed));
+        let complete = Self::scan(
+            rope,
+            query,
+            options,
+            cancel_flag,
+            |a, b, re, text, start| {
+                // Share long unchanged ranges with undo. Build dense edits in batches.
+                if a - cursor >= 8192 {
+                    result.append(std::mem::take(&mut output).finish());
+                    result.append(Rope::from(rope.byte_slice(cursor..a)));
+                } else if a > cursor {
+                    if start >= a - cursor {
+                        output.append(&text[start - (a - cursor)..start]);
+                    } else {
+                        for chunk in rope.byte_slice(cursor..a).chunks() {
+                            output.append(chunk);
+                        }
+                    }
+                }
+                if options.is_regex && replacement.contains('$') {
+                    expanded.clear();
+                    re.captures_at(text, start)
+                        .ok_or("Missing capture")?
+                        .expand(replacement, &mut expanded);
+                    output.append(&expanded);
+                } else {
+                    output.append(replacement);
+                }
+                cursor = b;
+                count += 1;
+                Ok(true)
+            },
+        )?;
+        if !complete || count == 0 {
+            return Ok(0);
         }
-
-        doc.end_undo_group();
+        result.append(output.finish());
+        result.append(Rope::from(rope.byte_slice(cursor..)));
+        if cancelled() || !doc.publish_replacement(doc.revision(), result) {
+            return Ok(0);
+        }
         Ok(count)
     }
 }
@@ -381,5 +470,78 @@ mod tests {
         let matches =
             SearchEngine::find_matches(&rope, "one", &options, 10, Some(&cancel)).unwrap();
         assert_eq!(matches.len(), 0);
+    }
+
+    #[test]
+    fn windows_preserve_offsets_boundaries_and_anchors() {
+        let text = format!("{}😀a\nb {}\nend", "z".repeat(131067), "γ".repeat(80000));
+        let rope = Rope::from_str(&text);
+        let opts = SearchOptions {
+            is_regex: true,
+            ..Default::default()
+        };
+        for q in [
+            r"😀a\nb",
+            r"(?m)^b|end$",
+            r"z{4}😀",
+            r"γ+|z+",
+            r"\b",
+            r"(?s)a.*end",
+            r"\A|\z",
+        ] {
+            let expected: Vec<_> = SearchEngine::build_regex(q, &opts)
+                .unwrap()
+                .find_iter(&text)
+                .map(|m| SearchMatch {
+                    start_utf16: text[..m.start()].encode_utf16().count(),
+                    end_utf16: text[..m.end()].encode_utf16().count(),
+                })
+                .collect();
+            assert_eq!(
+                SearchEngine::find_matches(&rope, q, &opts, 1000, None).unwrap(),
+                expected,
+                "{q}"
+            );
+        }
+    }
+
+    #[test]
+    fn zero_width_and_captures_beyond_display_limit() {
+        let mut doc = Document::from_text(&"a7\n".repeat(1500));
+        let opts = SearchOptions {
+            is_regex: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            SearchEngine::replace_all(&mut doc, r"(?m)^(a)(\d)", "$2$1", &opts, None).unwrap(),
+            1500
+        );
+        assert_eq!(doc.to_string(), "7a\n".repeat(1500));
+        assert_eq!(
+            SearchEngine::replace_all(&mut doc, r"\b", "!", &opts, None).unwrap(),
+            3000
+        );
+        assert_eq!(doc.to_string(), "!7a!\n".repeat(1500));
+        doc.undo();
+        doc.undo();
+        assert_eq!(doc.to_string(), "a7\n".repeat(1500));
+    }
+
+    #[test]
+    fn cancelled_or_stale_replacement_keeps_history() {
+        let mut doc = Document::from_text("abc");
+        let cancel = AtomicBool::new(true);
+        assert_eq!(
+            SearchEngine::replace_all(&mut doc, "a", "x", &Default::default(), Some(&cancel))
+                .unwrap(),
+            0
+        );
+        assert!(!doc.can_undo());
+        let rev = doc.revision();
+        doc.insert_utf16(3, "!");
+        assert!(!doc.publish_replacement(rev, Rope::from_str("xyz")));
+        assert_eq!(doc.to_string(), "abc!");
+        doc.undo();
+        assert_eq!(doc.to_string(), "abc");
     }
 }

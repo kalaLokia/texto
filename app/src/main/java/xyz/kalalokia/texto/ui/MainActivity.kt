@@ -57,7 +57,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.core.DocumentWrapper
-import xyz.kalalokia.texto.core.NativeLib
 import xyz.kalalokia.texto.core.LatestTask
 import xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer
 import xyz.kalalokia.texto.data.CloseAction
@@ -734,6 +733,9 @@ class MainActivity : AppCompatActivity() {
             hideFindBar()
         }
 
+        etReplaceQuery.doAfterTextChanged {
+            if (replacing) requestSearch(currentSearch(), null)
+        }
         etFindQuery.doAfterTextChanged {
             if (isFindBarOpen) {
                 executeSearch()
@@ -1951,6 +1953,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun hideFindBar() {
+        cancelSearch()
         isFindBarOpen = false
         findReplaceBar.visibility = View.GONE
         editorView.searchMatches = emptyList()
@@ -1961,70 +1964,115 @@ class MainActivity : AppCompatActivity() {
         editorView.requestFocus()
     }
 
+    private data class SearchKey(
+        val document: DocumentWrapper, val revision: Long, val query: String,
+        val matchCase: Boolean, val wholeWord: Boolean, val regex: Boolean
+    )
+
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private val searchWorker = LatestTask(searchHandler::post)
+    private var searchSnapshot: DocumentWrapper? = null
+    private var searchKey: SearchKey? = null
+    private var replacing = false
+    internal var searchPending = false
+        private set
+
+    private fun currentSearch(): SearchKey? {
+        if (!isFindBarOpen) return null
+        val doc = tabManager.activeTab?.document?.takeIf { it.isValid } ?: return null
+        val query = etFindQuery.text.toString().ifEmpty { return null }
+        return SearchKey(doc, doc.getRevision(), query, searchMatchCase, searchWholeWord, searchIsRegex)
+    }
+
+    private fun cancelSearch() {
+        searchHandler.removeCallbacksAndMessages(null)
+        searchWorker.cancel()
+        searchSnapshot?.let {
+            it.cancelSearch()
+            it.close()
+        }
+        searchSnapshot = null
+        searchKey = null
+        searchPending = false
+        replacing = false
+    }
+
     fun executeSearch() {
-        val currentDoc = tabManager.activeTab?.document
-        if (currentDoc == null || !currentDoc.isValid) {
-            tvMatchCount.text = "0/0"
-            editorView.searchMatches = emptyList()
-            editorView.activeSearchMatchIndex = -1
-            return
-        }
+        val key = currentSearch()
+        if (key != null && key == searchKey) return
+        requestSearch(key, null)
+    }
 
-        val query = etFindQuery.text.toString()
-
-        if (searchIsRegex && query.isNotEmpty()) {
-            val error = NativeLib.validateSearchRegex(query, searchMatchCase)
-            if (error != null) {
-                tvRegexError.text = error
-                tvRegexError.visibility = View.VISIBLE
-                etFindQuery.setBackgroundResource(R.drawable.bg_search_input_error)
-                tvMatchCount.text = "0"
-                currentMatches = emptyList()
-                currentMatchIndex = -1
-                editorView.searchMatches = emptyList()
-                editorView.activeSearchMatchIndex = -1
-                return
-            }
-        }
-
+    private fun requestSearch(key: SearchKey?, replacement: String?) {
+        cancelSearch()
+        currentMatches = emptyList()
+        currentMatchIndex = -1
+        editorView.searchMatches = emptyList()
+        editorView.activeSearchMatchIndex = -1
         tvRegexError.visibility = View.GONE
         etFindQuery.setBackgroundResource(R.drawable.bg_search_input)
-
-        if (query.isEmpty()) {
-            tvMatchCount.text = "0/0"
-            currentMatches = emptyList()
-            currentMatchIndex = -1
-            editorView.searchMatches = emptyList()
-            editorView.activeSearchMatchIndex = -1
-            return
-        }
-
-        val matches = currentDoc.findMatches(
-            query = query,
-            matchCase = searchMatchCase,
-            wholeWord = searchWholeWord,
-            isRegex = searchIsRegex,
-            maxMatches = 1000
-        )
-
-        currentMatches = matches
-        if (matches.isEmpty()) {
-            tvMatchCount.text = "0"
-            currentMatchIndex = -1
-            editorView.searchMatches = emptyList()
-            editorView.activeSearchMatchIndex = -1
-        } else {
-            if (currentMatchIndex < 0 || currentMatchIndex >= matches.size) {
-                currentMatchIndex = 0
+        tvMatchCount.text = if (key == null) "0/0" else "…"
+        if (key == null) return
+        searchKey = key
+        searchPending = true
+        replacing = replacement != null
+        // Coalesce typing, but dispatch an explicit Replace All immediately.
+        searchHandler.postDelayed({
+            if (key != currentSearch()) {
+                executeSearch()
+                return@postDelayed
             }
-            tvMatchCount.text = "${currentMatchIndex + 1}/${matches.size}"
-            editorView.searchMatches = matches
-            editorView.activeSearchMatchIndex = currentMatchIndex
-            editorView.scrollToMatch(matches[currentMatchIndex])
-        }
+            val snapshot = key.document.forkDraft()
+            searchSnapshot = snapshot
+            searchWorker.submit({
+                if (replacement == null) {
+                    snapshot.findMatches(key.query, key.matchCase, key.wholeWord, key.regex, 1000) to 0
+                } else {
+                    emptyList<DocumentWrapper.Match>() to snapshot.replaceAll(
+                        key.query, replacement, key.matchCase, key.wholeWord, key.regex
+                    )
+                }
+            }) { result ->
+                searchSnapshot = null
+                searchPending = false
+                replacing = false
+                snapshot.use {
+                    if (key != currentSearch()) {
+                        executeSearch()
+                        return@submit
+                    }
+                    val (matches, count) = result.getOrElse { error ->
+                        tvRegexError.text = error.message ?: "Search failed"
+                        tvRegexError.visibility = View.VISIBLE
+                        etFindQuery.setBackgroundResource(R.drawable.bg_search_input_error)
+                        tvMatchCount.text = "0"
+                        return@submit
+                    }
+                    if (replacement != null) {
+                        val message = when {
+                            count == 0 -> "No matches found"
+                            !editorView.isEditable || tabManager.activeTab?.isReadOnly != false ||
+                                !key.document.publishReplacement(key.revision, snapshot) -> "Document changed. Replace All cancelled."
+                            else -> {
+                                editorView.onTextOrSelectionChanged()
+                                "Replaced $count occurrences"
+                            }
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        if (searchKey == key) requestSearch(currentSearch(), null)
+                    } else {
+                        currentMatches = matches
+                        editorView.searchMatches = matches
+                        tvMatchCount.text = "0"
+                        if (matches.isNotEmpty()) findNext()
+                    }
+                }
+            }
+        }, if (replacement == null) 100L else 0L)
     }
 
     fun findNext() {
+        if (searchKey != currentSearch()) return executeSearch()
         if (currentMatches.isEmpty()) return
         currentMatchIndex = (currentMatchIndex + 1) % currentMatches.size
         tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
@@ -2033,6 +2081,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun findPrev() {
+        if (searchKey != currentSearch()) return executeSearch()
         if (currentMatches.isEmpty()) return
         currentMatchIndex = (currentMatchIndex - 1 + currentMatches.size) % currentMatches.size
         tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
@@ -2041,8 +2090,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun replaceActive() {
+        if (searchKey != currentSearch()) return executeSearch()
         val currentTab = tabManager.activeTab ?: return
-        if (currentTab.isReadOnly) {
+        if (!editorView.isEditable || currentTab.isReadOnly || currentTab.document.isReadOnly()) {
             Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
             return
         }
@@ -2073,31 +2123,12 @@ class MainActivity : AppCompatActivity() {
 
     fun replaceAllMatches() {
         val currentTab = tabManager.activeTab ?: return
-        if (currentTab.isReadOnly) {
+        if (!editorView.isEditable || currentTab.isReadOnly || currentTab.document.isReadOnly()) {
             Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
             return
         }
-        val query = etFindQuery.text.toString()
-        if (query.isEmpty()) return
-        val replacement = etReplaceQuery.text.toString()
-
-        val count = currentTab.document.replaceAll(
-            query = query,
-            replacement = replacement,
-            matchCase = searchMatchCase,
-            wholeWord = searchWholeWord,
-            isRegex = searchIsRegex
-        )
-
-        if (count > 0) {
-            editorView.onTextOrSelectionChanged()
-            updateTitleUI()
-            updateStatusUI()
-            Toast.makeText(this, "Replaced $count occurrences", Toast.LENGTH_SHORT).show()
-            executeSearch()
-        } else {
-            Toast.makeText(this, "No matches found", Toast.LENGTH_SHORT).show()
-        }
+        val key = currentSearch() ?: return
+        requestSearch(key, etReplaceQuery.text.toString())
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -2254,6 +2285,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelSearch()
+        searchWorker.close()
         fileTasks.close()
         readerRequest++
         readerWorker.close()

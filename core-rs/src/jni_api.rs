@@ -760,6 +760,37 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_validateSearchReg
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_cancelSearch(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    with_document(&mut env, handle, (), |entry| {
+        entry
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_publishReplacement(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    revision: jlong,
+    prepared: jlong,
+) -> jboolean {
+    let Some(next) = with_doc_read(&mut env, prepared, None, |doc| Ok(Some(doc.rope().clone())))
+    else {
+        return JNI_FALSE;
+    };
+    with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        Ok(doc.publish_replacement(revision as u64, next) as jboolean)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches(
     mut env: JNIEnv,
     _class: JClass,
@@ -790,8 +821,19 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches
         max_matches as usize
     };
 
-    let flat_ranges = with_snapshot(&mut env, handle, Vec::new(), move |doc| {
-        let matches = SearchEngine::find_matches(&doc.rope, &query_str, &options, limit, None)?;
+    let flat_ranges = with_document(&mut env, handle, Vec::new(), move |entry| {
+        let doc = entry
+            .document
+            .read()
+            .map_err(|_| "Document lock poisoned")?
+            .snapshot();
+        let matches = SearchEngine::find_matches(
+            &doc.rope,
+            &query_str,
+            &options,
+            limit,
+            Some(&entry.cancelled),
+        )?;
         let mut flat = Vec::with_capacity(matches.len() * 2);
         for m in matches {
             flat.push(m.start_utf16 as i32);
@@ -856,14 +898,11 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceMatc
         )
     });
 
-    if result.is_empty() {
-        std::ptr::null_mut()
-    } else {
-        match env.new_string(result) {
-            Ok(js) => js.into_raw(),
-            Err(_) => std::ptr::null_mut(),
-        }
+    // An empty replacement is a successful deletion.
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
     }
+    env.new_string(result).map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
 
 #[unsafe(no_mangle)]
@@ -898,8 +937,18 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceAll(
         is_regex: is_regex == JNI_TRUE,
     };
 
-    let count = with_doc_write(&mut env, handle, 0, move |doc| {
-        SearchEngine::replace_all(doc, &query_str, &rep_str, &options, None)
+    let count = with_document(&mut env, handle, 0, move |entry| {
+        let mut doc = entry
+            .document
+            .write()
+            .map_err(|_| "Document lock poisoned")?;
+        SearchEngine::replace_all(
+            &mut doc,
+            &query_str,
+            &rep_str,
+            &options,
+            Some(&entry.cancelled),
+        )
     });
 
     count as jint

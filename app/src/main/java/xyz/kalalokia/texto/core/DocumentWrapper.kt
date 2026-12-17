@@ -296,6 +296,15 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         return NativeLib.saveDocument(handle, path)
     }
 
+    // Only a detached search snapshot owns this one-shot cancellation flag.
+    internal fun cancelSearch() = NativeLib.cancelSearch(handle)
+
+    internal fun publishReplacement(revision: Long, prepared: DocumentWrapper): Boolean {
+        checkValid()
+        prepared.checkValid()
+        return NativeLib.publishReplacement(handle, revision, prepared.handle)
+    }
+
     internal fun forkDraft(): DocumentWrapper {
         checkValid()
         return DocumentWrapper(NativeLib.forkDraft(handle))

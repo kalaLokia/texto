@@ -267,6 +267,20 @@ impl Document {
         ))
     }
 
+    // Publish a prepared result as a single undo entry. Keep file metadata,
+    // save state and existing history on the original document.
+    pub(crate) fn publish_replacement(&mut self, expected: u64, next: Rope) -> bool {
+        if self.revision != expected || self.is_read_only || self.undo_mgr.grouping() {
+            return false;
+        }
+        self.undo_mgr
+            .push_swap(std::mem::replace(&mut self.rope, next));
+        self.states_valid_up_to = 0;
+        self.is_modified = true;
+        self.revision += 1;
+        true
+    }
+
     pub fn can_undo(&self) -> bool {
         self.undo_mgr.can_undo()
     }

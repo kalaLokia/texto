@@ -60,6 +60,7 @@ dependencies = [
  "memmap2",
  "pulldown-cmark",
  "regex",
+ "regex-syntax",
  "ropey",
 ]
 

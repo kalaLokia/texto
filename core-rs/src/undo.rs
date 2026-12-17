@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
+    Swap(Rope),
     Insert { char_offset: usize, text: String },
     Delete { char_offset: usize, text: String },
 }
@@ -84,6 +85,16 @@ impl UndoManager {
 
     pub fn can_redo(&self) -> bool {
         !self.redo_stack.is_empty()
+    }
+
+    pub fn push_swap(&mut self, previous: Rope) {
+        self.redo_stack.clear();
+        self.undo_stack.push(EditGroup::new(Edit::Swap(previous)));
+        self.trim_history();
+    }
+
+    pub fn grouping(&self) -> bool {
+        self.group_depth != 0
     }
 
     pub fn push_insert(&mut self, char_offset: usize, text: &str) {
@@ -182,6 +193,10 @@ impl UndoManager {
         // Apply edits in reverse order
         for edit in group.edits.into_iter().rev() {
             match edit {
+                Edit::Swap(previous) => {
+                    redo_edits.push(Edit::Swap(std::mem::replace(rope, previous)));
+                    final_cursor = 0;
+                }
                 Edit::Insert { char_offset, text } => {
                     let len = text.chars().count();
                     rope.remove(char_offset..char_offset + len);
@@ -214,6 +229,10 @@ impl UndoManager {
 
         for edit in group.edits.into_iter().rev() {
             match edit {
+                Edit::Swap(previous) => {
+                    undo_edits.push(Edit::Swap(std::mem::replace(rope, previous)));
+                    final_cursor = 0;
+                }
                 Edit::Insert { char_offset, text } => {
                     rope.insert(char_offset, &text);
                     let len = text.chars().count();

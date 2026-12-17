@@ -58,7 +58,9 @@ class EditorSearchInstrumentedTest {
             val etFind = activity.findViewById<EditText>(R.id.etFindQuery)
             etFind.setText("alpha")
 
-            activity.executeSearch()
+        }
+        scenario.awaitSearch()
+        scenario.onActivity { activity ->
 
             val tvCount = activity.findViewById<TextView>(R.id.tvMatchCount)
             assertEquals("1/3", tvCount.text.toString())
@@ -103,12 +105,14 @@ class EditorSearchInstrumentedTest {
             assertTrue(activity.searchIsRegex)
 
             val etFind = activity.findViewById<EditText>(R.id.etFindQuery)
-            val tvRegexError = activity.findViewById<TextView>(R.id.tvRegexError)
-            val tvCount = activity.findViewById<TextView>(R.id.tvMatchCount)
-
             // Invalid regex
             etFind.setText("""(\d+""")
-            activity.executeSearch()
+        }
+        scenario.awaitSearch()
+        scenario.onActivity { activity ->
+            val tvRegexError = activity.findViewById<TextView>(R.id.tvRegexError)
+            val tvCount = activity.findViewById<TextView>(R.id.tvMatchCount)
+            val etFind = activity.findViewById<EditText>(R.id.etFindQuery)
 
             assertEquals(View.VISIBLE, tvRegexError.visibility)
             assertTrue(tvRegexError.text.toString().contains("unclosed", ignoreCase = true))
@@ -116,7 +120,11 @@ class EditorSearchInstrumentedTest {
 
             // Valid regex
             etFind.setText("""\d+\.\d+\.\d+\.\d+""")
-            activity.executeSearch()
+        }
+        scenario.awaitSearch()
+        scenario.onActivity { activity ->
+            val tvRegexError = activity.findViewById<TextView>(R.id.tvRegexError)
+            val tvCount = activity.findViewById<TextView>(R.id.tvMatchCount)
 
             assertEquals(View.GONE, tvRegexError.visibility)
             assertEquals("1/2", tvCount.text.toString())
@@ -141,7 +149,10 @@ class EditorSearchInstrumentedTest {
 
             etFind.setText("item_A")
             etReplace.setText("item_B")
-            activity.executeSearch()
+        }
+        scenario.awaitSearch()
+        scenario.onActivity { activity ->
+            val tab = activity.tabManager.activeTab!!
 
             assertEquals("1/3", activity.findViewById<TextView>(R.id.tvMatchCount).text.toString())
 
@@ -151,6 +162,10 @@ class EditorSearchInstrumentedTest {
 
             // Replace all remaining
             activity.replaceAllMatches()
+        }
+        scenario.awaitSearch()
+        scenario.onActivity { activity ->
+            val tab = activity.tabManager.activeTab!!
             assertEquals("item_B item_B item_B", tab.document.getLine(0)!!)
 
             // Undo Replace All
@@ -195,4 +210,15 @@ class EditorSearchInstrumentedTest {
 
         scenario.close()
     }
+}
+
+internal fun ActivityScenario<MainActivity>.awaitSearch() {
+    val deadline = android.os.SystemClock.elapsedRealtime() + 30000
+    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+        var done = false
+        onActivity { done = !it.searchPending }
+        if (done) return
+        android.os.SystemClock.sleep(5)
+    }
+    fail("Search did not complete")
 }

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub struct Entry {
+    pub cancelled: std::sync::atomic::AtomicBool,
     pub document: RwLock<Document>,
     save_gate: Mutex<()>,
 }
@@ -41,6 +42,7 @@ static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Default::default);
 pub fn register(doc: Document) -> i64 {
     let entry = Arc::new(Entry {
         document: RwLock::new(doc),
+        cancelled: Default::default(),
         save_gate: Mutex::new(()),
     });
     let mut registry = REGISTRY.lock().unwrap();

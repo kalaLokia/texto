@@ -44,8 +44,8 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 
 ### 🔍 Find, Replace & Go To Line
 - **Bottom Find Bar:** Non-intrusive bottom search bar docked above the keyboard.
-- **Regex & Plain Search:** Linear-time regex search and replace with capture group replacement (`$1`), case sensitivity, and whole-word toggles.
-- **Snapshot search** scans a consistent copy-on-write view of the text. The Android Find bar currently calls it synchronously.
+- **Regex & Plain Search:** Regex search and replace with capture group replacement (`$1`), case sensitivity, and whole-word toggles.
+- **Snapshot search** scans a consistent copy-on-write view of the text. The Find bar shows up to 1,000 matches. Replace All processes every match and can be undone in one step.
 - **Docked Go to Line:** Jump to `line` or `line:col` with instantaneous bounds validation.
 
 ### 🎨 Syntax Highlighting & Themes
@@ -177,7 +177,7 @@ flowchart LR
     subgraph Main["Main / UI Thread"]
         edit["Input and live edits"]
         draw["Canvas drawing and lexer cache"]
-        sync["Find"]
+        find["Find bar and navigation"]
         files["File requests and tab state"]
         capture["Capture tab state"]
         reader["Reader UI and cache"]
@@ -187,6 +187,9 @@ flowchart LR
     end
     subgraph Drafts["Process-wide draft writer"]
         persist["Sync content and publish metadata"]
+    end
+    subgraph Search["Single search worker"]
+        scan["Find and prepare Replace All"]
     end
     subgraph Worker["Single reader worker"]
         render["Markdown and themed HTML"]
@@ -198,7 +201,9 @@ flowchart LR
     edit -->|write| doc
     draw -->|read text and update lexer state| doc
     doc -->|short read lock| snapshot
-    sync -->|use| snapshot
+    find -->|request| scan
+    scan -->|use| snapshot
+    scan -->|validated result| find
     files -->|enqueue| io
     io -->|validated completion| files
     io -->|save detached snapshot| snapshot
@@ -209,7 +214,11 @@ flowchart LR
     render -->|validated result| reader
 ```
 
-JNI runs on its caller's thread. A bounded FIFO file worker handles URI resolution, provider access, opening, encoding changes that reopen files, explicit saves and draft loading. On startup the active draft loads first. Other drafts join the tab list in their saved order. The UI can accept input while recovery runs. Search, replacement and highlighting still run synchronously on the UI thread.
+JNI runs on its caller's thread. A bounded FIFO file worker handles URI resolution, provider access, opening, encoding changes that reopen files, explicit saves and draft loading. On startup the active draft loads first. Other drafts join the tab list in their saved order. The UI can accept input while recovery runs. Highlighting and single-match edits run on the UI thread.
+
+Find waits 100 ms after a query change. Replace All starts immediately. A dedicated worker searches a detached rope and checks for cancellation while scanning. Changing the query, options, active document or revision invalidates older results. Closing Find cancels pending work. Replace All builds a private rope, shares long unchanged ranges and publishes one undoable edit only if the live document is still writable and at the captured revision. The same draft scheduling applies as for typing.
+
+The scanner uses 128 KiB windows plus overlap based on the pattern's byte or newline bounds. An unbounded expression can require a contiguous scan. Texto reports an error if a window would exceed 128 MiB. Cancellation is cooperative and cannot interrupt a single regex engine call. See the [Phase 5 search measurements](docs/phase-5-verification.md).
 
 Saving captures a detached rope and its file format. Only a successful completion matching the original tab, document, revision and format can mark it clean or trigger a pending close. Later edits keep their recovery draft. Local files use a synced temporary file and a same-directory rename. Provider writes stage the encoded bytes before requesting truncation. A provider can still leave a partial destination if it fails during transfer. Texto keeps the draft and reports the failure. Non-seekable inputs use temporary storage and the same native decoder as regular files.
 

@@ -54,6 +54,8 @@ object NativeLib {
 
     // Search & Replace
     external fun validateSearchRegex(pattern: String, matchCase: Boolean): String?
+    external fun cancelSearch(handle: Long)
+    external fun publishReplacement(handle: Long, revision: Long, prepared: Long): Boolean
     external fun searchFindMatches(
         handle: Long,
         query: String,
