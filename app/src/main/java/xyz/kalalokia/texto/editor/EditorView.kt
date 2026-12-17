@@ -115,6 +115,8 @@ class EditorView @JvmOverloads constructor(
         return if (charWidth > 0f) max(1, (availableWidth / charWidth).toInt()) else 80
     }
 
+    private var wrapRevision = -1L
+
     fun recomputeWrapLayout() {
         val doc = validDocument
         if (!wordWrap || doc == null || width <= 0) {
@@ -122,7 +124,35 @@ class EditorView @JvmOverloads constructor(
             return
         }
         val maxCols = computeMaxCols()
-        val counts = doc.getWrappedLineCounts(maxCols)
+        val revision = doc.getRevision()
+        val old = wrapLayout
+        var patched: IntArray? = null
+        if (old != null && old.maxCols == maxCols) {
+            if (revision == wrapRevision) return
+            val counts = old.lineRowCounts
+            val patch = doc.wrapPatch(maxCols, wrapRevision, counts.size)
+            if (patch.size > 1) {
+                val first = patch[0]
+                val size = doc.getLineCount()
+                val end = first + patch.size - 1
+                if (size == counts.size && patch.size == 2) {
+                    val delta = patch[1] - counts[first]
+                    if (delta != 0) {
+                        counts[first] = patch[1]
+                        for (i in first + 1 until counts.size) old.lineStartRows[i] += delta
+                        wrapLayout = old.copy(totalVisualRows = old.totalVisualRows + delta)
+                    }
+                    wrapRevision = revision
+                    return
+                }
+                patched = IntArray(size)
+                counts.copyInto(patched, 0, 0, first)
+                patch.copyInto(patched, first, 1)
+                counts.copyInto(patched, end, counts.size - (size - end))
+            }
+        }
+        wrapRevision = revision
+        val counts = patched ?: doc.getWrappedLineCounts(maxCols)
         val startRows = IntArray(counts.size)
         var total = 0
         for (i in counts.indices) {
@@ -292,8 +322,32 @@ class EditorView @JvmOverloads constructor(
             invalidate()
         }
 
+    private var syntax: SyntaxViewport? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syntax = SyntaxViewport { affected ->
+            val layout = wrapLayout
+            val first = layout?.getVisualRowForLogicalLine(affected.first) ?: affected.first
+            val last = layout?.let {
+                it.getVisualRowForLogicalLine(affected.last) + it.lineRowCounts[affected.last]
+            } ?: (affected.last + 1)
+            @Suppress("DEPRECATION")
+            invalidate(0, (first * lineHeight - scrollYOffset).toInt(), width,
+                (last * lineHeight - scrollYOffset).toInt() + 1)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        syntax?.close()
+        syntax = null
+        super.onDetachedFromWindow()
+    }
+
     var document: DocumentWrapper? = null
         set(value) {
+            syntax?.reset()
+            wrapLayout = null
             field = value
             hideSelectionActionMode()
             if (value?.isReadOnly() == true) {
@@ -1581,7 +1635,7 @@ class EditorView @JvmOverloads constructor(
                 }
             }
 
-            val visibleTokens = doc.getVisibleTokens(firstVisible, lastVisible)
+            val visibleTokens = syntax?.lines(doc, firstVisible, lastVisible).orEmpty()
 
             var currentMaxLineWidth = maxContentWidth
             for ((idx, line) in visibleLines.withIndex()) {
@@ -1803,7 +1857,7 @@ class EditorView @JvmOverloads constructor(
             }
 
             // Draw text and tokens
-            val visibleTokens = doc.getVisibleTokens(firstLogicalLine, lastLogicalLine)
+            val visibleTokens = syntax?.lines(doc, firstLogicalLine, lastLogicalLine).orEmpty()
             var lastCachedLogicalLine = -1
             var cachedLineText: String = ""
 

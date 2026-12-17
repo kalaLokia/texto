@@ -516,9 +516,16 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getWrappedLineCou
     _class: JClass,
     handle: jlong,
     max_cols: jint,
+    previous: jlong,
+    old_count: jint,
 ) -> jintArray {
     let counts = with_doc_read(&mut env, handle, Vec::new(), move |doc| {
-        Ok(doc.get_wrapped_line_counts(max_cols.max(1) as usize))
+        let cols = max_cols.max(1) as usize;
+        if previous < 0 {
+            Ok(doc.get_wrapped_line_counts(cols))
+        } else {
+            Ok(doc.wrap_patch(previous as u64, old_count as usize, cols))
+        }
     });
 
     if env.exception_check().unwrap_or(true) {
@@ -902,7 +909,8 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceMatc
     if env.exception_check().unwrap_or(true) {
         return std::ptr::null_mut();
     }
-    env.new_string(result).map_or(std::ptr::null_mut(), |s| s.into_raw())
+    env.new_string(result)
+        .map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
 
 #[unsafe(no_mangle)]
@@ -1029,15 +1037,48 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentAutoDetec
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_nextSyntaxRequest(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jlong {
+    with_document(&mut env, handle, 0, |entry| {
+        Ok(entry
+            .syntax_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetVisibleTokens(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
     start_line: jint,
     end_line: jint,
+    epoch: jlong,
 ) -> jintArray {
-    let packed = with_doc_write(&mut env, handle, Vec::new(), move |doc| {
-        Ok(doc.get_visible_tokens(start_line as usize, end_line as usize))
+    let packed = with_document(&mut env, handle, Vec::new(), move |entry| {
+        let mut job = entry
+            .document
+            .read()
+            .map_err(|_| "Document lock poisoned")?
+            .syntax_job();
+        let cancelled = || {
+            epoch != 0
+                && entry
+                    .syntax_epoch
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    != epoch
+        };
+        let packed = job.packed(start_line as usize, end_line as usize, cancelled);
+        entry
+            .document
+            .write()
+            .map_err(|_| "Document lock poisoned")?
+            .finish_syntax(&job);
+        Ok(packed)
     });
 
     if env.exception_check().unwrap_or(true) {

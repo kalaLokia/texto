@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub struct Entry {
+    pub syntax_epoch: std::sync::atomic::AtomicI64,
     pub cancelled: std::sync::atomic::AtomicBool,
     pub document: RwLock<Document>,
     save_gate: Mutex<()>,
@@ -42,6 +43,7 @@ static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Default::default);
 pub fn register(doc: Document) -> i64 {
     let entry = Arc::new(Entry {
         document: RwLock::new(doc),
+        syntax_epoch: Default::default(),
         cancelled: Default::default(),
         save_gate: Mutex::new(()),
     });
@@ -68,7 +70,11 @@ pub fn acquire(id: i64) -> Result<Arc<Entry>, String> {
 pub fn close(id: i64) {
     // Release the registry before potentially dropping a large document.
     let removed = REGISTRY.lock().unwrap().documents.remove(&id);
-    drop(removed);
+    if let Some(entry) = removed {
+        entry
+            .syntax_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]

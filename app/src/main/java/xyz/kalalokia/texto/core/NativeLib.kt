@@ -38,7 +38,7 @@ object NativeLib {
     external fun getUtf16Length(handle: Long): Int
     external fun getLine(handle: Long, lineIndex: Int, trimNewline: Boolean): String?
     external fun getLines(handle: Long, startLine: Int, endLine: Int, trimNewline: Boolean): Array<String>
-    external fun getWrappedLineCounts(handle: Long, maxCols: Int): IntArray
+    external fun getWrappedLineCounts(handle: Long, maxCols: Int, previous: Long = -1, oldCount: Int = 0): IntArray
     external fun isModified(handle: Long): Boolean
     external fun setModified(handle: Long, modified: Boolean)
     external fun isEmptyOrWhitespace(handle: Long): Boolean
@@ -86,7 +86,8 @@ object NativeLib {
     external fun documentGetLanguage(handle: Long): String
     external fun documentSetLanguage(handle: Long, langName: String)
     external fun documentAutoDetectLanguage(handle: Long, fileName: String): String
-    external fun documentGetVisibleTokens(handle: Long, startLine: Int, endLine: Int): IntArray
+    external fun nextSyntaxRequest(handle: Long): Long
+    external fun documentGetVisibleTokens(handle: Long, startLine: Int, endLine: Int, epoch: Long): IntArray
 
     // Encoding & Line ending configuration
     external fun documentSetEncoding(handle: Long, encodingName: String): Boolean

@@ -129,7 +129,7 @@ impl Tokenizer {
             return (Vec::new(), initial_state);
         }
 
-        match language {
+        let (mut spans, state) = match language {
             Language::PlainText => (Vec::new(), LexerState::Normal),
             Language::Json => Self::tokenize_json(line, initial_state),
             Language::Markdown => Self::tokenize_markdown(line, initial_state),
@@ -141,7 +141,30 @@ impl Tokenizer {
             Language::KotlinJava => Self::tokenize_kotlin_java(line, initial_state),
             Language::C => Self::tokenize_c(line, initial_state),
             Language::Rust => Self::tokenize_rust(line, initial_state),
+        };
+        // Lexers work in scalar columns. Translate once instead of repeatedly
+        // summing the prefix of a long line for every token boundary.
+        if !spans.is_empty() && line.as_bytes().iter().any(|&b| b >= 0xf0) {
+            // Token boundaries are ordered. Count extra surrogate units as
+            // we pass them, without a per-character lookup table.
+            let mut supplementary = line
+                .chars()
+                .enumerate()
+                .filter_map(|(i, c)| (c.len_utf16() == 2).then_some(i as u32))
+                .peekable();
+            let mut extra = 0;
+            let mut offset = |col| {
+                while supplementary.next_if(|&at| at < col).is_some() {
+                    extra += 1;
+                }
+                col + extra
+            };
+            for span in &mut spans {
+                span.start_utf16 = offset(span.start_utf16);
+                span.end_utf16 = offset(span.end_utf16);
+            }
         }
+        (spans, state)
     }
 
     // --- JSON Lexer ---
@@ -182,8 +205,8 @@ impl Tokenizer {
                     TokenType::String
                 };
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type,
                 });
             } else if c.is_ascii_digit() || (c == '-' && i + 1 < n && chars[i + 1].is_ascii_digit())
@@ -201,8 +224,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Number,
                 });
             } else if c.is_ascii_alphabetic() {
@@ -213,15 +236,15 @@ impl Tokenizer {
                 let word: String = chars[start..i].iter().collect();
                 if matches!(word.as_str(), "true" | "false" | "null") {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, i),
+                        start_utf16: start as u32,
+                        end_utf16: i as u32,
                         token_type: TokenType::Keyword,
                     });
                 }
             } else if matches!(c, '{' | '}' | '[' | ']' | ':' | ',') {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Punctuation,
                 });
                 i += 1;
@@ -242,7 +265,7 @@ impl Tokenizer {
         if line.trim_start().starts_with("```") {
             tokens.push(TokenSpan {
                 start_utf16: 0,
-                end_utf16: char_to_utf16_col(&chars, n),
+                end_utf16: n as u32,
                 token_type: TokenType::Preprocessor,
             });
             state = if state == LexerState::InMarkdownCodeBlock {
@@ -256,7 +279,7 @@ impl Tokenizer {
         if state == LexerState::InMarkdownCodeBlock {
             tokens.push(TokenSpan {
                 start_utf16: 0,
-                end_utf16: char_to_utf16_col(&chars, n),
+                end_utf16: n as u32,
                 token_type: TokenType::String,
             });
             return (tokens, state);
@@ -267,7 +290,7 @@ impl Tokenizer {
         if trimmed.starts_with('#') {
             tokens.push(TokenSpan {
                 start_utf16: 0,
-                end_utf16: char_to_utf16_col(&chars, n),
+                end_utf16: n as u32,
                 token_type: TokenType::Keyword,
             });
             return (tokens, state);
@@ -277,7 +300,7 @@ impl Tokenizer {
         if trimmed.starts_with('>') {
             tokens.push(TokenSpan {
                 start_utf16: 0,
-                end_utf16: char_to_utf16_col(&chars, n),
+                end_utf16: n as u32,
                 token_type: TokenType::Comment,
             });
             return (tokens, state);
@@ -296,8 +319,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::String,
                 });
             } else if (chars[i] == '*' || chars[i] == '_') && i + 1 < n {
@@ -311,8 +334,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Keyword,
                 });
             } else if chars[i] == '[' {
@@ -332,8 +355,8 @@ impl Tokenizer {
                     }
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Function,
                 });
             } else {
@@ -356,7 +379,7 @@ impl Tokenizer {
                 let end_char = line[..pos + 3].chars().count();
                 tokens.push(TokenSpan {
                     start_utf16: 0,
-                    end_utf16: char_to_utf16_col(&chars, end_char),
+                    end_utf16: end_char as u32,
                     token_type: TokenType::Comment,
                 });
                 state = LexerState::Normal;
@@ -364,7 +387,7 @@ impl Tokenizer {
             } else {
                 tokens.push(TokenSpan {
                     start_utf16: 0,
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    end_utf16: n as u32,
                     token_type: TokenType::Comment,
                 });
                 return (tokens, state);
@@ -374,18 +397,18 @@ impl Tokenizer {
         while i < n {
             if i + 3 < n && chars[i..i + 4] == ['<', '!', '-', '-'] {
                 let start = i;
-                if let Some(pos) = line[i..].find("-->") {
-                    let end = i + line[i..i + pos + 3].chars().count();
+                if let Some(pos) = chars[i..].windows(3).position(|w| w == ['-', '-', '>']) {
+                    let end = i + pos + 3;
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, end),
+                        start_utf16: start as u32,
+                        end_utf16: end as u32,
                         token_type: TokenType::Comment,
                     });
                     i = end;
                 } else {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, n),
+                        start_utf16: start as u32,
+                        end_utf16: n as u32,
                         token_type: TokenType::Comment,
                     });
                     state = LexerState::InXmlComment;
@@ -404,8 +427,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Tag,
                 });
 
@@ -424,14 +447,14 @@ impl Tokenizer {
                             i += 1;
                         }
                         tokens.push(TokenSpan {
-                            start_utf16: char_to_utf16_col(&chars, q_start),
-                            end_utf16: char_to_utf16_col(&chars, i),
+                            start_utf16: q_start as u32,
+                            end_utf16: i as u32,
                             token_type: TokenType::String,
                         });
                     } else if chars[i] == '=' {
                         tokens.push(TokenSpan {
-                            start_utf16: char_to_utf16_col(&chars, i),
-                            end_utf16: char_to_utf16_col(&chars, i + 1),
+                            start_utf16: i as u32,
+                            end_utf16: (i + 1) as u32,
                             token_type: TokenType::Operator,
                         });
                         i += 1;
@@ -445,8 +468,8 @@ impl Tokenizer {
                             i += 1;
                         }
                         tokens.push(TokenSpan {
-                            start_utf16: char_to_utf16_col(&chars, a_start),
-                            end_utf16: char_to_utf16_col(&chars, i),
+                            start_utf16: a_start as u32,
+                            end_utf16: i as u32,
                             token_type: TokenType::Attribute,
                         });
                     } else {
@@ -456,8 +479,8 @@ impl Tokenizer {
 
                 if i < n && chars[i] == '>' {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, i),
-                        end_utf16: char_to_utf16_col(&chars, i + 1),
+                        start_utf16: i as u32,
+                        end_utf16: (i + 1) as u32,
                         token_type: TokenType::Tag,
                     });
                     i += 1;
@@ -482,7 +505,7 @@ impl Tokenizer {
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
             tokens.push(TokenSpan {
                 start_utf16: 0,
-                end_utf16: char_to_utf16_col(&chars, n),
+                end_utf16: n as u32,
                 token_type: TokenType::Keyword,
             });
             return (tokens, state);
@@ -491,8 +514,8 @@ impl Tokenizer {
         while i < n {
             if chars[i] == '#' || chars[i] == ';' {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    start_utf16: i as u32,
+                    end_utf16: n as u32,
                     token_type: TokenType::Comment,
                 });
                 break;
@@ -511,14 +534,14 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::String,
                 });
             } else if chars[i] == ':' || chars[i] == '=' {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Operator,
                 });
                 i += 1;
@@ -548,8 +571,8 @@ impl Tokenizer {
 
                 if token_type != TokenType::PlainText {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, i),
+                        start_utf16: start as u32,
+                        end_utf16: i as u32,
                         token_type,
                     });
                 }
@@ -577,8 +600,8 @@ impl Tokenizer {
         while i < n {
             if chars[i] == '#' {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    start_utf16: i as u32,
+                    end_utf16: n as u32,
                     token_type: TokenType::Comment,
                 });
                 break;
@@ -598,8 +621,8 @@ impl Tokenizer {
                     }
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Type,
                 });
             } else if chars[i] == '"' || chars[i] == '\'' {
@@ -617,8 +640,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::String,
                 });
             } else if chars[i].is_ascii_alphabetic() || chars[i] == '_' {
@@ -631,8 +654,8 @@ impl Tokenizer {
                 let word: String = chars[start..i].iter().collect();
                 if SHELL_KEYWORDS.contains(&word.as_str()) {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, i),
+                        start_utf16: start as u32,
+                        end_utf16: i as u32,
                         token_type: TokenType::Keyword,
                     });
                 }
@@ -642,14 +665,14 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Number,
                 });
             } else if matches!(chars[i], '|' | '&' | ';' | '<' | '>' | '=' | '!') {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Operator,
                 });
                 i += 1;
@@ -680,7 +703,7 @@ impl Tokenizer {
                 let end_char = line[..pos + 3].chars().count();
                 tokens.push(TokenSpan {
                     start_utf16: 0,
-                    end_utf16: char_to_utf16_col(&chars, end_char),
+                    end_utf16: end_char as u32,
                     token_type: TokenType::String,
                 });
                 state = LexerState::Normal;
@@ -688,7 +711,7 @@ impl Tokenizer {
             } else {
                 tokens.push(TokenSpan {
                     start_utf16: 0,
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    end_utf16: n as u32,
                     token_type: TokenType::String,
                 });
                 return (tokens, state);
@@ -698,26 +721,26 @@ impl Tokenizer {
         while i < n {
             if chars[i] == '#' {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    start_utf16: i as u32,
+                    end_utf16: n as u32,
                     token_type: TokenType::Comment,
                 });
                 break;
             } else if i + 2 < n && chars[i..i + 3] == ['"', '"', '"'] {
                 let start = i;
                 i += 3;
-                if let Some(pos) = line[i..].find("\"\"\"") {
-                    let end = i + line[i..i + pos + 3].chars().count();
+                if let Some(pos) = chars[i..].windows(3).position(|w| w == ['"', '"', '"']) {
+                    let end = i + pos + 3;
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, end),
+                        start_utf16: start as u32,
+                        end_utf16: end as u32,
                         token_type: TokenType::String,
                     });
                     i = end;
                 } else {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, n),
+                        start_utf16: start as u32,
+                        end_utf16: n as u32,
                         token_type: TokenType::String,
                     });
                     state = LexerState::InMultiLineStringDouble;
@@ -738,8 +761,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::String,
                 });
             } else if chars[i] == '@' {
@@ -749,8 +772,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Preprocessor,
                 });
             } else if chars[i].is_ascii_alphabetic() || chars[i] == '_' {
@@ -761,14 +784,14 @@ impl Tokenizer {
                 let word: String = chars[start..i].iter().collect();
                 if PYTHON_KEYWORDS.contains(&word.as_str()) {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, i),
+                        start_utf16: start as u32,
+                        end_utf16: i as u32,
                         token_type: TokenType::Keyword,
                     });
                 } else if i < n && chars[i] == '(' {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, i),
+                        start_utf16: start as u32,
+                        end_utf16: i as u32,
                         token_type: TokenType::Function,
                     });
                 }
@@ -784,8 +807,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Number,
                 });
             } else if matches!(
@@ -793,8 +816,8 @@ impl Tokenizer {
                 '+' | '-' | '*' | '/' | '%' | '=' | '<' | '>' | '!' | '&' | '|' | '^' | '~'
             ) {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Operator,
                 });
                 i += 1;
@@ -803,8 +826,8 @@ impl Tokenizer {
                 '(' | ')' | '[' | ']' | '{' | '}' | ':' | ',' | '.'
             ) {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Punctuation,
                 });
                 i += 1;
@@ -834,7 +857,7 @@ impl Tokenizer {
                 let end_char = line[..pos + 2].chars().count();
                 tokens.push(TokenSpan {
                     start_utf16: 0,
-                    end_utf16: char_to_utf16_col(&chars, end_char),
+                    end_utf16: end_char as u32,
                     token_type: TokenType::Comment,
                 });
                 state = LexerState::Normal;
@@ -842,7 +865,7 @@ impl Tokenizer {
             } else {
                 tokens.push(TokenSpan {
                     start_utf16: 0,
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    end_utf16: n as u32,
                     token_type: TokenType::Comment,
                 });
                 return (tokens, state);
@@ -860,26 +883,26 @@ impl Tokenizer {
             if c == '/' && i + 1 < n {
                 if chars[i + 1] == '/' {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, i),
-                        end_utf16: char_to_utf16_col(&chars, n),
+                        start_utf16: i as u32,
+                        end_utf16: n as u32,
                         token_type: TokenType::Comment,
                     });
                     break;
                 } else if chars[i + 1] == '*' {
                     let start = i;
                     i += 2;
-                    if let Some(pos) = line[i..].find("*/") {
-                        let end = i + line[i..i + pos + 2].chars().count();
+                    if let Some(pos) = chars[i..].windows(2).position(|w| w == ['*', '/']) {
+                        let end = i + pos + 2;
                         tokens.push(TokenSpan {
-                            start_utf16: char_to_utf16_col(&chars, start),
-                            end_utf16: char_to_utf16_col(&chars, end),
+                            start_utf16: start as u32,
+                            end_utf16: end as u32,
                             token_type: TokenType::Comment,
                         });
                         i = end;
                     } else {
                         tokens.push(TokenSpan {
-                            start_utf16: char_to_utf16_col(&chars, start),
-                            end_utf16: char_to_utf16_col(&chars, n),
+                            start_utf16: start as u32,
+                            end_utf16: n as u32,
                             token_type: TokenType::Comment,
                         });
                         state = LexerState::InBlockComment;
@@ -892,8 +915,8 @@ impl Tokenizer {
             // Preprocessor `#include`, `#define`, etc.
             if has_preprocessor && c == '#' && line.trim_start().starts_with('#') {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, n),
+                    start_utf16: i as u32,
+                    end_utf16: n as u32,
                     token_type: TokenType::Preprocessor,
                 });
                 break;
@@ -907,8 +930,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Preprocessor,
                 });
                 continue;
@@ -930,8 +953,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::String,
                 });
                 continue;
@@ -947,8 +970,8 @@ impl Tokenizer {
                     i += 1;
                 }
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, start),
-                    end_utf16: char_to_utf16_col(&chars, i),
+                    start_utf16: start as u32,
+                    end_utf16: i as u32,
                     token_type: TokenType::Number,
                 });
                 continue;
@@ -979,8 +1002,8 @@ impl Tokenizer {
 
                 if token_type != TokenType::PlainText {
                     tokens.push(TokenSpan {
-                        start_utf16: char_to_utf16_col(&chars, start),
-                        end_utf16: char_to_utf16_col(&chars, i),
+                        start_utf16: start as u32,
+                        end_utf16: i as u32,
                         token_type,
                     });
                 }
@@ -1006,8 +1029,8 @@ impl Tokenizer {
                     | ':'
             ) {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Operator,
                 });
                 i += 1;
@@ -1017,8 +1040,8 @@ impl Tokenizer {
             // Punctuation
             if matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | ';' | ',' | '.') {
                 tokens.push(TokenSpan {
-                    start_utf16: char_to_utf16_col(&chars, i),
-                    end_utf16: char_to_utf16_col(&chars, i + 1),
+                    start_utf16: i as u32,
+                    end_utf16: (i + 1) as u32,
                     token_type: TokenType::Punctuation,
                 });
                 i += 1;
@@ -1224,12 +1247,6 @@ impl Tokenizer {
         ];
         Self::tokenize_c_family(line, state, C_KEYWORDS, C_TYPES, true)
     }
-}
-
-/// Convert char index to UTF-16 column offset
-fn char_to_utf16_col(chars: &[char], char_idx: usize) -> u32 {
-    let limit = char_idx.min(chars.len());
-    chars[..limit].iter().map(|c| c.len_utf16() as u32).sum()
 }
 
 #[cfg(test)]

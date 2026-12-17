@@ -1,6 +1,7 @@
 use crate::buffer::BufferUtils;
+use crate::highlight::{Checkpoints, SyntaxJob};
 use crate::io::{DetectedEncoding, FileIO, FileStyle, LineEnding};
-use crate::syntax::{Language, LexerState, TokenSpan, Tokenizer};
+use crate::syntax::{Language, TokenSpan};
 use crate::undo::UndoManager;
 use ropey::Rope;
 use std::io;
@@ -58,8 +59,8 @@ pub struct Document {
     is_modified: bool,
     is_read_only: bool,
     language: Language,
-    line_states: Vec<LexerState>,
-    states_valid_up_to: usize,
+    syntax: Checkpoints,
+    changed_line: Option<(usize, bool)>,
     revision: u64,
 }
 
@@ -81,8 +82,8 @@ impl Document {
             is_modified: false,
             is_read_only: false,
             language: Language::PlainText,
-            line_states: vec![LexerState::Normal; 1],
-            states_valid_up_to: 1,
+            syntax: Checkpoints::default(),
+            changed_line: None,
             revision: 0,
         }
     }
@@ -90,7 +91,6 @@ impl Document {
     pub fn from_text(text: &str) -> Self {
         let line_ending = LineEnding::detect(text);
         let rope = Rope::from_str(text);
-        let len_lines = rope.len_lines();
         Self {
             rope,
             undo_mgr: UndoManager::default(),
@@ -101,8 +101,8 @@ impl Document {
             is_modified: false,
             is_read_only: false,
             language: Language::PlainText,
-            line_states: vec![LexerState::Normal; len_lines],
-            states_valid_up_to: 0,
+            syntax: Checkpoints::default(),
+            changed_line: None,
             revision: 0,
         }
     }
@@ -123,7 +123,6 @@ impl Document {
 
         let (rope, encoding, line_ending, style) = FileIO::load_document(&path, forced_encoding)?;
         let language = Language::from_file_name_or_ext(&path_str);
-        let len_lines = rope.len_lines();
         Ok(Self {
             rope,
             undo_mgr: UndoManager::default(),
@@ -134,8 +133,8 @@ impl Document {
             is_modified: false,
             is_read_only,
             language,
-            line_states: vec![LexerState::Normal; len_lines],
-            states_valid_up_to: 0,
+            syntax: Checkpoints::default(),
+            changed_line: None,
             revision: 0,
         })
     }
@@ -148,7 +147,6 @@ impl Document {
             encoding: self.encoding,
             line_ending: self.line_ending,
             style: self.style,
-            states_valid_up_to: 0,
             ..Self::new_empty()
         }
     }
@@ -156,7 +154,6 @@ impl Document {
     pub(crate) fn open_draft(path: &Path) -> io::Result<Self> {
         Ok(Self {
             rope: Rope::from_reader(std::fs::File::open(path)?)?,
-            states_valid_up_to: 0,
             ..Self::new_empty()
         })
     }
@@ -200,8 +197,9 @@ impl Document {
 
         let char_idx = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
         let line_idx = self.rope.char_to_line(char_idx);
-        self.states_valid_up_to = self.states_valid_up_to.min(line_idx);
+        let lines = self.len_lines();
         self.rope.insert(char_idx, text);
+        self.record_edit(line_idx, text, lines);
         self.undo_mgr.push_insert(char_idx, text);
         self.is_modified = true;
         self.revision += 1;
@@ -219,7 +217,6 @@ impl Document {
 
         let start_char = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
         let line_idx = self.rope.char_to_line(start_char);
-        self.states_valid_up_to = self.states_valid_up_to.min(line_idx);
         let end_char =
             BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset + length_utf16);
 
@@ -228,7 +225,9 @@ impl Document {
             let deleted_slice = self.rope.slice(start_char..actual_end);
             let deleted_text = deleted_slice.to_string();
 
+            let lines = self.len_lines();
             self.rope.remove(start_char..actual_end);
+            self.record_edit(line_idx, &deleted_text, lines);
             self.undo_mgr.push_delete(start_char, &deleted_text);
             self.is_modified = true;
             self.revision += 1;
@@ -245,7 +244,8 @@ impl Document {
         let char_cursor = self.undo_mgr.undo(&mut self.rope)?;
         self.is_modified = true;
         self.revision += 1;
-        self.states_valid_up_to = 0;
+        self.syntax = Checkpoints::default();
+        self.changed_line = None;
         Some(BufferUtils::char_idx_to_utf16_offset(
             &self.rope,
             char_cursor,
@@ -260,7 +260,8 @@ impl Document {
         let char_cursor = self.undo_mgr.redo(&mut self.rope)?;
         self.is_modified = true;
         self.revision += 1;
-        self.states_valid_up_to = 0;
+        self.syntax = Checkpoints::default();
+        self.changed_line = None;
         Some(BufferUtils::char_idx_to_utf16_offset(
             &self.rope,
             char_cursor,
@@ -275,7 +276,8 @@ impl Document {
         }
         self.undo_mgr
             .push_swap(std::mem::replace(&mut self.rope, next));
-        self.states_valid_up_to = 0;
+        self.syntax = Checkpoints::default();
+        self.changed_line = None;
         self.is_modified = true;
         self.revision += 1;
         true
@@ -395,71 +397,69 @@ impl Document {
         self.snapshot().export(target_path.as_ref())
     }
 
-    fn ensure_states_up_to(&mut self, target_line: usize) {
-        let total_lines = self.rope.len_lines();
-        if self.line_states.len() != total_lines {
-            self.line_states.resize(total_lines, LexerState::Normal);
-        }
-        if total_lines == 0 {
-            return;
-        }
-        self.line_states[0] = LexerState::Normal;
-
-        let limit = target_line.min(total_lines.saturating_sub(1));
-        let mut curr_line = self.states_valid_up_to.min(total_lines.saturating_sub(1));
-        if curr_line == 0 {
-            self.line_states[0] = LexerState::Normal;
-        }
-
-        while curr_line <= limit {
-            let line_slice = self.rope.line(curr_line);
-            let line_str = line_slice.to_string();
-            let initial_state = self.line_states[curr_line];
-            let (_, end_state) = Tokenizer::tokenize_line(&line_str, self.language, initial_state);
-
-            if curr_line + 1 < total_lines {
-                self.line_states[curr_line + 1] = end_state;
-            }
-            curr_line += 1;
-        }
-        self.states_valid_up_to = self.states_valid_up_to.max(curr_line);
+    fn record_edit(&mut self, line: usize, text: &str, lines: usize) {
+        let structural = self.len_lines() != lines
+            || text.contains([
+                '\r', '\n', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+            ]);
+        self.syntax.invalidate(line, structural);
+        self.changed_line = Some((line, structural));
     }
 
-    pub fn get_line_tokens(&mut self, line_idx: usize) -> Vec<TokenSpan> {
-        if line_idx >= self.rope.len_lines() {
+    // A single splice can only change the touched lines and adjoining CRLF
+    // boundaries. Return the first index followed by the replacement counts.
+    pub(crate) fn wrap_patch(&self, previous: u64, old_count: usize, cols: usize) -> Vec<i32> {
+        let Some((line, structural)) = self.changed_line else {
+            return Vec::new();
+        };
+        if previous.checked_add(1) != Some(self.revision) {
             return Vec::new();
         }
-        self.ensure_states_up_to(line_idx);
-        let line_slice = self.rope.line(line_idx);
-        let line_str = line_slice.to_string();
-        let initial_state = self.line_states[line_idx];
-        let (tokens, _) = Tokenizer::tokenize_line(&line_str, self.language, initial_state);
-        tokens
+        let (first, end) = if structural {
+            (
+                line.saturating_sub(1),
+                (line + 2 + self.len_lines().saturating_sub(old_count)).min(self.len_lines()),
+            )
+        } else {
+            (line, line + 1)
+        };
+        let mut patch = vec![first as i32];
+        patch.extend(
+            self.rope
+                .lines_at(first)
+                .take(end - first)
+                .map(|l| BufferUtils::wrapped_rows(l, cols)),
+        );
+        patch
     }
 
-    pub fn get_visible_tokens(&mut self, start_line: usize, end_line: usize) -> Vec<i32> {
-        let total_lines = self.rope.len_lines();
-        if start_line >= total_lines || start_line > end_line {
-            return Vec::new();
+    pub(crate) fn syntax_job(&self) -> SyntaxJob {
+        SyntaxJob {
+            rope: self.rope.clone(),
+            revision: self.revision,
+            language: self.language,
+            index: self.syntax.clone(),
         }
-        let actual_end = end_line.min(total_lines.saturating_sub(1));
-        self.ensure_states_up_to(actual_end);
+    }
 
-        let mut packed = Vec::new();
-        for line_idx in start_line..=actual_end {
-            let line_slice = self.rope.line(line_idx);
-            let line_str = line_slice.to_string();
-            let initial_state = self.line_states[line_idx];
-            let (tokens, _) = Tokenizer::tokenize_line(&line_str, self.language, initial_state);
-
-            packed.push(line_idx as i32);
-            packed.push(tokens.len() as i32);
-            for t in tokens {
-                packed.push(t.start_utf16 as i32);
-                packed.push(t.end_utf16 as i32);
-                packed.push(t.token_type as i32);
-            }
+    pub(crate) fn finish_syntax(&mut self, job: &SyntaxJob) {
+        if self.language == job.language && self.revision == job.revision {
+            self.syntax = job.index.clone();
         }
+    }
+
+    pub fn get_line_tokens(&mut self, line: usize) -> Vec<TokenSpan> {
+        let mut job = self.syntax_job();
+        let mut result = Vec::new();
+        job.visit(line, line, || false, |_, tokens| result = tokens);
+        self.finish_syntax(&job);
+        result
+    }
+
+    pub fn get_visible_tokens(&mut self, start: usize, end: usize) -> Vec<i32> {
+        let mut job = self.syntax_job();
+        let packed = job.packed(start, end, || false);
+        self.finish_syntax(&job);
         packed
     }
 
@@ -473,7 +473,8 @@ impl Document {
 
     pub fn set_language(&mut self, language: Language) {
         self.language = language;
-        self.states_valid_up_to = 0;
+        self.syntax = Checkpoints::default();
+        self.changed_line = None;
     }
 
     pub fn set_encoding(&mut self, encoding: DetectedEncoding) {

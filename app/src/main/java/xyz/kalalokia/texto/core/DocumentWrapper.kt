@@ -256,9 +256,16 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         return NativeLib.documentAutoDetectLanguage(handle, fileName)
     }
 
-    fun getVisibleTokens(startLine: Int, endLine: Int): Map<Int, List<TokenSpan>> {
+    internal fun nextSyntaxRequest() = NativeLib.nextSyntaxRequest(handle)
+    internal fun wrapPatch(columns: Int, previous: Long, oldCount: Int) =
+        NativeLib.getWrappedLineCounts(handle, columns, previous, oldCount)
+
+    fun getVisibleTokens(startLine: Int, endLine: Int): Map<Int, List<TokenSpan>> =
+        getVisibleTokens(startLine, endLine, 0L)
+
+    internal fun getVisibleTokens(startLine: Int, endLine: Int, epoch: Long): Map<Int, List<TokenSpan>> {
         checkValid()
-        val packed = NativeLib.documentGetVisibleTokens(handle, startLine, endLine)
+        val packed = NativeLib.documentGetVisibleTokens(handle, startLine, endLine, epoch)
         val result = HashMap<Int, MutableList<TokenSpan>>()
         var i = 0
         while (i < packed.size) {

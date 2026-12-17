@@ -51,7 +51,7 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 ### 🎨 Syntax Highlighting & Themes
 - Built-in lightweight, line-based lexers for common formats:
   - JSON, Markdown, XML/HTML, YAML/INI, Shell scripts, Python, JavaScript, Kotlin/Java, C/C++
-- Rendering requests viewport tokens. The lexer may scan earlier lines to rebuild missing state.
+- The editor draws text immediately. A background worker fills in colors for visible lines and nearby rows.
 - Themes: **Light**, **Dark**, **AMOLED Black**, and **Follow System**.
 
 ### 📖 Mobile Markdown Reader (with Offline Mermaid)
@@ -176,7 +176,7 @@ sequenceDiagram
 flowchart LR
     subgraph Main["Main / UI Thread"]
         edit["Input and live edits"]
-        draw["Canvas drawing and lexer cache"]
+        draw["Canvas drawing and visible colors"]
         find["Find bar and navigation"]
         files["File requests and tab state"]
         capture["Capture tab state"]
@@ -187,6 +187,9 @@ flowchart LR
     end
     subgraph Drafts["Process-wide draft writer"]
         persist["Sync content and publish metadata"]
+    end
+    subgraph Syntax["Single highlighting worker"]
+        lex["Lexer checkpoints and nearby spans"]
     end
     subgraph Search["Single search worker"]
         scan["Find and prepare Replace All"]
@@ -199,7 +202,10 @@ flowchart LR
         snapshot["Shared rope snapshot"]
     end
     edit -->|write| doc
-    draw -->|read text and update lexer state| doc
+    draw -->|read visible text| doc
+    draw -->|viewport request| lex
+    lex -->|use| snapshot
+    lex -->|current colors| draw
     doc -->|short read lock| snapshot
     find -->|request| scan
     scan -->|use| snapshot
@@ -214,7 +220,11 @@ flowchart LR
     render -->|validated result| reader
 ```
 
-JNI runs on its caller's thread. A bounded FIFO file worker handles URI resolution, provider access, opening, encoding changes that reopen files, explicit saves and draft loading. On startup the active draft loads first. Other drafts join the tab list in their saved order. The UI can accept input while recovery runs. Highlighting and single-match edits run on the UI thread.
+JNI runs on its caller's thread. A bounded FIFO file worker handles URI resolution, provider access, opening, encoding changes that reopen files, explicit saves and draft loading. On startup the active draft loads first. Other drafts join the tab list in their saved order. The UI can accept input while recovery runs. Single-match edits run on the UI thread.
+
+Canvas draws from one cached page keyed by document, revision and language. The page includes up to 128 extra lines on each side. Missing colors fall back to plain text while the editor continues drawing selection, search results, gutter and cursor. The highlighting worker can discard superseded requests. Rust captures the rope and lexer checkpoints during a short read lock, scans outside the document lock and publishes checkpoints only for a matching revision and language.
+
+Stateful lexers store a checkpoint every 128 lines. A local edit invalidates the affected region. When the new lexer state matches the old state beyond the edit, the remaining unchanged checkpoints are reusable. Line structure changes invalidate the suffix. Undo, redo, Replace All and language changes reset the index. Wrapped layout updates reuse unaffected line counts after a single insertion or deletion. Width changes and multiple revisions require a full layout. Full layouts count ASCII lines directly in rope chunks when LF or CRLF separates lines. Other inputs use the general Unicode path. See the [Phase 6 frame and navigation measurements](docs/phase-6-verification.md).
 
 Find waits 100 ms after a query change. Replace All starts immediately. A dedicated worker searches a detached rope and checks for cancellation while scanning. Changing the query, options, active document or revision invalidates older results. Closing Find cancels pending work. Replace All builds a private rope, shares long unchanged ranges and publishes one undoable edit only if the live document is still writable and at the captured revision. The same draft scheduling applies as for typing.
 
@@ -273,6 +283,7 @@ texto/
 │       ├── markdown.rs         # pulldown-cmark pipeline with custom event mapping
 │       ├── undo.rs             # Undo/Redo stack with time-proximity grouping
 │       ├── search.rs           # Regex and plain search engine
+│       ├── highlight.rs        # Snapshot scanning and lexer checkpoints
 │       ├── syntax.rs           # Hand-written line-based lexers
 │       ├── io.rs               # Encoding detection, memmap loading, and saving
 │       └── jni_api.rs          # Exported JNI endpoints

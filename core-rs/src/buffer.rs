@@ -117,36 +117,70 @@ impl BufferUtils {
         if max_cols == 0 {
             return vec![1; total];
         }
-        (0..total)
-            .map(|idx| {
-                let line_slice = rope.line(idx);
-                let utf16_len = line_slice.len_utf16_cu();
-                let char_len = line_slice.len_chars();
-                let trimmed_len = if char_len >= 2
-                    && line_slice.char(char_len - 1) == '\n'
-                    && line_slice.char(char_len - 2) == '\r'
-                {
-                    utf16_len.saturating_sub(2)
-                } else if char_len >= 1
-                    && (line_slice.char(char_len - 1) == '\n' || line_slice.char(char_len - 1) == '\r')
-                {
-                    utf16_len.saturating_sub(1)
-                } else {
-                    utf16_len
-                };
-                if trimmed_len == 0 {
-                    1
-                } else {
-                    trimmed_len.div_ceil(max_cols).max(1) as i32
+        // For ASCII, byte offsets equal UTF-16 columns. Walk chunks once
+        // instead of constructing and inspecting a slice per logical line.
+        if rope.len_bytes() == rope.len_chars() {
+            let mut rows = Vec::with_capacity(total);
+            let mut base = 0;
+            let mut start = 0;
+            let mut trailing_cr = false;
+            for chunk in rope.chunks() {
+                for (i, _) in chunk.match_indices('\n') {
+                    let cr = if i == 0 {
+                        trailing_cr
+                    } else {
+                        chunk.as_bytes()[i - 1] == b'\r'
+                    };
+                    let len = base + i - start - usize::from(cr);
+                    rows.push(len.div_ceil(max_cols).max(1) as i32);
+                    start = base + i + 1;
                 }
-            })
+                base += chunk.len();
+                trailing_cr = chunk.ends_with('\r');
+            }
+            // Ropey also recognizes standalone CR, VT and FF. If any occur,
+            // the LF count differs and the general path supplies exact rows.
+            if rows.len() + 1 == total {
+                rows.push((base - start).div_ceil(max_cols).max(1) as i32);
+                return rows;
+            }
+        }
+        rope.lines()
+            .map(|line| Self::wrapped_rows(line, max_cols))
             .collect()
+    }
+
+    pub(crate) fn wrapped_rows(line: ropey::RopeSlice<'_>, cols: usize) -> i32 {
+        let n = line.len_chars();
+        let trim = match n.checked_sub(1).map(|last| line.char(last)) {
+            Some('\n') if n >= 2 && line.char(n - 2) == '\r' => 2,
+            Some('\n' | '\r') => 1,
+            _ => 0,
+        };
+        (line.len_utf16_cu() - trim).div_ceil(cols).max(1) as i32
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrap_counts_match_slices_at_chunk_and_line_boundaries() {
+        for separator in ["\n", "\r\n", "\r", "\u{b}", "\u{c}", "\u{2028}"] {
+            for body in ["", "x", "😀x", &"a".repeat(4097)] {
+                let text = format!("{body}{separator}{separator}{body}{separator}tail");
+                for cols in [1, 2, 17, 4096] {
+                    let rope = Rope::from_str(&text);
+                    let expected: Vec<_> = rope
+                        .lines()
+                        .map(|l| BufferUtils::wrapped_rows(l, cols))
+                        .collect();
+                    assert_eq!(BufferUtils::get_wrapped_line_counts(&rope, cols), expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn test_utf16_ascii_conversion() {
