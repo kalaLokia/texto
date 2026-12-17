@@ -61,67 +61,52 @@ android {
         }
     }
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
-        }
-    }
+    // Older builds generated libraries here. Never merge those into a variant.
+    sourceSets.getByName("main").jniLibs.setSrcDirs(emptyList<String>())
 }
 
-tasks.register("cargoNdkBuild") {
-    description = "Compile Rust core for Android ABIs using cargo-ndk"
-    val isRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
-    inputs.property("isRelease", isRelease)
-    inputs.dir(file("../core-rs/src"))
-    inputs.file(file("../core-rs/Cargo.toml"))
-    outputs.dir(file("src/main/jniLibs"))
+val cargoNdkBuild = tasks.register("cargoNdkBuild") {
+    description = "Build the native libraries for both Android build types"
+}
 
-    doLast {
-        val ndkDir = System.getenv("ANDROID_NDK_HOME")
-            ?: System.getenv("NDK_HOME")
-            ?: "${android.sdkDirectory.absolutePath}/ndk/${android.ndkVersion}"
-        val jniLibsDir = file("src/main/jniLibs")
-        jniLibsDir.mkdirs()
+for (variant in listOf("debug", "release")) {
+    val optimized = variant == "release" || providers.gradleProperty("optimizedRust").orNull == "true"
+    val profile = if (optimized) "release" else "debug"
+    val output = layout.buildDirectory.dir("generated/rust/$variant/jniLibs")
+    val core = file("../core-rs")
+    val ndk = System.getenv("ANDROID_NDK_HOME") ?: System.getenv("NDK_HOME")
+        ?: "${android.sdkDirectory.absolutePath}/ndk/${android.ndkVersion}"
+    val buildNative = tasks.register("cargoNdk${variant.replaceFirstChar { it.uppercase() }}") {
+        inputs.property("profile", profile)
+        inputs.property("ndk", ndk)
+        inputs.dir(core.resolve("src"))
+        inputs.files(core.resolve("Cargo.toml"), core.resolve("Cargo.lock"))
+        outputs.dir(output)
+        doLast {
+            val cargoPath = System.getenv("HOME") + "/.cargo/bin"
+            val targets = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
+            for ((abi, target) in targets) {
+                val cmd = mutableListOf("$cargoPath/cargo", "ndk", "-t", abi, "build", "--locked")
+                if (optimized) cmd.add("--release")
+                val process = ProcessBuilder(cmd).directory(core).apply {
+                    environment()["ANDROID_NDK_HOME"] = ndk
+                    environment()["CARGO_TARGET_DIR"] = core.resolve("target").absolutePath
+                    environment()["PATH"] = "$cargoPath:${environment()["PATH"]}"
+                }.inheritIO().start()
+                if (process.waitFor() != 0) throw GradleException("cargo-ndk failed for $abi ($profile)")
 
-        val targets = listOf(
-            "arm64-v8a" to "aarch64-linux-android",
-            "x86_64" to "x86_64-linux-android"
-        )
-
-        val cargoPath = System.getenv("HOME") + "/.cargo/bin"
-
-        for ((abi, _) in targets) {
-            val cmd = mutableListOf(
-                "$cargoPath/cargo", "ndk",
-                "-t", abi,
-                "-o", jniLibsDir.absolutePath,
-                "build"
-            )
-            if (isRelease) {
-                cmd.add("--release")
-            }
-
-            println("Building Rust core for ABI $abi: ${cmd.joinToString(" ")}")
-            val process = ProcessBuilder(cmd)
-                .directory(file("../core-rs"))
-                .apply {
-                    val env = environment()
-                    env["ANDROID_NDK_HOME"] = ndkDir
-                    env["PATH"] = "$cargoPath:${env["PATH"] ?: ""}"
-                }
-                .inheritIO()
-                .start()
-
-            val exitCode = process.waitFor()
-            if (exitCode != 0) {
-                throw GradleException("cargo-ndk build failed for ABI $abi with exit code $exitCode")
+                // A cached Cargo build can be older than the previously packaged
+                // binary. Always copy from the exact target and profile requested.
+                val library = core.resolve("target/$target/$profile/libeditor_core.so")
+                library.copyTo(output.get().file("$abi/libeditor_core.so").asFile, overwrite = true)
             }
         }
     }
-}
-
-tasks.named("preBuild") {
-    dependsOn("cargoNdkBuild")
+    android.sourceSets.getByName(variant).jniLibs.srcDir(output)
+    tasks.matching { it.name == "pre${variant.replaceFirstChar { it.uppercase() }}Build" }.configureEach {
+        dependsOn(buildNative)
+    }
+    cargoNdkBuild.configure { dependsOn(buildNative) }
 }
 
 dependencies {

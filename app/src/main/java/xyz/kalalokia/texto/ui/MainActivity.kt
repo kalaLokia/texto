@@ -541,7 +541,6 @@ class MainActivity : AppCompatActivity() {
         editorView.onDocumentModifiedListener = {
             if (!applyingOpen) focusEpoch++
             updateHeaderUI()
-            updateStatusUI()
             scheduleDebouncedDraftSave()
             if (isFindBarOpen) {
                 executeSearch()
@@ -1426,7 +1425,13 @@ class MainActivity : AppCompatActivity() {
         extraKeyRow.visibility = if (shouldShow) View.VISIBLE else View.GONE
     }
 
-    private fun updateStatusUI(line: Int = 0, col: Int = 0, selectionLen: Int = 0) {
+    private fun updateStatusUI() {
+        val selection = editorView.selectionManager
+        val (line, col) = editorView.validDocument?.offsetToLineCol(selection.cursorOffset) ?: (0 to 0)
+        updateStatusUI(line, col, selection.length)
+    }
+
+    private fun updateStatusUI(line: Int, col: Int, selectionLen: Int) {
         val current = tabManager.activeTab
         if (current == null || !current.document.isValid) {
             tvStatusPos.text = "Ln 1, Col 1"
@@ -1438,7 +1443,11 @@ class MainActivity : AppCompatActivity() {
         val doc = current.document
 
         val encoding = doc.getEncoding()
-        val lineEnding = if (doc.getLineEnding() == "\r\n") "CRLF" else "LF"
+        val lineEnding = when (doc.getLineEnding()) {
+            "\r\n" -> "CRLF"
+            "\r" -> "CR"
+            else -> "LF"
+        }
 
         val posText = if (selectionLen > 0) {
             "$selectionLen chars selected"
@@ -2054,6 +2063,9 @@ class MainActivity : AppCompatActivity() {
                             !editorView.isEditable || tabManager.activeTab?.isReadOnly != false ||
                                 !key.document.publishReplacement(key.revision, snapshot) -> "Document changed. Replace All cancelled."
                             else -> {
+                                // The former match offsets can now span unrelated text.
+                                val selection = editorView.selectionManager
+                                selection.setCursor(selection.minOffset, key.document.getUtf16Length())
                                 editorView.onTextOrSelectionChanged()
                                 "Replaced $count occurrences"
                             }
@@ -2114,6 +2126,9 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (replaced != null) {
+            editorView.selectionManager.setCursor(
+                activeMatch.startUtf16 + replaced.length, currentTab.document.getUtf16Length()
+            )
             editorView.onTextOrSelectionChanged()
             updateTitleUI()
             updateStatusUI()

@@ -52,7 +52,7 @@ Before the ASCII layout fast path, enabling wrap took 2,060 ms on this debug wor
 
 Host tests compare checkpoints against sequential tokenization across multiline syntax, edits, undo, redo and language switches. They check cancellation, convergence, Unicode delimiters and long lines. Emulator tests cover rapid scrolling, stale page rejection, document closure and incremental row counts against full layouts including CRLF edits.
 
-Use a disposable emulator because instrumentation clears private test drafts. Build `assembleDebug assembleDebugAndroidTest assembleRelease` together and check the native profile as described in the [Phase 4 notes](phase-4-verification.md#reproduction). Install matching debug and instrumentation APKs and filter logcat by test process and `SyntaxBench`. Add `-e mixed true` to omit the settling interval.
+Use a disposable emulator because instrumentation clears private test drafts. Build with `./gradlew -PoptimizedRust=true assembleDebug assembleDebugAndroidTest assembleRelease` and check the native profile as described in the [Phase 4 notes](phase-4-verification.md#reproduction). Install matching debug and instrumentation APKs and filter logcat by test process and `SyntaxBench`. Add `-e mixed true` to omit the settling interval.
 
 ```sh
 adb -s emulator-5562 shell am instrument -w -e largeFiles true -e class xyz.kalalokia.texto.SyntaxPerformanceTest xyz.kalalokia.texto.test/androidx.test.runner.AndroidJUnitRunner

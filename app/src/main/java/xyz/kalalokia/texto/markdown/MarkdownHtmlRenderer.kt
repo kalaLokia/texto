@@ -71,7 +71,9 @@ object MarkdownHtmlRenderer {
                                 var code = el.textContent || el.innerText;
                                 var id = 'mermaid_diag_' + idx;
                                 try {
-                                    mermaid.render(id, code).then(function(res) {
+                                    // Keep Mermaid's temporary SVG inside this block. On
+                                    // failure the fallback replaces it along with the source.
+                                    mermaid.render(id, code, el).then(function(res) {
                                         el.innerHTML = res.svg;
                                     }).catch(function(err) {
                                         handleDiagramError(el, code, err);
@@ -101,10 +103,6 @@ object MarkdownHtmlRenderer {
                     var cleanCode = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                     el.className = 'diagram-error';
                     el.innerHTML = '<div class="diagram-error-msg">Diagram error: ' + cleanMsg + '</div><pre><code>' + cleanCode + '</code></pre>';
-                    var badSvg = document.getElementById(el.id || '');
-                    if (badSvg && badSvg.tagName && badSvg.tagName.toLowerCase() === 'svg') {
-                        badSvg.parentNode.removeChild(badSvg);
-                    }
                 }
             </script>
             """.trimIndent()

@@ -234,7 +234,13 @@ code {
   font-size: 0.85em;
 }
 
+.diagram-error pre {
+  overflow-x: auto;
+}
+
 .diagram-error-msg {
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-style: italic;
   margin-bottom: 6px;

@@ -37,6 +37,6 @@ Use only a disposable emulator. The instrumentation suite clears the app's priva
 adb -s emulator-5562 shell am instrument -w -e largeFiles true -e class xyz.kalalokia.texto.FilePerformanceTest xyz.kalalokia.texto.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-For a standard debug run build `assembleDebug assembleDebugAndroidTest`. For the optimized comparison include `assembleRelease` in the same Gradle invocation. The current cargoNdkBuild task selects the release native profile for the entire invocation when a requested task contains Release. Rebuild debug alone afterwards to restore the normal development profile.
+For a standard debug run build `assembleDebug assembleDebugAndroidTest`. Since Phase 7, use `./gradlew -PoptimizedRust=true assembleDebug assembleDebugAndroidTest assembleRelease` for the optimized comparison. Compare the packaged ARM64 libraries, then run the standard debug build to restore the development profile.
 
-Check the packaged library after switching profiles. In this run an incremental debug build kept the optimized binary. Copying the current debug libraries from `core-rs/target/{aarch64,x86_64}-linux-android/debug/` to the corresponding generated JNI directories and rebuilding restored the debug APK. A second debug matrix passed with a 100 MB median draw of 968 ms (942–982) and save of 83 ms (66–86).
+During Phase 4, the build shared one JNI directory between profiles. Including `assembleRelease` used to select optimized Rust for the whole invocation, and incremental builds could retain the previous binary. After explicitly restoring the debug libraries, a second 100 MB debug matrix passed with a median draw of 968 ms (942–982) and save of 83 ms (66–86). Phase 7 separated the native outputs.
