@@ -1,0 +1,245 @@
+package xyz.kalalokia.texto
+
+import android.net.Uri
+import android.os.Looper
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import android.view.View
+import android.view.inspector.WindowInspector
+import androidx.test.filters.SdkSuppress
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import xyz.kalalokia.texto.ui.MainActivity
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import xyz.kalalokia.texto.data.DraftStore
+import xyz.kalalokia.texto.data.TabManager
+
+@RunWith(AndroidJUnit4::class)
+class DraftPersistenceInstrumentedTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val store = DraftStore(context)
+    private val manager = TabManager(store)
+    private val restored = TabManager(store)
+    private val dir = store.draftsDir
+
+    @Before fun setup() = store.clearAllDrafts()
+
+    @After fun cleanup() {
+        manager.closeAllTabs()
+        restored.closeAllTabs()
+        store.clearAllDrafts()
+    }
+
+    private fun payloads() = dir.listFiles()!!.filter { it.extension == "draft" }.toSet()
+
+    @Test fun lifecycleFlushesBeforeDebounceAndDoesNotRewriteOnStopOrDestroy() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            val tab = activity.tabManager.activeTab!!
+            tab.document.insert(0, "pause now")
+            activity.editorView.selectionManager.setCursor(5, 9)
+            activity.editorView.onTextOrSelectionChanged()
+        }
+        scenario.moveToState(Lifecycle.State.STARTED)
+        store.awaitIdle()
+        assertEquals("pause now", payloads().single().readText())
+        val manifest = dir.listFiles()!!.single { it.extension == "meta" }
+        val paused = manifest.readText()
+        assertEquals(5, JSONObject(paused).getInt("cursorOffset"))
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.close()
+        store.awaitIdle()
+        assertEquals(paused, manifest.readText())
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun failedSaveOnCloseRetainsTabAndRecoveryData() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                // A directory cannot be overwritten as a regular file.
+                val tab = activity.tabManager.createNewTab("failure.txt", "base", Uri.fromFile(context.cacheDir))
+                tab.document.insert(4, " changed")
+                store.saveDraft(tab, 1, true)
+                activity.requestCloseTab(tab)
+            }
+            store.awaitIdle()
+            scenario.onActivity { activity ->
+                val save = WindowInspector.getGlobalWindowViews()
+                    .mapNotNull { it.findViewById<View>(R.id.btnConfirmPrimary) }.single()
+                assertTrue(save.performClick())
+                val tab = activity.tabManager.activeTab!!
+                assertEquals("failure.txt", tab.title)
+                assertTrue(tab.isModified)
+                assertTrue(File(dir, "${tab.id}.meta").exists())
+                assertEquals("base changed", tab.document.getLine(0))
+            }
+        }
+    }
+
+    @Test fun fiveTabsWriteOnceAndMetadataChangesReuseContent() {
+        val published = AtomicInteger()
+        val counting = DraftStore(context) {
+            assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+            published.incrementAndGet()
+        }
+        repeat(5) { manager.createNewTab("note$it", "body$it") }
+        fun flush() = manager.tabs.forEachIndexed { i, tab ->
+            counting.saveDraft(tab, i, tab === manager.activeTab)
+        }
+        repeat(3) { flush() }
+        store.awaitIdle()
+        assertEquals(5, published.get())
+        val original = payloads()
+        assertEquals(5, original.size)
+        val active = manager.activeTab!!
+        active.scrollX = 14f
+        active.cursorOffset = 4
+        manager.moveTab(4, 2)
+        flush()
+        store.awaitIdle()
+        assertEquals(original, payloads())
+        assertEquals(5, restored.restoreDrafts(store))
+        assertEquals(manager.tabs.map { it.id }, restored.tabs.map { it.id })
+        assertEquals(active.id, restored.activeTab!!.id)
+        assertEquals(14f, restored.activeTab!!.scrollX)
+        assertEquals(4, restored.activeTab!!.cursorOffset)
+        restored.tabs.forEachIndexed { index, tab ->
+            store.saveDraft(tab, index, tab === restored.activeTab)
+        }
+        store.awaitIdle()
+        assertEquals(original, payloads())
+    }
+
+    @Test fun recoveryPreservesExactTextAndNeverWritesSource() {
+        val source = File.createTempFile("source", ".kt", context.cacheDir)
+        try {
+            source.writeText("untouched")
+            val text = "\uFEFFक😀\r\nline\rmixed\n"
+            val tab = manager.createNewTab("test.kt", text, Uri.fromFile(source))
+            tab.document.setLanguage("kotlin")
+            tab.document.setEncoding("Windows-1252")
+            tab.document.setLineEnding("CRLF")
+            store.saveDraft(tab)
+            val locked = manager.createNewTab("locked", "read only", isReadOnly = true)
+            store.saveDraft(locked, 1)
+            manager.closeAllTabs()
+            store.awaitIdle()
+            assertEquals(2, restored.restoreDrafts(store))
+            val doc = restored.tabs.first().document
+            assertEquals(text, doc.getTextSlice(0, doc.getUtf16Length()))
+            assertEquals("Windows-1252", doc.getEncoding())
+            assertEquals("\r\n", doc.getLineEnding())
+            assertEquals("Kotlin / Java", doc.getLanguage())
+            assertTrue(doc.isModified())
+            assertTrue(restored.tabs.last().document.isReadOnly())
+            assertFalse(restored.tabs.last().isModified)
+            assertEquals("untouched", source.readText())
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test fun failedPublicationKeepsPreviousPairAndRetryWorks() {
+        val tab = manager.createNewTab("note", "safe")
+        store.saveDraft(tab)
+        store.awaitIdle()
+        val previous = payloads().single()
+        val meta = File(dir, "${tab.id}.meta")
+        val original = meta.readText()
+        tab.document.insert(4, " newer")
+        DraftStore(context) { throw IOException("simulated full disk") }.saveDraft(tab)
+        store.awaitIdle()
+        assertEquals(original, meta.readText())
+        assertEquals(setOf(previous), payloads())
+        assertEquals("safe", previous.readText())
+        store.saveDraft(tab)
+        store.awaitIdle()
+        assertEquals("safe newer", payloads().single().readText())
+        assertFalse(previous.exists())
+    }
+
+    @Test fun inFlightWritesCannotResurrectSavedOrDiscardedTabs() {
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val slow = DraftStore(context) {
+            entered.countDown()
+            check(resume.await(10, TimeUnit.SECONDS))
+        }
+        val saved = manager.createNewTab("saving", "original")
+        val discarded = manager.createNewTab("discarding", "gone")
+        val target = File.createTempFile("saved", ".txt", context.cacheDir)
+        try {
+            slow.saveDraft(saved)
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            slow.saveDraft(discarded)
+            saved.document.insert(8, " edited")
+            slow.saveDraft(saved)
+            manager.forceCloseTab(discarded)
+            assertTrue(saved.document.save(target.absolutePath))
+            store.deleteDraft(saved.id)
+            resume.countDown()
+            store.awaitIdle()
+            assertEquals("original edited", target.readText())
+            assertEquals(0, restored.restoreDrafts(store))
+            assertTrue(dir.listFiles()!!.isEmpty())
+        } finally {
+            resume.countDown()
+            target.delete()
+        }
+    }
+
+    @Test fun recreationSeesLatestEditWhileOlderExportIsBlocked() {
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val writes = AtomicInteger()
+        val slow = DraftStore(context) {
+            writes.incrementAndGet()
+            entered.countDown()
+            check(resume.await(10, TimeUnit.SECONDS))
+        }
+        val tab = manager.createNewTab("editing", "base")
+        try {
+            slow.saveDraft(tab)
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            repeat(20) {
+                tab.document.insert(0, "x")
+                slow.saveDraft(tab)
+            }
+            manager.closeAllTabs()
+            assertEquals(1, restored.restoreDrafts(store))
+            assertEquals("x".repeat(20) + "base", restored.activeTab!!.document.getLine(0))
+        } finally {
+            resume.countDown()
+        }
+        store.awaitIdle()
+        assertEquals(2, writes.get())
+        assertEquals("x".repeat(20) + "base", payloads().single().readText())
+    }
+
+    @Test fun legacyRecoveryAndInterruptedPublication() {
+        File(dir, "legacy.txt").writeText("old text")
+        File(dir, "legacy.meta").writeText(JSONObject().put("id", "legacy")
+            .put("title", "old.txt").put("isModified", true).toString())
+        File(dir, "legacy.interrupted.part").writeText("{")
+        File(dir, "legacy.interrupted.draft").writeText("partial")
+        assertEquals(1, restored.restoreDrafts(store))
+        val tab = restored.activeTab!!
+        assertTrue(tab.isModified)
+        assertEquals("old text", tab.document.getLine(0))
+        store.saveDraft(tab)
+        store.awaitIdle()
+        assertFalse(File(dir, "legacy.txt").exists())
+        assertEquals(1, manager.restoreDrafts(store))
+        assertEquals("old text", manager.activeTab!!.document.getLine(0))
+    }
+}

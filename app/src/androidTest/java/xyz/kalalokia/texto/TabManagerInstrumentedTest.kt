@@ -156,8 +156,9 @@ class TabManagerInstrumentedTest {
         tab2.cursorOffset = 18
 
         // Save drafts
-        assertTrue(draftStore.saveDraft(tab1))
-        assertTrue(draftStore.saveDraft(tab2))
+        draftStore.saveDraft(tab1, 0)
+        draftStore.saveDraft(tab2, 1)
+        draftStore.awaitIdle()
 
         // Simulate crash / app termination: create new TabManager and restore drafts
         val recoveredTabManager = TabManager(draftStore)

@@ -158,20 +158,18 @@ class TabManager(
     }
 
     fun restoreDrafts(store: DraftStore): Int {
-        val drafts = store.loadAllDrafts()
+        val drafts = store.restore()
         if (drafts.isEmpty()) return 0
 
         var restoredCount = 0
-        for ((meta, contentFile) in drafts) {
+        for ((meta, doc) in drafts) {
             try {
-                val doc = DocumentWrapper.openFile(contentFile.absolutePath)
-                doc.autoDetectLanguage(meta.title)
-                if (meta.isModified) {
-                    doc.setModified(true)
-                }
-                if (meta.isReadOnly) {
-                    doc.setReadOnly(true)
-                }
+                meta.encoding?.let { doc.setEncoding(it) }
+                meta.ending?.let { doc.setLineEnding(it) }
+                if (meta.language == null) doc.autoDetectLanguage(meta.title)
+                else doc.setLanguage(meta.language.replace(" / ", "/"))
+                doc.setModified(meta.isModified)
+                doc.setReadOnly(meta.isReadOnly)
                 val uri = meta.uriString?.let { Uri.parse(it) }
                 val tab = Tab(
                     id = meta.id,
@@ -183,15 +181,16 @@ class TabManager(
                     scrollX = meta.scrollX,
                     isReadOnly = meta.isReadOnly
                 )
+                if (meta.active) activeTabIndex = _tabs.size
                 _tabs.add(tab)
                 restoredCount++
             } catch (e: Exception) {
-                // Ignore failure on corrupted file
+                doc.close()
             }
         }
 
         if (_tabs.isNotEmpty()) {
-            activeTabIndex = 0
+            if (activeTabIndex < 0) activeTabIndex = 0
             onActiveTabChangedListener?.invoke(activeTab)
             onTabsChangedListener?.invoke()
         }

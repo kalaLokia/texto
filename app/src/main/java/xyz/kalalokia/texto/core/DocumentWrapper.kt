@@ -296,6 +296,16 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         return NativeLib.saveDocument(handle, path)
     }
 
+    internal fun forkDraft(): DocumentWrapper {
+        checkValid()
+        return DocumentWrapper(NativeLib.forkDraft(handle))
+    }
+
+    internal fun writeDraft(path: String) {
+        checkValid()
+        NativeLib.writeDraft(handle, path)
+    }
+
     fun exportSnapshot(path: String): Boolean {
         checkValid()
         return NativeLib.exportSnapshot(handle, path)
@@ -340,6 +350,8 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     }
 
     companion object {
+        internal fun openDraft(path: String) = DocumentWrapper(NativeLib.openDraft(path))
+
         fun createEmpty(): DocumentWrapper {
             val handle = NativeLib.createDocument(null)
             check(handle != 0L) { "Failed to create empty Document in native core" }

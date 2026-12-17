@@ -220,8 +220,9 @@ class MainActivity : AppCompatActivity() {
     var currentBottomSheet: BottomSheetDialog? = null
 
     private val draftSaveHandler = Handler(Looper.getMainLooper())
+    private var tabLayoutChanged = false
     private val draftSaveRunnable = Runnable {
-        tabManager.activeTab?.let { draftStore.saveDraft(it) }
+        if (tabLayoutChanged) flushDrafts() else saveCurrentTabState()
     }
 
     private fun scheduleDebouncedDraftSave() {
@@ -229,9 +230,20 @@ class MainActivity : AppCompatActivity() {
         draftSaveHandler.postDelayed(draftSaveRunnable, 500L)
     }
 
-    fun flushPendingDraftSave() {
+    private fun captureEditorState(tab: Tab) {
+        if (editorView.document !== tab.document) return
+        tab.cursorOffset = editorView.selectionManager.cursorOffset
+        tab.scrollY = editorView.scrollYOffset
+        tab.scrollX = editorView.scrollXOffset
+    }
+
+    private fun flushDrafts() {
         draftSaveHandler.removeCallbacks(draftSaveRunnable)
-        tabManager.activeTab?.let { draftStore.saveDraft(it) }
+        tabLayoutChanged = false
+        tabManager.activeTab?.let(::captureEditorState)
+        tabManager.tabs.forEachIndexed { index, tab ->
+            draftStore.saveDraft(tab, index, tab === tabManager.activeTab)
+        }
     }
 
     private val openDocumentLauncher =
@@ -442,7 +454,6 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 EditorView.ShortcutAction.NEW_TAB -> {
-                    saveCurrentTabState()
                     tabManager.createNewTab()
                     true
                 }
@@ -605,7 +616,6 @@ class MainActivity : AppCompatActivity() {
             activeTabIndex = tabManager.activeTabIndex,
             onTabClick = { tab, _ ->
                 hideTabSwitcher()
-                saveCurrentTabState()
                 tabManager.selectTab(tab)
             },
             onTabCloseClick = { tab, _ ->
@@ -631,9 +641,6 @@ class MainActivity : AppCompatActivity() {
                 if (fromPos != RecyclerView.NO_POSITION && toPos != RecyclerView.NO_POSITION) {
                     tabManager.moveTab(fromPos, toPos)
                     dropdownTabsAdapter.updateData(tabManager.tabs, tabManager.activeTabIndex)
-                    tabManager.tabs.forEachIndexed { idx, tab ->
-                        draftStore.saveDraft(tab, idx)
-                    }
                     updateHeaderUI()
                     return true
                 }
@@ -650,7 +657,6 @@ class MainActivity : AppCompatActivity() {
 
         btnDropdownNewTab.setOnClickListener {
             hideTabSwitcher()
-            saveCurrentTabState()
             tabManager.createNewTab()
         }
 
@@ -761,6 +767,13 @@ class MainActivity : AppCompatActivity() {
         btnReplaceAll.setOnClickListener { replaceAllMatches() }
 
         tabManager.onActiveTabChangedListener = { newTab ->
+            draftSaveHandler.removeCallbacks(draftSaveRunnable)
+            val previous = tabManager.tabs.indexOfFirst { it.document === editorView.document }
+            if (previous >= 0 && tabManager.tabs[previous] !== newTab) {
+                val outgoing = tabManager.tabs[previous]
+                captureEditorState(outgoing)
+                draftStore.saveDraft(outgoing, previous, false)
+            }
             if (isReaderOpen && newTab?.id != savedEditorState?.tabId) {
                 savedEditorState = null
                 closeMarkdownReader()
@@ -772,6 +785,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         tabManager.onTabsChangedListener = {
+            tabLayoutChanged = true
+            scheduleDebouncedDraftSave()
             readerScrollMemory.keys.retainAll(tabManager.tabs.map { it.id }.toSet())
             cachedMarkdown?.let { cached ->
                 if (tabManager.tabs.none { it.document.generation == cached.key.source.generation }) {
@@ -881,7 +896,6 @@ class MainActivity : AppCompatActivity() {
                 if (intent.type?.startsWith("text/") == true) {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                     if (sharedText != null) {
-                        saveCurrentTabState()
                         val tab = tabManager.createNewTab(
                             title = tabManager.nextUntitledTitle(),
                             initialText = sharedText
@@ -940,7 +954,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun openUriInTab(uri: Uri, fromExternal: Boolean = false) {
-        saveCurrentTabState()
         val existing = tabManager.getTabForUri(uri)
         if (existing != null) {
             tabManager.selectTab(existing)
@@ -1006,6 +1019,7 @@ class MainActivity : AppCompatActivity() {
                 tab.uri = uri
                 tab.title = getDisplayNameFromUri(uri)
                 recentFilesStore.addRecent(uri, tab.title)
+                if (tab === tabManager.activeTab) draftSaveHandler.removeCallbacks(draftSaveRunnable)
                 draftStore.deleteDraft(tab.id)
                 updateTitleUI()
                 updateStatusUI()
@@ -1045,7 +1059,6 @@ class MainActivity : AppCompatActivity() {
     fun requestCloseTab(tab: Tab) {
         when (tabManager.checkCloseAction(tab)) {
             is CloseAction.CloseSilently -> {
-                draftStore.deleteDraft(tab.id)
                 tabManager.forceCloseTab(tab)
                 if (tabManager.tabs.isEmpty()) {
                     tabManager.createNewTab()
@@ -1057,8 +1070,8 @@ class MainActivity : AppCompatActivity() {
                 showConfirmCloseDialog(
                     tab = tab,
                     onSave = {
-                        tab.uri?.let { saveTabToUri(tab, it) }
-                        draftStore.deleteDraft(tab.id)
+                        val uri = tab.uri ?: return@showConfirmCloseDialog
+                        if (!saveTabToUri(tab, uri)) return@showConfirmCloseDialog
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
@@ -1067,7 +1080,6 @@ class MainActivity : AppCompatActivity() {
                         updateHeaderUI()
                     },
                     onDiscard = {
-                        draftStore.deleteDraft(tab.id)
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
@@ -1086,7 +1098,6 @@ class MainActivity : AppCompatActivity() {
                         saveDocumentLauncher.launch("${tab.title}.txt")
                     },
                     onDiscard = {
-                        draftStore.deleteDraft(tab.id)
                         tabManager.forceCloseTab(tab)
                         if (tabManager.tabs.isEmpty()) {
                             tabManager.createNewTab()
@@ -1154,7 +1165,6 @@ class MainActivity : AppCompatActivity() {
     fun showTabSwitcher() {
         if (isFindBarOpen) hideFindBar()
         if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
-        saveCurrentTabState()
         updateDropdownUI()
         tabDropdownOverlay.visibility = View.VISIBLE
         updateHeaderUI()
@@ -1192,7 +1202,6 @@ class MainActivity : AppCompatActivity() {
                 val diffX = e2.x - e1.x
                 val diffY = e2.y - e1.y
                 if (abs(diffX) > abs(diffY) && abs(diffX) > SWIPE_THRESHOLD && abs(velocityX) > SWIPE_VELOCITY_THRESHOLD) {
-                    saveCurrentTabState()
                     if (diffX < 0) {
                         // Swiped Left -> Next Tab
                         if (tabManager.nextTab()) {
@@ -1236,11 +1245,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveCurrentTabState() {
+        draftSaveHandler.removeCallbacks(draftSaveRunnable)
         val current = tabManager.activeTab ?: return
-        flushPendingDraftSave()
-        current.cursorOffset = editorView.selectionManager.cursorOffset
-        current.scrollY = editorView.scrollYOffset
-        current.scrollX = editorView.scrollXOffset
+        captureEditorState(current)
+        draftStore.saveDraft(current, tabManager.activeTabIndex, true)
     }
 
     private fun bindActiveTab(tab: Tab?) {
@@ -1331,7 +1339,6 @@ class MainActivity : AppCompatActivity() {
             tvSecondTitle.maxWidth = dpToPx(100)
 
             pillSecond.setOnClickListener {
-                saveCurrentTabState()
                 tabManager.selectTab(second)
             }
             btnCloseSecondTab.setOnClickListener {
@@ -1587,7 +1594,8 @@ class MainActivity : AppCompatActivity() {
                     showConfirmCloseDialog(
                         tab = activeTab,
                         onSave = {
-                            activeTab.uri?.let { saveTabToUri(activeTab, it) }
+                            val uri = activeTab.uri ?: return@showConfirmCloseDialog
+                            if (!saveTabToUri(activeTab, uri)) return@showConfirmCloseDialog
                             reopenWithEncoding(activeTab, chosen)
                             dialog.dismiss()
                         },
@@ -1602,6 +1610,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 doc.setEncoding(chosen)
+                scheduleDebouncedDraftSave()
                 doc.setModified(true)
                 updateStatusUI()
                 updateHeaderUI()
@@ -1626,6 +1635,7 @@ class MainActivity : AppCompatActivity() {
             tab.document.close()
             tab.document = newDoc
             editorView.document = newDoc
+            scheduleDebouncedDraftSave()
             updateStatusUI()
             updateHeaderUI()
             editorView.invalidate()
@@ -1729,6 +1739,7 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         doc.setLanguage(key)
                     }
+                    scheduleDebouncedDraftSave()
                     updateStatusUI()
                     editorView.invalidate()
                     dialog.dismiss()
@@ -2048,7 +2059,6 @@ class MainActivity : AppCompatActivity() {
             editorView.onTextOrSelectionChanged()
             updateTitleUI()
             updateStatusUI()
-            draftStore.saveDraft(currentTab)
             executeSearch()
         }
     }
@@ -2075,7 +2085,6 @@ class MainActivity : AppCompatActivity() {
             editorView.onTextOrSelectionChanged()
             updateTitleUI()
             updateStatusUI()
-            draftStore.saveDraft(currentTab)
             Toast.makeText(this, "Replaced $count occurrences", Toast.LENGTH_SHORT).show()
             executeSearch()
         } else {
@@ -2147,7 +2156,6 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_T -> {
-                        saveCurrentTabState()
                         tabManager.createNewTab()
                         return true
                     }
@@ -2214,7 +2222,6 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_TAB -> {
-                        saveCurrentTabState()
                         if (event.isShiftPressed) {
                             tabManager.prevTab()
                         } else {
@@ -2230,19 +2237,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        flushPendingDraftSave()
-        saveCurrentTabState()
-        tabManager.tabs.forEachIndexed { idx, tab ->
-            draftStore.saveDraft(tab, idx)
-        }
+        flushDrafts()
     }
 
     override fun onStop() {
         super.onStop()
-        saveCurrentTabState()
-        tabManager.tabs.forEachIndexed { idx, tab ->
-            draftStore.saveDraft(tab, idx)
-        }
+        flushDrafts()
     }
 
     override fun onDestroy() {
@@ -2254,10 +2254,7 @@ class MainActivity : AppCompatActivity() {
         tabManager.onActiveTabChangedListener = null
         tabManager.onTabsChangedListener = null
         super.onDestroy()
-        saveCurrentTabState()
-        tabManager.tabs.forEachIndexed { idx, tab ->
-            draftStore.saveDraft(tab, idx)
-        }
+        flushDrafts()
         editorView.document = null
         destroyCachedWebViewNow()
         tabManager.closeAllTabs()

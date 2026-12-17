@@ -234,6 +234,57 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_openDocumentWithE
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_forkDraft(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jlong {
+    with_doc_read(&mut env, handle, 0, |doc| {
+        Ok(handles::register(doc.fork_draft()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_writeDraft(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    path: JString,
+) {
+    let path: String = match env.get_string(&path) {
+        Ok(value) => value.into(),
+        Err(error) => return throw_exception(&mut env, &error.to_string()),
+    };
+    with_snapshot(&mut env, handle, (), move |snapshot| {
+        snapshot
+            .write_draft(path.as_ref())
+            .map_err(|e| e.to_string())
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_openDraft(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) -> jlong {
+    let path: String = match env.get_string(&path) {
+        Ok(value) => value.into(),
+        Err(error) => {
+            throw_exception(&mut env, &error.to_string());
+            return 0;
+        }
+    };
+    match catch_unwind(|| Document::open_draft(path.as_ref()).map(handles::register)) {
+        Ok(Ok(handle)) => handle,
+        _ => {
+            throw_exception(&mut env, "Unable to read UTF-8 draft");
+            0
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_saveDocument(
     mut env: JNIEnv,
     _class: JClass,

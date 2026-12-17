@@ -15,7 +15,7 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 - **Speed First:** Instant cold start, sub-second 100 MB file loading, and 60/120 fps smooth scrolling.
 - **Lightweight & Efficient:** Minimal dependencies and lean native binaries optimized via LTO and R8.
 - **Phone-First UX:** Slim top chrome, dual-pill tab switcher, docked bottom find/replace bar within thumb reach, and docked go-to-line bar.
-- **Safe by Design:** Debounced draft persistence for instant crash recovery across app restarts, with explicit save controls.
+- **Draft recovery** restores the last published draft after restart. Only an explicit save updates a source file.
 - **Configurable:** Fully customizable extra key row, syntax themes, line numbers, word wrap, and formatting settings.
 
 ---
@@ -174,8 +174,12 @@ flowchart LR
     subgraph Main["Main / UI Thread"]
         edit["Input and live edits"]
         draw["Canvas drawing and lexer cache"]
-        sync["Find, native save and draft export"]
+        sync["Find and native save"]
+        capture["Capture tab state"]
         reader["Reader UI and cache"]
+    end
+    subgraph Drafts["Process-wide draft writer"]
+        persist["Sync content and publish metadata"]
     end
     subgraph Worker["Single reader worker"]
         render["Markdown and themed HTML"]
@@ -188,14 +192,24 @@ flowchart LR
     draw -->|read text and update lexer state| doc
     doc -->|short read lock| snapshot
     sync -->|use| snapshot
+    capture -->|detached snapshot| persist
+    persist -->|use| snapshot
     reader -->|request| render
     render -->|use| snapshot
     render -->|validated result| reader
 ```
 
-JNI runs on its caller's thread. File open, save, draft persistence, search, replacement and highlighting still run synchronously in the Android UI. Native save, draft export, Find and Markdown conversion release the document lock before disk writes or scanning the snapshot. A native save marks the document clean only if its text revision, encoding and line endings still match. A competing native save on the same handle returns false.
+JNI runs on its caller's thread. File open, explicit save, draft restoration, search, replacement and highlighting still run synchronously in the Android UI. Native save, draft export, Find and Markdown conversion release the document lock before disk writes or scanning the snapshot. A native save marks the document clean only if its text revision, encoding and line endings still match. A competing native save on the same handle returns false.
 
 Each activity allows one running Markdown render and one pending request. Superseding a request discards its queued work. A running native call may finish, but only the current request can publish to the main thread's cache and WebView. Validation covers the tab, document instance, revision, theme, font size and reader lifetime.
+
+### Draft recovery
+
+After 500 ms of idle time, Texto captures a copy-on-write view of the edited tab. Switching tabs captures the outgoing tab immediately. Backgrounding queues the latest state without waiting for the timer. Repeated lifecycle callbacks skip unchanged states. Cursor movement, scrolling and tab reordering can update metadata without rewriting text.
+
+A single background writer keeps at most one pending snapshot per tab. It writes exact UTF-8 text to a new private file, syncs it, then atomically replaces the tab's metadata file. That file identifies the published text and stores the source encoding, line ending setting, title, URI, order, cursor, scroll position and editing flags. Earlier drafts using paired `.meta` and `.txt` files remain readable.
+
+**Recovery window** — An abrupt process exit can lose edits made since the last successful publication. This includes the idle delay, time waiting for other tabs and the write itself. A failed write leaves the previous published draft in place. Recovery files are separate from explicit saves.
 
 ### JNI Boundary Conventions
 1. **Document ownership** uses process-local `Long` IDs that are never reused. Each JNI operation acquires a reference-counted entry before releasing the registry lock. Closing removes the ID immediately. In-flight calls keep their reference until they finish, and subsequent calls fail safely.

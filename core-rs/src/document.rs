@@ -16,6 +16,16 @@ pub(crate) struct DocumentSnapshot {
 }
 
 impl DocumentSnapshot {
+    // Recovery must preserve literal text, including mixed endings and U+FEFF.
+    pub(crate) fn write_draft(&self, path: &Path) -> io::Result<()> {
+        use std::io::Write;
+        let file = std::fs::File::create_new(path)?;
+        let mut out = io::BufWriter::new(file);
+        self.rope.write_to(&mut out)?;
+        out.flush()?;
+        out.get_ref().sync_all()
+    }
+
     pub fn export(&self, path: &Path) -> io::Result<()> {
         FileIO::save_file(path, &self.rope, self.encoding, self.line_ending)
     }
@@ -117,6 +127,24 @@ impl Document {
             line_states: vec![LexerState::Normal; len_lines],
             states_valid_up_to: 0,
             revision: 0,
+        })
+    }
+
+    // Detached ownership for work that may outlive the tab. Rope clones share
+    // their chunks. Undo history, lexer caches and the source path stay behind.
+    pub(crate) fn fork_draft(&self) -> Self {
+        Self {
+            rope: self.rope.clone(),
+            states_valid_up_to: 0,
+            ..Self::new_empty()
+        }
+    }
+
+    pub(crate) fn open_draft(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            rope: Rope::from_reader(std::fs::File::open(path)?)?,
+            states_valid_up_to: 0,
+            ..Self::new_empty()
         })
     }
 
@@ -466,6 +494,22 @@ impl std::fmt::Display for Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draft_survives_edits_and_preserves_literal_text() {
+        let text = "\u{feff}क😀\r\nmixed\rends\n";
+        let mut doc = Document::from_text(text);
+        doc.set_encoding(DetectedEncoding::Windows1252);
+        let draft = doc.fork_draft();
+        doc.delete_utf16(0, doc.len_utf16());
+        drop(doc);
+        let path = std::env::temp_dir().join(format!("texto-{}.draft", std::process::id()));
+        draft.snapshot().write_draft(&path).unwrap();
+        assert_eq!(Document::open_draft(&path).unwrap().rope(), draft.rope());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        assert!(draft.snapshot().write_draft(&path).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn stale_save_preserves_new_edits_and_format_changes() {
