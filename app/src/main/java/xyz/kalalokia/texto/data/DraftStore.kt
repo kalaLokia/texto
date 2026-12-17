@@ -28,6 +28,7 @@ internal data class DraftMetadata(
     val active: Boolean,
     val encoding: String?,
     val ending: String?,
+    val style: Int,
     val language: String?
 ) {
     fun encode(content: String) = JSONObject().apply {
@@ -43,6 +44,7 @@ internal data class DraftMetadata(
         put("active", active)
         put("encoding", encoding)
         put("ending", ending)
+        put("style", style)
         put("language", language)
         put("content", content)
         put("timestamp", System.currentTimeMillis())
@@ -56,7 +58,7 @@ internal data class DraftMetadata(
             json.optDouble("scrollX", 0.0).toFloat(), json.optBoolean("isModified"),
             json.optBoolean("isReadOnly"), json.optInt("orderIndex"), json.optBoolean("active"),
             json.optString("encoding").ifEmpty { null }, json.optString("ending").ifEmpty { null },
-            json.optString("language").ifEmpty { null }
+            json.optInt("style"), json.optString("language").ifEmpty { null }
         )
     }
 }
@@ -125,7 +127,7 @@ class DraftStore internal constructor(
         }
         val state = State(Version(doc.generation, doc.getRevision()), DraftMetadata(
             tab.id, tab.title, tab.uri?.toString(), tab.cursorOffset, tab.scrollY, tab.scrollX,
-            tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.getLanguage()
+            tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, doc.getLanguage()
         ))
         synchronized(slots) {
             val slot = slots.getOrPut(tab.id) { Slot() }
@@ -198,15 +200,21 @@ class DraftStore internal constructor(
 
     // Activity recreation can race a queued export. Fork the latest pending
     // state directly instead of waiting on disk or restoring an older revision.
-    internal fun restore(): List<Pair<DraftMetadata, DocumentWrapper>> {
-        val result = mutableListOf<Pair<DraftMetadata, DocumentWrapper>>()
-        val pending = synchronized(slots) {
-            slots.mapNotNull { (id, slot) ->
+    private data class Source(
+        val meta: DraftMetadata,
+        val pending: DocumentWrapper? = null,
+        val file: File? = null,
+        val legacy: Boolean = false
+    )
+
+    internal fun restoreEach(cancelled: () -> Boolean = { false }, accept: (DraftMetadata, Tab) -> Unit) {
+        val sources = synchronized(slots) {
+            slots.mapNotNull { (_, slot) ->
                 val request = slot.pending ?: slot.running ?: return@mapNotNull null
-                result.add(request.state.meta to request.copy.forkDraft())
-                id
-            }.toSet()
+                Source(request.state.meta, pending = request.copy.forkDraft())
+            }.toMutableList()
         }
+        val pending = sources.map { it.meta.id }.toSet()
         val files = draftsDir.listFiles { f -> f.extension == "meta" }.orEmpty()
         for (file in files.sortedBy { it.lastModified() }) {
             if (file.nameWithoutExtension in pending) continue
@@ -217,21 +225,47 @@ class DraftStore internal constructor(
                 val name = json.optString("content", "${meta.id}.txt")
                 require('/' !in name && (name == "${meta.id}.txt" ||
                     (name.startsWith("${meta.id}.") && name.endsWith(".draft"))))
-                val payload = File(draftsDir, name)
-                val doc = if (json.has("content")) DocumentWrapper.openDraft(payload.absolutePath)
-                    else DocumentWrapper.openFile(payload.absolutePath)
-                synchronized(slots) {
-                    val version = Version(doc.generation, doc.getRevision())
-                    if (json.has("content")) {
-                        slots.getOrPut(meta.id) { Slot() }.published = Published(State(version, meta), payload)
-                    }
-                }
-                result.add(meta to doc)
+                sources.add(Source(meta, file = File(draftsDir, name), legacy = !json.has("content")))
             } catch (error: Exception) {
-                Log.w("DraftStore", "Could not restore draft", error)
+                Log.w("DraftStore", "Could not read draft metadata", error)
             }
         }
-        return result.sortedBy { it.first.orderIndex }
+
+        // Publish the active document before decoding any inactive tab.
+        sources.sortWith(compareByDescending<Source> { it.meta.active }.thenBy { it.meta.orderIndex })
+        for (source in sources) {
+            var owned = source.pending
+            try {
+                if (cancelled()) continue
+                val meta = source.meta
+                val doc = source.pending ?: if (source.legacy) DocumentWrapper.openFile(source.file!!.path)
+                    else DocumentWrapper.openDraft(source.file!!.path)
+                owned = doc
+                meta.encoding?.let {
+                    doc.setEncoding(it)
+                    doc.restoreFileStyle(meta.style)
+                }
+                meta.ending?.let { doc.setLineEnding(it) }
+                if (meta.language == null) doc.autoDetectLanguage(meta.title)
+                else doc.setLanguage(meta.language.replace(" / ", "/"))
+                doc.setModified(meta.isModified)
+                doc.setReadOnly(meta.isReadOnly)
+                if (cancelled()) continue
+                if (source.file != null && !source.legacy) {
+                    synchronized(slots) {
+                        val version = Version(doc.generation, doc.getRevision())
+                        slots.getOrPut(meta.id) { Slot() }.published = Published(State(version, meta), source.file)
+                    }
+                }
+                accept(meta, Tab(meta.id, doc, meta.title, meta.uriString?.let(android.net.Uri::parse),
+                    meta.cursorOffset, meta.scrollY, meta.scrollX, meta.isReadOnly))
+                owned = null
+            } catch (error: Exception) {
+                Log.w("DraftStore", "Could not restore draft", error)
+            } finally {
+                owned?.close()
+            }
+        }
     }
 
     fun deleteDraft(id: String) {

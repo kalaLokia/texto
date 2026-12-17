@@ -1128,3 +1128,28 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetByteLe
         Ok(doc.rope().len_bytes() as jlong)
     })
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_fileStyle(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    with_doc_read(&mut env, handle, 0, |doc| {
+        Ok(doc.style.bom as jint | ((doc.style.mixed as jint) << 1))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_restoreFileStyle(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    flags: jint,
+) {
+    with_doc_write(&mut env, handle, (), |doc| {
+        doc.style.bom = flags & 1 != 0;
+        doc.style.mixed = flags & 2 != 0;
+        Ok(())
+    })
+}

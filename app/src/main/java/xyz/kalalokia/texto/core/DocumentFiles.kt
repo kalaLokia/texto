@@ -1,0 +1,123 @@
+package xyz.kalalokia.texto.core
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.provider.OpenableColumns
+import android.system.Os
+import android.system.OsConstants
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+
+/** Blocking storage operations. Call only from the file worker. */
+internal object DocumentFiles {
+    fun title(context: Context, uri: Uri): String {
+        if (uri.scheme == "content") {
+            try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank)?.let { name -> return name }
+                }
+            } catch (_: Exception) {
+                // Display names are optional for stream providers.
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank) ?: "Document.txt"
+    }
+
+    fun persist(context: Context, uri: Uri, flags: Int) {
+        if (uri.scheme != "content") return
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            when (flags and (read or write)) {
+                read or write -> context.contentResolver.takePersistableUriPermission(uri, read or write)
+                read -> context.contentResolver.takePersistableUriPermission(uri, read)
+                write -> context.contentResolver.takePersistableUriPermission(uri, write)
+            }
+        } catch (_: SecurityException) {
+            // Some pickers only grant read access.
+            if (flags and read != 0 && flags and write != 0) persist(context, uri, read)
+        }
+    }
+
+    fun open(context: Context, uri: Uri, encoding: String?): DocumentWrapper {
+        if (uri.scheme == "file") {
+            val file = File(requireNotNull(uri.path))
+            return DocumentWrapper.openFile(file.path, encoding).also {
+                if (!file.canWrite()) it.setReadOnly(true)
+            }
+        }
+        val resolver = context.contentResolver
+        val writable = uri.scheme == "content" && context.checkUriPermission(uri,
+            Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        val descriptor = try {
+            resolver.openFileDescriptor(uri, "r")
+        } catch (_: java.io.FileNotFoundException) { null }
+        var opened: DocumentWrapper? = null
+        try {
+            if (descriptor != null && descriptor.statSize >= 0) {
+                // Some providers permit reads but disallow reopening their fd through procfs.
+                try {
+                    opened = DocumentWrapper.openFile("/proc/self/fd/${descriptor.fd}", encoding)
+                } catch (_: RuntimeException) {
+                    // Decode from the still-owned stream below.
+                }
+            }
+            if (opened != null) {
+                descriptor?.close()
+            } else {
+                val input = descriptor?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
+                    ?: resolver.openInputStream(uri) ?: throw IOException("Provider returned no input")
+                input.use {
+                    val temp = File.createTempFile("incoming", ".tmp", context.cacheDir)
+                    try {
+                        temp.outputStream().use { out -> input.copyTo(out, 65536) }
+                        descriptor?.checkError()
+                        opened = DocumentWrapper.openFile(temp.path, encoding)
+                    } finally { temp.delete() }
+                }
+            }
+            val doc = checkNotNull(opened)
+            if (!writable) doc.setReadOnly(true)
+            return doc
+        } catch (failure: Exception) {
+            opened?.close()
+            descriptor?.close()
+            throw failure
+        }
+    }
+
+    fun save(context: Context, uri: Uri, snapshot: DocumentWrapper) {
+        val target = if (uri.scheme == "file") File(requireNotNull(uri.path)).canonicalFile else null
+        if (target != null && target.exists() && (!target.isFile || !target.canWrite())) {
+            throw IOException("Destination is not a writable file")
+        }
+        // Finish encoding before opening a provider in truncating mode.
+        val temp = File.createTempFile(".texto-", ".tmp", target?.parentFile ?: context.cacheDir)
+        try {
+            if (!snapshot.exportSnapshot(temp.path)) throw IOException("Could not encode file")
+            FileOutputStream(temp, true).use { it.fd.sync() }
+            if (target != null) {
+                if (target.exists()) Os.chmod(temp.path, Os.stat(target.path).st_mode and 0x1ff)
+                Os.rename(temp.path, target.path)
+                val directory = Os.open(target.parent, OsConstants.O_RDONLY, 0)
+                try { Os.fsync(directory) } finally { Os.close(directory) }
+            } else {
+                val descriptor = context.contentResolver.openFileDescriptor(uri, "wt")
+                    ?: throw IOException("Provider returned no output")
+                val output = ParcelFileDescriptor.AutoCloseOutputStream(descriptor)
+                output.use { out ->
+                    temp.inputStream().use { it.copyTo(out, 65536) }
+                    out.flush()
+                    val size = descriptor.statSize
+                    if (size >= 0 && size != temp.length()) throw IOException("Provider length mismatch")
+                    descriptor.checkError()
+                }
+            }
+        } finally { temp.delete() }
+    }
+}

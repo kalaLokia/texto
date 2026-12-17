@@ -129,18 +129,21 @@ sequenceDiagram
     participant U as User
     participant UI as Kotlin UI
     participant SAF as SAF
+    participant IO as File worker
     participant JNI as JNI Bridge
     participant RS as Rust Core
 
     U->>UI: Tap Open
     UI->>SAF: Launch file picker
     SAF-->>UI: URI + permissions
-    UI->>JNI: openFile(uri, fd)
+    UI->>IO: Queue URI and grant flags
+    IO->>JNI: Open path, descriptor or staged stream
     JNI->>RS: file_open(fd)
     RS->>RS: mmap + detect encoding
     RS->>RS: Create Document (rope)
     RS-->>JNI: document_handle (Long)
-    JNI-->>UI: DocumentWrapper
+    JNI-->>IO: DocumentWrapper
+    IO-->>UI: Publish tab if still valid
     UI->>JNI: getVisibleLines(handle, start, end)
     JNI->>RS: get_lines(handle, range)
     RS-->>JNI: line data (UTF-16)
@@ -174,9 +177,13 @@ flowchart LR
     subgraph Main["Main / UI Thread"]
         edit["Input and live edits"]
         draw["Canvas drawing and lexer cache"]
-        sync["Find and native save"]
+        sync["Find"]
+        files["File requests and tab state"]
         capture["Capture tab state"]
         reader["Reader UI and cache"]
+    end
+    subgraph Files["Ordered file worker"]
+        io["Open, save and restore"]
     end
     subgraph Drafts["Process-wide draft writer"]
         persist["Sync content and publish metadata"]
@@ -192,6 +199,9 @@ flowchart LR
     draw -->|read text and update lexer state| doc
     doc -->|short read lock| snapshot
     sync -->|use| snapshot
+    files -->|enqueue| io
+    io -->|validated completion| files
+    io -->|save detached snapshot| snapshot
     capture -->|detached snapshot| persist
     persist -->|use| snapshot
     reader -->|request| render
@@ -199,9 +209,13 @@ flowchart LR
     render -->|validated result| reader
 ```
 
-JNI runs on its caller's thread. File open, explicit save, draft restoration, search, replacement and highlighting still run synchronously in the Android UI. Native save, draft export, Find and Markdown conversion release the document lock before disk writes or scanning the snapshot. A native save marks the document clean only if its text revision, encoding and line endings still match. A competing native save on the same handle returns false.
+JNI runs on its caller's thread. A bounded FIFO file worker handles URI resolution, provider access, opening, encoding changes that reopen files, explicit saves and draft loading. On startup the active draft loads first. Other drafts join the tab list in their saved order. The UI can accept input while recovery runs. Search, replacement and highlighting still run synchronously on the UI thread.
+
+Saving captures a detached rope and its file format. Only a successful completion matching the original tab, document, revision and format can mark it clean or trigger a pending close. Later edits keep their recovery draft. Local files use a synced temporary file and a same-directory rename. Provider writes stage the encoded bytes before requesting truncation. A provider can still leave a partial destination if it fails during transfer. Texto keeps the draft and reports the failure. Non-seekable inputs use temporary storage and the same native decoder as regular files.
 
 Each activity allows one running Markdown render and one pending request. Superseding a request discards its queued work. A running native call may finish, but only the current request can publish to the main thread's cache and WebView. Validation covers the tab, document instance, revision, theme, font size and reader lifetime.
+
+See the [Phase 4 emulator measurements](docs/phase-4-verification.md) for open, save and startup timings and reproduction steps.
 
 ### Draft recovery
 
@@ -229,7 +243,7 @@ texto/
 │   │   ├── main/
 │   │   │   ├── assets/markdown/ # md.html, md.css, and offline mermaid.min.js
 │   │   │   ├── java/xyz/kalalokia/texto/
-│   │   │   │   ├── core/       # JNI declarations (NativeLib) and DocumentWrapper
+│   │   │   │   ├── core/       # NativeLib, DocumentWrapper, DocumentFiles and FileTasks
 │   │   │   │   ├── data/       # TabManager, DraftStore, SettingsStore, RecentFilesStore
 │   │   │   │   ├── editor/     # EditorView, GutterRenderer, InputConnectionImpl, ExtraKeyRow
 │   │   │   │   ├── markdown/   # MarkdownHtmlRenderer and theme injection

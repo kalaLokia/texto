@@ -348,6 +348,7 @@ class BugFixesVerificationInstrumentedTest {
         }
 
         ActivityScenario.launch<MainActivity>(fileIntent).use { scenario ->
+            scenario.awaitFileTasks()
             scenario.onActivity { activity ->
                 val activeTab = activity.tabManager.activeTab
                 assertNotNull(activeTab)
@@ -371,6 +372,7 @@ class BugFixesVerificationInstrumentedTest {
         }
 
         ActivityScenario.launch<MainActivity>(dirIntent).use { scenario ->
+            scenario.awaitFileTasks()
             scenario.onActivity { activity ->
                 val tabs = activity.tabManager.tabs
                 val titles = tabs.map { it.title }
@@ -387,6 +389,10 @@ class BugFixesVerificationInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.openUriInTab(Uri.fromFile(inAppFile), fromExternal = false)
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { activity ->
+                assertEquals(Uri.fromFile(inAppFile), activity.tabManager.activeTab?.uri)
                 val activeTab = activity.tabManager.activeTab
                 assertNotNull(activeTab)
                 assertTrue("Opening from inside app must default to edit mode", activity.editorView.isEditable)

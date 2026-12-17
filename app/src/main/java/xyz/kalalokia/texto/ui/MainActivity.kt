@@ -13,7 +13,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.OpenableColumns
+import java.io.File
+import xyz.kalalokia.texto.core.DocumentFiles
+import xyz.kalalokia.texto.core.FileTasks
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
@@ -214,6 +216,14 @@ class MainActivity : AppCompatActivity() {
     var currentMatchIndex: Int = -1
         private set
 
+    internal val fileTasks = FileTasks()
+    private val opening = mutableMapOf<Uri, Boolean>()
+    private var focusEpoch = 0L
+    private var applyingOpen = false
+    private var restoring = true
+    private var startupTab: Tab? = null
+    private val restoringOrder = mutableMapOf<String, Int>()
+    private val launchIntents = mutableListOf<Intent>()
     private var pendingSaveAsTab: Tab? = null
     private var isPendingCloseAfterSave: Boolean = false
     private var isImeVisible: Boolean = false
@@ -242,7 +252,9 @@ class MainActivity : AppCompatActivity() {
         tabLayoutChanged = false
         tabManager.activeTab?.let(::captureEditorState)
         tabManager.tabs.forEachIndexed { index, tab ->
-            draftStore.saveDraft(tab, index, tab === tabManager.activeTab)
+            if (tab !== startupTab || tab.isModified) {
+                draftStore.saveDraft(tab, restoringOrder[tab.id] ?: index, tab === tabManager.activeTab)
+            }
         }
     }
 
@@ -281,6 +293,7 @@ class MainActivity : AppCompatActivity() {
                     .setTitle("Storage Permission Required")
                     .setMessage("Texto requires storage access to browse, open, and save files directly on your device storage.")
                     .setPositiveButton("Grant Access") { _, _ ->
+                        onStoragePermissionGranted = onGranted
                         try {
                             val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                                 data = Uri.parse("package:$packageName")
@@ -527,6 +540,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         editorView.onDocumentModifiedListener = {
+            if (!applyingOpen) focusEpoch++
             updateHeaderUI()
             updateStatusUI()
             scheduleDebouncedDraftSave()
@@ -767,12 +781,13 @@ class MainActivity : AppCompatActivity() {
         btnReplaceAll.setOnClickListener { replaceAllMatches() }
 
         tabManager.onActiveTabChangedListener = { newTab ->
+            if (!applyingOpen) focusEpoch++
             draftSaveHandler.removeCallbacks(draftSaveRunnable)
             val previous = tabManager.tabs.indexOfFirst { it.document === editorView.document }
             if (previous >= 0 && tabManager.tabs[previous] !== newTab) {
                 val outgoing = tabManager.tabs[previous]
                 captureEditorState(outgoing)
-                draftStore.saveDraft(outgoing, previous, false)
+                draftStore.saveDraft(outgoing, restoringOrder[outgoing.id] ?: previous, false)
             }
             if (isReaderOpen && newTab?.id != savedEditorState?.tabId) {
                 savedEditorState = null
@@ -797,32 +812,41 @@ class MainActivity : AppCompatActivity() {
             updateHeaderUI()
         }
 
-        // Restore crash recovery drafts if present
-        val restoredCount = tabManager.restoreDrafts(draftStore)
-        if (restoredCount == 0) {
-            // First run on a phone: start with empty untitled page in plain text
-            val initialDoc = DocumentWrapper.createEmpty()
-            initialDoc.setLanguage("Plain text")
-            initialDoc.setModified(false)
-            val initialTab = Tab(
-                document = initialDoc,
-                title = "Untitled"
-            )
-            tabManager.addTab(initialTab, makeActive = true)
-
-            // Showcase small tips on clean first start page; goes away as soon as user types
-            val prefs = getSharedPreferences("texto_app_prefs", Context.MODE_PRIVATE)
-            val hasCompletedTip = prefs.getBoolean("has_completed_first_start_tip", false)
-            if (!hasCompletedTip) {
-                editorView.showFirstStartTips = true
-                editorView.onFirstStartTipsDismissed = {
-                    prefs.edit().putBoolean("has_completed_first_start_tip", true).apply()
-                }
+        // A usable blank tab lets the first frame and typing proceed during recovery.
+        val initial = tabManager.addTab(Tab(document = DocumentWrapper.createEmpty(), title = "Untitled"))
+        startupTab = initial
+        val prefs = getSharedPreferences("texto_app_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("has_completed_first_start_tip", false)) {
+            editorView.showFirstStartTips = true
+            editorView.onFirstStartTipsDismissed = {
+                prefs.edit().putBoolean("has_completed_first_start_tip", true).apply()
             }
         }
-
-        // Handle opening file from Intent if any
-        handleIntent(intent)
+        if (savedInstanceState == null) launchIntents.add(intent)
+        fileTasks.submit(work = {
+            draftStore.restoreEach({ fileTasks.closed }) { meta, tab ->
+                draftSaveHandler.post {
+                    if (fileTasks.closed || tabManager.tabs.any { it.id == tab.id }) {
+                        tab.close()
+                    } else {
+                        if (tabManager.tabs.singleOrNull() === initial && !initial.isModified &&
+                            initial.uri == null && initial.document.getUtf16Length() == 0) {
+                            tabManager.forceCloseTab(initial)
+                            editorView.showFirstStartTips = false
+                        }
+                        restoringOrder[tab.id] = meta.orderIndex
+                        tabManager.insertRestored(tab, meta.orderIndex)
+                    }
+                }
+            }
+        }) { result ->
+            restoringOrder.clear()
+            startupTab = null
+            restoring = false
+            result.onFailure { fileError("restore drafts", it) }
+            launchIntents.forEach(::handleIntent)
+            launchIntents.clear()
+        }
 
         applySettings()
         if (settingsStore.openInViewMode) {
@@ -833,13 +857,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (android.os.Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()) {
+            val retry = onStoragePermissionGranted
+            onStoragePermissionGranted = null
+            retry?.invoke()
+        }
         applySettings()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent)
+        if (restoring) launchIntents.add(intent) else handleIntent(intent)
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -847,50 +876,31 @@ class MainActivity : AppCompatActivity() {
         when (intent.action) {
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
                 val uri = intent.data
-                if (uri != null) {
-                    if (uri.scheme == "file") {
-                        val path = uri.path
-                        if (path != null) {
-                            val file = java.io.File(path)
-                            if (file.isDirectory) {
-                                // Directory passed from terminal CLI (e.g. `texto .` or `texto <dir>`)
-                                val textFiles = file.listFiles { f ->
-                                    f.isFile && !f.name.startsWith(".") && (
-                                        f.name.endsWith(".txt") || f.name.endsWith(".md") ||
-                                        f.name.endsWith(".json") || f.name.endsWith(".xml") ||
-                                        f.name.endsWith(".rs") || f.name.endsWith(".kt") ||
-                                        f.name.endsWith(".py") || f.name.endsWith(".js") ||
-                                        f.name.endsWith(".sh") || f.name.endsWith(".yaml") ||
-                                        f.name.endsWith(".yml") || f.name.endsWith(".html") ||
-                                        f.length() < 2 * 1024 * 1024
-                                    )
-                                }?.sortedBy { it.name }?.take(10) ?: emptyList()
-
-                                if (textFiles.isNotEmpty()) {
-                                    textFiles.forEach { openUriInTab(Uri.fromFile(it), fromExternal = true) }
-                                } else {
-                                    Toast.makeText(this, "No text files found in ${file.name}", Toast.LENGTH_SHORT).show()
-                                }
-                                return
-                            } else if (!file.exists()) {
-                                // Create file if invoked with a new file path via CLI (e.g. `texto new_file.txt`)
-                                try {
-                                    file.parentFile?.mkdirs()
-                                    file.createNewFile()
-                                } catch (_: Exception) {}
+                val extras = intent.getStringArrayExtra("extra_files").orEmpty()
+                if (uri?.scheme == "file" || extras.isNotEmpty()) {
+                    val flags = intent.flags
+                    fileTasks.submit(work = {
+                        val file = uri?.takeIf { it.scheme == "file" }?.path?.let(::File)
+                        if (file?.isDirectory == true) {
+                            val extensions = setOf("txt", "md", "json", "xml", "rs", "kt", "py", "js", "sh", "yaml", "yml", "html")
+                            file.listFiles().orEmpty().filter {
+                                it.isFile && !it.name.startsWith(".") &&
+                                    (it.extension in extensions || it.length() < 2 * 1024 * 1024)
+                            }.sortedBy { it.name }.take(10).map(Uri::fromFile)
+                        } else {
+                            if (file != null && !file.exists()) {
+                                file.parentFile?.mkdirs()
+                                file.createNewFile()
                             }
+                            listOfNotNull(uri) + extras.map(::File).filter { it.isFile }.map(Uri::fromFile)
                         }
+                    }) { result ->
+                        result.onSuccess { files ->
+                            if (files.isEmpty()) Toast.makeText(this, "No text files found", Toast.LENGTH_SHORT).show()
+                            files.distinct().forEach { openUriInTab(it, true, flags) }
+                        }.onFailure { fileError("open", it) }
                     }
-                    openUriInTab(uri, fromExternal = true)
-                }
-
-                // Support extra files passed in a batch from terminal
-                intent.getStringArrayExtra("extra_files")?.forEach { filePath ->
-                    val f = java.io.File(filePath)
-                    if (f.isFile) {
-                        openUriInTab(Uri.fromFile(f), fromExternal = true)
-                    }
-                }
+                } else if (uri != null) openUriInTab(uri, true, intent.flags)
             }
             Intent.ACTION_SEND -> {
                 if (intent.type?.startsWith("text/") == true) {
@@ -910,150 +920,143 @@ class MainActivity : AppCompatActivity() {
                             intent.getParcelableExtra(Intent.EXTRA_STREAM)
                         }
                         if (streamUri != null) {
-                            openUriInTab(streamUri, fromExternal = true)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun getDisplayNameFromUri(uri: Uri): String {
-        if (uri.scheme == ContentResolver.SCHEME_FILE) {
-            val name = uri.lastPathSegment
-            if (!name.isNullOrBlank()) return name
-        }
-        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
-            try {
-                contentResolver.query(
-                    uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME),
-                    null,
-                    null,
-                    null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex != -1) {
-                            val name = cursor.getString(nameIndex)
-                            if (!name.isNullOrBlank()) {
-                                return name
+                            val source = when (streamUri.scheme) {
+                                "content" -> streamUri.takeIf { !it.authority.isNullOrBlank() }
+                                "file" -> streamUri.takeIf { it.path?.startsWith("/") == true }
+                                else -> null
                             }
+                            if (source != null) openUriInTab(source, true, intent.flags)
+                            else Toast.makeText(this, "Unsupported shared file", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
-            } catch (_: Exception) {
             }
-        }
-        val seg = uri.lastPathSegment
-        return if (!seg.isNullOrBlank()) {
-            if (seg.contains("/")) seg.substringAfterLast("/") else seg
-        } else {
-            "Document.txt"
         }
     }
 
-    fun openUriInTab(uri: Uri, fromExternal: Boolean = false) {
-        val existing = tabManager.getTabForUri(uri)
-        if (existing != null) {
-            tabManager.selectTab(existing)
-            if (existing.isReadOnly || fromExternal || settingsStore.openInViewMode) {
-                switchToViewMode()
-            } else {
-                switchToEditMode()
-            }
-            Toast.makeText(this, "Switched to ${existing.title}", Toast.LENGTH_SHORT).show()
+    private fun fileError(action: String, error: Throwable) {
+        val detail = if (error is java.util.concurrent.RejectedExecutionException)
+            "File queue is busy. Please retry." else error.message
+        Toast.makeText(this, "Failed to $action: $detail", Toast.LENGTH_LONG).show()
+    }
+
+    private fun activateFile(tab: Tab, external: Boolean) {
+        tabManager.selectTab(tab)
+        if (tab.isReadOnly || external || settingsStore.openInViewMode) switchToViewMode()
+        else switchToEditMode()
+    }
+
+    fun openUriInTab(uri: Uri, fromExternal: Boolean = false,
+                     flags: Int = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                     requestPermission: Boolean = true) {
+        tabManager.getTabForUri(uri)?.let {
+            focusEpoch++
+            activateFile(it, fromExternal)
             return
         }
-
-        try {
-            // Attempt persistable permission if granted
+        if (opening.put(uri, fromExternal) != null) return
+        val epoch = focusEpoch
+        val app = applicationContext
+        fileTasks.submit(discard = Tab::close, work = {
+            DocumentFiles.persist(app, uri, flags)
+            val title = DocumentFiles.title(app, uri)
+            val doc = DocumentWrapper.openUri(app, uri)
             try {
-                val flags = (intent?.flags ?: 0) and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                if (flags != 0) {
-                    contentResolver.takePersistableUriPermission(uri, flags)
-                }
-            } catch (_: Exception) {
+                doc.autoDetectLanguage(title)
+                Tab(document = doc, title = title, uri = uri, isReadOnly = doc.isReadOnly())
+            } catch (e: Exception) {
+                doc.close()
+                throw e
             }
-
-            val doc = DocumentWrapper.openUri(this, uri)
-            val fileName = getDisplayNameFromUri(uri)
-            doc.autoDetectLanguage(fileName)
-            val tab = Tab(
-                document = doc,
-                title = fileName,
-                uri = uri,
-                isReadOnly = doc.isReadOnly()
-            )
-            // If the only tab is an initial clean empty untitled tab, replace it
-            val singleTab = tabManager.tabs.singleOrNull()
-            if (singleTab != null && singleTab.uri == null && singleTab.isEmptyOrWhitespace && !singleTab.isModified) {
-                tabManager.closeTab(singleTab, force = true)
-            }
-            tabManager.addTab(tab, makeActive = true)
-            recentFilesStore.addRecent(uri, fileName)
-
-            if (tab.isReadOnly || fromExternal || settingsStore.openInViewMode) {
-                switchToViewMode()
-            } else {
-                switchToEditMode()
-            }
-
-            Toast.makeText(this, "Opened ${doc.getLineCount()} lines", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            val msg = e.message ?: ""
-            if (msg.contains("PermissionDenied", ignoreCase = true) || msg.contains("Permission denied", ignoreCase = true)) {
-                checkStoragePermission {
-                    openUriInTab(uri, fromExternal)
-                }
-            } else {
-                Toast.makeText(this, "Failed to open: $msg", Toast.LENGTH_LONG).show()
+        }) { result ->
+            val external = opening.remove(uri) ?: fromExternal
+            result.onSuccess { opened ->
+                val existing = tabManager.getTabForUri(uri)
+                val activate = epoch == focusEpoch && !isReaderOpen
+                applyingOpen = true
+                try {
+                    if (existing != null) {
+                        opened.close()
+                        if (activate) activateFile(existing, external)
+                    } else {
+                        val single = tabManager.tabs.singleOrNull()
+                        if (activate && single != null && single.uri == null && !single.isModified &&
+                            single.document.getUtf16Length() == 0) tabManager.forceCloseTab(single)
+                        tabManager.addTab(opened, makeActive = activate)
+                        recentFilesStore.addRecent(uri, opened.title)
+                        if (tabManager.activeTab === opened) activateFile(opened, external)
+                    }
+                } finally { applyingOpen = false }
+            }.onFailure { error ->
+                if (requestPermission && uri.scheme == "file" && error.message.orEmpty().contains("Permission denied", true)) {
+                    checkStoragePermission { openUriInTab(uri, external, flags, requestPermission = false) }
+                } else fileError("open", error)
             }
         }
     }
 
-    private fun saveTabToUri(tab: Tab, uri: Uri): Boolean {
-        return try {
-            val success = tab.document.saveToUri(this, uri)
-            if (success) {
-                tab.uri = uri
-                tab.title = getDisplayNameFromUri(uri)
-                recentFilesStore.addRecent(uri, tab.title)
-                if (tab === tabManager.activeTab) draftSaveHandler.removeCallbacks(draftSaveRunnable)
-                draftStore.deleteDraft(tab.id)
-                updateTitleUI()
-                updateStatusUI()
-                Toast.makeText(this, "Saved ${tab.title}", Toast.LENGTH_SHORT).show()
-                true
-            } else {
-                Toast.makeText(this, "Save failed", Toast.LENGTH_LONG).show()
-                false
-            }
-        } catch (e: Exception) {
-            val msg = e.message ?: ""
-            if (msg.contains("PermissionDenied", ignoreCase = true) || msg.contains("Permission denied", ignoreCase = true)) {
-                checkStoragePermission {
-                    saveTabToUri(tab, uri)
-                }
-            } else {
-                Toast.makeText(this, "Failed to save: $msg", Toast.LENGTH_LONG).show()
-            }
-            false
+    internal fun saveTabToUri(tab: Tab, uri: Uri, afterSave: (() -> Unit)? = null) {
+        if (tabManager.tabs.none { it === tab } || !tab.document.isValid) return
+        val doc = tab.document
+        if (tab.uri == uri && (tab.isReadOnly || doc.isReadOnly())) {
+            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
+            return
         }
+        val version = doc.fileVersion()
+        val snapshot = doc.forkDraft()
+        val app = applicationContext
+        val queued = fileTasks.submit(durable = true, work = {
+            snapshot.use {
+                DocumentFiles.persist(app, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val name = DocumentFiles.title(app, uri)
+                DocumentFiles.save(app, uri, it)
+                name
+            }
+        }) { result ->
+            if (tab.document !== doc || !doc.isValid || tabManager.tabs.none { it === tab }) return@submit
+            result.onSuccess { title ->
+                if (tab.uri != uri) {
+                    tab.isReadOnly = false
+                    doc.setReadOnly(false)
+                }
+                tab.uri = uri
+                tab.title = title
+                recentFilesStore.addRecent(uri, title)
+                val current = doc.fileVersion() == version
+                if (current) {
+                    doc.setModified(false)
+                    if (tab === tabManager.activeTab) draftSaveHandler.removeCallbacks(draftSaveRunnable)
+                    draftStore.deleteDraft(tab.id)
+                } else {
+                    doc.setModified(true)
+                    if (tab === tabManager.activeTab) captureEditorState(tab)
+                    draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tab === tabManager.activeTab)
+                }
+                updateTabsUI()
+                updateStatusUI()
+                Toast.makeText(this, if (current) "Saved $title" else "Saved $title. Newer edits remain unsaved.", Toast.LENGTH_SHORT).show()
+                if (current) afterSave?.invoke()
+            }.onFailure {
+                if (tab === tabManager.activeTab) captureEditorState(tab)
+                draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tab === tabManager.activeTab)
+                fileError("save", it)
+            }
+        }
+        if (!queued) snapshot.close()
+    }
+
+    private fun closeSavedTab(tab: Tab) {
+        tabManager.forceCloseTab(tab)
+        if (tabManager.tabs.isEmpty()) tabManager.createNewTab()
+        updateDropdownUI()
     }
 
     private fun handleSaveAsResult(uri: Uri) {
-        val tab = pendingSaveAsTab ?: tabManager.activeTab ?: return
-        val saved = saveTabToUri(tab, uri)
-        if (saved && isPendingCloseAfterSave) {
-            tabManager.forceCloseTab(tab)
-            if (tabManager.tabs.isEmpty()) {
-                tabManager.createNewTab()
-            }
-            updateDropdownUI()
-        }
+        val tab = pendingSaveAsTab ?: return
+        val close = isPendingCloseAfterSave
         pendingSaveAsTab = null
         isPendingCloseAfterSave = false
+        saveTabToUri(tab, uri) { if (close) closeSavedTab(tab) }
     }
 
     fun requestCloseTab(tab: Tab) {
@@ -1071,13 +1074,7 @@ class MainActivity : AppCompatActivity() {
                     tab = tab,
                     onSave = {
                         val uri = tab.uri ?: return@showConfirmCloseDialog
-                        if (!saveTabToUri(tab, uri)) return@showConfirmCloseDialog
-                        tabManager.forceCloseTab(tab)
-                        if (tabManager.tabs.isEmpty()) {
-                            tabManager.createNewTab()
-                        }
-                        updateDropdownUI()
-                        updateHeaderUI()
+                        saveTabToUri(tab, uri) { closeSavedTab(tab) }
                     },
                     onDiscard = {
                         tabManager.forceCloseTab(tab)
@@ -1248,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
         draftSaveHandler.removeCallbacks(draftSaveRunnable)
         val current = tabManager.activeTab ?: return
         captureEditorState(current)
-        draftStore.saveDraft(current, tabManager.activeTabIndex, true)
+        draftStore.saveDraft(current, restoringOrder[current.id] ?: tabManager.activeTabIndex, true)
     }
 
     private fun bindActiveTab(tab: Tab?) {
@@ -1595,8 +1592,7 @@ class MainActivity : AppCompatActivity() {
                         tab = activeTab,
                         onSave = {
                             val uri = activeTab.uri ?: return@showConfirmCloseDialog
-                            if (!saveTabToUri(activeTab, uri)) return@showConfirmCloseDialog
-                            reopenWithEncoding(activeTab, chosen)
+                            saveTabToUri(activeTab, uri) { reopenWithEncoding(activeTab, chosen) }
                             dialog.dismiss()
                         },
                         onDiscard = {
@@ -1630,17 +1626,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun reopenWithEncoding(tab: Tab, encoding: String) {
         val uri = tab.uri ?: return
-        try {
-            val newDoc = DocumentWrapper.openUri(this, uri, encoding)
-            tab.document.close()
-            tab.document = newDoc
-            editorView.document = newDoc
-            scheduleDebouncedDraftSave()
-            updateStatusUI()
-            updateHeaderUI()
-            editorView.invalidate()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to reopen: ${e.message}", Toast.LENGTH_SHORT).show()
+        val old = tab.document
+        val version = old.fileVersion()
+        val app = applicationContext
+        fileTasks.submit(discard = DocumentWrapper::close, work = {
+            DocumentWrapper.openUri(app, uri, encoding)
+        }) { result ->
+            result.onSuccess { replacement ->
+                if (tab.document !== old || !old.isValid || tab.uri != uri || old.fileVersion() != version) {
+                    replacement.close()
+                    return@onSuccess
+                }
+                replacement.setLanguage(old.getLanguage().replace(" / ", "/"))
+                tab.document = replacement
+                tab.isReadOnly = replacement.isReadOnly()
+                old.close()
+                if (tabManager.activeTab === tab) {
+                    editorView.document = replacement
+                    captureEditorState(tab)
+                    updateStatusUI()
+                }
+                draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tabManager.activeTab === tab)
+                updateHeaderUI()
+            }.onFailure { fileError("reopen", it) }
         }
     }
 
@@ -2246,6 +2254,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        fileTasks.close()
         readerRequest++
         readerWorker.close()
         draftSaveHandler.removeCallbacks(draftSaveRunnable)

@@ -77,6 +77,9 @@ class DraftPersistenceInstrumentedTest {
                 val save = WindowInspector.getGlobalWindowViews()
                     .mapNotNull { it.findViewById<View>(R.id.btnConfirmPrimary) }.single()
                 assertTrue(save.performClick())
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { activity ->
                 val tab = activity.tabManager.activeTab!!
                 assertEquals("failure.txt", tab.title)
                 assertTrue(tab.isModified)

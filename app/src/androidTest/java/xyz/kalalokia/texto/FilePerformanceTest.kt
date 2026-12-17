@@ -1,0 +1,113 @@
+package xyz.kalalokia.texto
+
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import android.view.ViewTreeObserver
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import xyz.kalalokia.texto.data.DraftStore
+import xyz.kalalokia.texto.ui.MainActivity
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class FilePerformanceTest {
+    @Test fun startupPrioritizesActiveDraft() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val large = InstrumentationRegistry.getArguments().getString("largeFiles") == "true"
+        val store = DraftStore(context)
+        store.clearAllDrafts()
+        val size = if (large) 100 else 1
+        val dir = store.draftsDir
+        val block = ("x".repeat(999) + "\n").repeat(1000).toByteArray()
+        File(dir, "old.seed.draft").outputStream().use { out -> repeat(size) { out.write(block) } }
+        File(dir, "old.meta").writeText("""{"id":"old","title":"large","orderIndex":0,"content":"old.seed.draft"}""")
+        File(dir, "new.seed.draft").writeText("active")
+        File(dir, "new.meta").writeText("""{"id":"new","title":"active","orderIndex":1,"active":true,"content":"new.seed.draft"}""")
+        val start = SystemClock.elapsedRealtime()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var active = false
+            while (!active && SystemClock.elapsedRealtime() - start < 15000) {
+                scenario.onActivity { active = it.tabManager.activeTab?.id == "new" }
+                if (!active) SystemClock.sleep(5)
+            }
+            assertTrue(active)
+            val first = SystemClock.elapsedRealtime() - start
+            scenario.awaitFileTasks()
+            val total = SystemClock.elapsedRealtime() - start
+            scenario.onActivity {
+                assertEquals("new", it.tabManager.activeTab!!.id)
+                assertEquals(size * 1000000, it.tabManager.tabs.first().document.getUtf16Length())
+            }
+            Log.i("TextoBench", "restore size=$size active=$first all=$total")
+        }
+        store.clearAllDrafts()
+    }
+
+    // Pass -e largeFiles true to the instrumentation runner for the full matrix.
+    @Test fun openDrawEditAndSave() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val large = InstrumentationRegistry.getArguments().getString("largeFiles") == "true"
+        val store = DraftStore(context)
+        store.clearAllDrafts()
+        val block = ("x".repeat(999) + "\n").repeat(1000).toByteArray()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            for (size in if (large) listOf(1, 10, 50, 100) else listOf(1)) {
+                val file = File.createTempFile("bench", ".txt", context.cacheDir)
+                val uri = Uri.fromFile(file)
+                try {
+                    repeat(if (large) 6 else 1) { run ->
+                        file.outputStream().use { out -> repeat(size) { out.write(block) } }
+                        val drawn = CountDownLatch(1)
+                        var start = 0L
+                        var openCall = 0L
+                        var saveCall = 0L
+                        lateinit var listener: ViewTreeObserver.OnDrawListener
+                        scenario.onActivity { a ->
+                            listener = ViewTreeObserver.OnDrawListener {
+                                if (a.tabManager.activeTab?.uri == uri) drawn.countDown()
+                            }
+                            a.editorView.viewTreeObserver.addOnDrawListener(listener)
+                            start = SystemClock.elapsedRealtime()
+                            a.openUriInTab(uri, true)
+                            openCall = SystemClock.elapsedRealtime() - start
+                        }
+                        assertTrue("file never drawn", drawn.await(60, TimeUnit.SECONDS))
+                        val draw = SystemClock.elapsedRealtime() - start
+                        scenario.onActivity { a ->
+                            a.editorView.viewTreeObserver.removeOnDrawListener(listener)
+                            val doc = a.tabManager.activeTab!!.document
+                            assertEquals(size * 1000000, doc.getUtf16Length())
+                            doc.insert(0, "!")
+                            start = SystemClock.elapsedRealtime()
+                            a.saveActiveTabOrSaveAs()
+                            saveCall = SystemClock.elapsedRealtime() - start
+                        }
+                        var clean = false
+                        while (!clean && SystemClock.elapsedRealtime() - start < 60000) {
+                            scenario.onActivity { clean = !it.tabManager.activeTab!!.isModified }
+                            if (!clean) SystemClock.sleep(5)
+                        }
+                        val saved = SystemClock.elapsedRealtime() - start
+                        assertTrue("save failed", clean)
+                        assertEquals(size * 1000000L + 1, file.length())
+                        file.inputStream().buffered().use { input ->
+                            assertEquals('!'.code, input.read())
+                            val actual = ByteArray(block.size)
+                            repeat(size) {
+                                java.io.DataInputStream(input).readFully(actual)
+                                assertArrayEquals(block, actual)
+                            }
+                        }
+                        Log.i("TextoBench", "MB=$size run=$run openCall=$openCall draw=$draw saveCall=$saveCall saved=$saved")
+                        scenario.onActivity { a -> a.tabManager.forceCloseTab(a.tabManager.activeTab!!) }
+                        store.awaitIdle()
+                    }
+                } finally { file.delete() }
+            }
+        }
+    }
+}

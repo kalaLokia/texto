@@ -157,44 +157,22 @@ class TabManager(
         tab.close()
     }
 
+    internal fun insertRestored(tab: Tab, index: Int) {
+        val position = index.coerceIn(0, _tabs.size)
+        _tabs.add(position, tab)
+        if (activeTabIndex == -1) {
+            activeTabIndex = position
+            onActiveTabChangedListener?.invoke(tab)
+        } else if (position <= activeTabIndex) {
+            activeTabIndex++
+        }
+        onTabsChangedListener?.invoke()
+    }
+
     fun restoreDrafts(store: DraftStore): Int {
-        val drafts = store.restore()
-        if (drafts.isEmpty()) return 0
-
-        var restoredCount = 0
-        for ((meta, doc) in drafts) {
-            try {
-                meta.encoding?.let { doc.setEncoding(it) }
-                meta.ending?.let { doc.setLineEnding(it) }
-                if (meta.language == null) doc.autoDetectLanguage(meta.title)
-                else doc.setLanguage(meta.language.replace(" / ", "/"))
-                doc.setModified(meta.isModified)
-                doc.setReadOnly(meta.isReadOnly)
-                val uri = meta.uriString?.let { Uri.parse(it) }
-                val tab = Tab(
-                    id = meta.id,
-                    document = doc,
-                    title = meta.title,
-                    uri = uri,
-                    cursorOffset = meta.cursorOffset,
-                    scrollY = meta.scrollY,
-                    scrollX = meta.scrollX,
-                    isReadOnly = meta.isReadOnly
-                )
-                if (meta.active) activeTabIndex = _tabs.size
-                _tabs.add(tab)
-                restoredCount++
-            } catch (e: Exception) {
-                doc.close()
-            }
-        }
-
-        if (_tabs.isNotEmpty()) {
-            if (activeTabIndex < 0) activeTabIndex = 0
-            onActiveTabChangedListener?.invoke(activeTab)
-            onTabsChangedListener?.invoke()
-        }
-        return restoredCount
+        val before = _tabs.size
+        store.restoreEach { meta, tab -> insertRestored(tab, meta.orderIndex) }
+        return _tabs.size - before
     }
 
     fun closeAllTabs() {

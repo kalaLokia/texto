@@ -164,7 +164,9 @@ class EditorPolishAndFeaturesInstrumentedTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.openUriInTab(Uri.fromFile(tempFile))
-
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { activity ->
                 val activeTab = activity.tabManager.activeTab
                 assertNotNull(activeTab)
                 assertEquals("sample_guide.md", activeTab!!.title)

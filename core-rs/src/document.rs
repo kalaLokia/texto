@@ -1,5 +1,5 @@
 use crate::buffer::BufferUtils;
-use crate::io::{DetectedEncoding, FileIO, LineEnding};
+use crate::io::{DetectedEncoding, FileIO, FileStyle, LineEnding};
 use crate::syntax::{Language, LexerState, TokenSpan, Tokenizer};
 use crate::undo::UndoManager;
 use ropey::Rope;
@@ -12,6 +12,7 @@ pub(crate) struct DocumentSnapshot {
     revision: u64,
     encoding: DetectedEncoding,
     line_ending: LineEnding,
+    pub(crate) style: FileStyle,
     path: Option<String>,
 }
 
@@ -27,7 +28,13 @@ impl DocumentSnapshot {
     }
 
     pub fn export(&self, path: &Path) -> io::Result<()> {
-        FileIO::save_file(path, &self.rope, self.encoding, self.line_ending)
+        FileIO::write_encoded(
+            path,
+            &self.rope,
+            self.encoding,
+            self.line_ending,
+            self.style,
+        )
     }
 
     pub fn save(&self, target: Option<&Path>) -> io::Result<String> {
@@ -47,6 +54,7 @@ pub struct Document {
     path: Option<String>,
     encoding: DetectedEncoding,
     line_ending: LineEnding,
+    pub(crate) style: FileStyle,
     is_modified: bool,
     is_read_only: bool,
     language: Language,
@@ -69,6 +77,7 @@ impl Document {
             path: None,
             encoding: DetectedEncoding::Utf8,
             line_ending: LineEnding::LF,
+            style: FileStyle::default(),
             is_modified: false,
             is_read_only: false,
             language: Language::PlainText,
@@ -88,6 +97,7 @@ impl Document {
             path: None,
             encoding: DetectedEncoding::Utf8,
             line_ending,
+            style: FileStyle::default(),
             is_modified: false,
             is_read_only: false,
             language: Language::PlainText,
@@ -111,8 +121,7 @@ impl Document {
             Err(_) => false,
         };
 
-        let (rope, encoding, line_ending) =
-            FileIO::load_file_with_encoding(&path, forced_encoding)?;
+        let (rope, encoding, line_ending, style) = FileIO::load_document(&path, forced_encoding)?;
         let language = Language::from_file_name_or_ext(&path_str);
         let len_lines = rope.len_lines();
         Ok(Self {
@@ -121,6 +130,7 @@ impl Document {
             path: Some(path_str),
             encoding,
             line_ending,
+            style,
             is_modified: false,
             is_read_only,
             language,
@@ -135,6 +145,9 @@ impl Document {
     pub(crate) fn fork_draft(&self) -> Self {
         Self {
             rope: self.rope.clone(),
+            encoding: self.encoding,
+            line_ending: self.line_ending,
+            style: self.style,
             states_valid_up_to: 0,
             ..Self::new_empty()
         }
@@ -154,12 +167,14 @@ impl Document {
             revision: self.revision,
             encoding: self.encoding,
             line_ending: self.line_ending,
+            style: self.style,
             path: self.path.clone(),
         }
     }
 
     pub(crate) fn finish_save(&mut self, snapshot: &DocumentSnapshot, path: String) -> bool {
         if self.revision != snapshot.revision
+            || self.style != snapshot.style
             || self.encoding != snapshot.encoding
             || self.line_ending != snapshot.line_ending
         {
@@ -363,12 +378,7 @@ impl Document {
 
     /// Export a snapshot of the document without altering its modification or path state.
     pub fn export_snapshot<P: AsRef<Path>>(&self, target_path: P) -> io::Result<()> {
-        FileIO::save_file(
-            target_path.as_ref(),
-            &self.rope,
-            self.encoding,
-            self.line_ending,
-        )
+        self.snapshot().export(target_path.as_ref())
     }
 
     fn ensure_states_up_to(&mut self, target_line: usize) {
@@ -453,6 +463,12 @@ impl Document {
     }
 
     pub fn set_encoding(&mut self, encoding: DetectedEncoding) {
+        if self.encoding != encoding {
+            self.style.bom = matches!(
+                encoding,
+                DetectedEncoding::Utf16Le | DetectedEncoding::Utf16Be
+            );
+        }
         self.encoding = encoding;
         self.is_modified = true;
     }
@@ -465,7 +481,7 @@ impl Document {
     }
 
     pub fn convert_line_endings(&mut self, new_ending: LineEnding) {
-        if self.line_ending == new_ending {
+        if self.line_ending == new_ending && !self.style.mixed {
             return;
         }
         self.begin_undo_group();
@@ -481,6 +497,7 @@ impl Document {
         let total_utf16 = self.len_utf16();
         self.replace_utf16(0, total_utf16, &converted);
         self.line_ending = new_ending;
+        self.style.mixed = false;
         self.end_undo_group();
     }
 }

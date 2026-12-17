@@ -12,6 +12,12 @@ pub enum LineEnding {
     CR,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileStyle {
+    pub bom: bool,
+    pub mixed: bool,
+}
+
 impl LineEnding {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -39,6 +45,13 @@ impl LineEnding {
     }
 
     pub fn detect(text: &str) -> Self {
+        Self::inspect(text).0
+    }
+
+    fn inspect(text: &str) -> (Self, bool) {
+        if !text.contains('\r') {
+            return (LineEnding::LF, false);
+        }
         let mut lf_count = 0usize;
         let mut crlf_count = 0usize;
         let mut cr_count = 0usize;
@@ -60,13 +73,19 @@ impl LineEnding {
             i += 1;
         }
 
-        if crlf_count >= lf_count && crlf_count >= cr_count && crlf_count > 0 {
+        let ending = if crlf_count >= lf_count && crlf_count >= cr_count && crlf_count > 0 {
             LineEnding::CRLF
         } else if cr_count > lf_count && cr_count > crlf_count {
             LineEnding::CR
         } else {
             LineEnding::LF
-        }
+        };
+        let mixed = [lf_count, cr_count, crlf_count]
+            .iter()
+            .filter(|&&n| n != 0)
+            .count()
+            > 1;
+        (ending, mixed)
     }
 }
 
@@ -123,9 +142,8 @@ impl FileIO {
             return (DetectedEncoding::Utf16Be, 2);
         }
 
-        // Try UTF-8 validation on sample (up to first 64KB)
-        let sample_len = bytes.len().min(64 * 1024);
-        if std::str::from_utf8(&bytes[..sample_len]).is_ok() {
+        // A sample can split a code point or miss a late Windows-1252 byte.
+        if std::str::from_utf8(bytes).is_ok() {
             (DetectedEncoding::Utf8, 0)
         } else {
             (DetectedEncoding::Windows1252, 0)
@@ -142,24 +160,12 @@ impl FileIO {
         bytes: &[u8],
         forced_encoding: Option<DetectedEncoding>,
     ) -> (String, DetectedEncoding, LineEnding) {
-        let (encoding, bom_offset) = match forced_encoding {
-            Some(enc) => {
-                let bom = if enc == DetectedEncoding::Utf8 && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-                    3
-                } else if (enc == DetectedEncoding::Utf16Le && bytes.starts_with(&[0xFF, 0xFE]))
-                    || (enc == DetectedEncoding::Utf16Be && bytes.starts_with(&[0xFE, 0xFF]))
-                {
-                    2
-                } else {
-                    0
-                };
-                (enc, bom)
-            }
-            None => Self::detect_encoding(bytes),
-        };
+        let (encoding, bom_offset) = Self::format(bytes, forced_encoding);
         let content_bytes = &bytes[bom_offset..];
 
-        let (cow, _, _) = encoding.encoding_rs().decode(content_bytes);
+        let (cow, _) = encoding
+            .encoding_rs()
+            .decode_without_bom_handling(content_bytes);
         let text = cow.into_owned();
         let line_ending = LineEnding::detect(&text);
 
@@ -171,60 +177,149 @@ impl FileIO {
         Self::load_file_with_encoding(path, None)
     }
 
-    /// Load a file from a filesystem path, with an optionally forced encoding.
+    fn format(
+        bytes: &[u8],
+        forced_encoding: Option<DetectedEncoding>,
+    ) -> (DetectedEncoding, usize) {
+        match forced_encoding {
+            Some(enc) => {
+                let bom = if enc == DetectedEncoding::Utf8 && bytes.starts_with(&[0xEF, 0xBB, 0xBF])
+                {
+                    3
+                } else if (enc == DetectedEncoding::Utf16Le && bytes.starts_with(&[0xFF, 0xFE]))
+                    || (enc == DetectedEncoding::Utf16Be && bytes.starts_with(&[0xFE, 0xFF]))
+                {
+                    2
+                } else {
+                    0
+                };
+                (enc, bom)
+            }
+            None => Self::detect_encoding(bytes),
+        }
+    }
+
     pub fn load_file_with_encoding<P: AsRef<Path>>(
         path: P,
         forced_encoding: Option<&str>,
     ) -> io::Result<(Rope, DetectedEncoding, LineEnding)> {
-        let forced = forced_encoding.and_then(DetectedEncoding::from_name);
-        let file = File::open(path)?;
-        let metadata = file.metadata()?;
-        let file_len = metadata.len();
-
-        let (text, encoding, line_ending) = if file_len >= 2 * 1024 * 1024 {
-            let mmap = unsafe { Mmap::map(&file)? };
-            Self::decode_bytes_with_encoding(&mmap, forced)
-        } else {
-            let mut buf = Vec::with_capacity(file_len as usize);
-            use std::io::Read;
-            let mut reader = std::io::BufReader::new(file);
-            reader.read_to_end(&mut buf)?;
-            Self::decode_bytes_with_encoding(&buf, forced)
-        };
-
-        let rope = Rope::from_str(&text);
-        Ok((rope, encoding, line_ending))
+        let (rope, encoding, ending, _) = Self::load_document(path, forced_encoding)?;
+        Ok((rope, encoding, ending))
     }
 
-    /// Save a Rope to a filesystem path with the specified encoding and line ending.
+    pub(crate) fn load_document<P: AsRef<Path>>(
+        path: P,
+        forced_encoding: Option<&str>,
+    ) -> io::Result<(Rope, DetectedEncoding, LineEnding, FileStyle)> {
+        let forced = forced_encoding.and_then(DetectedEncoding::from_name);
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let mmap;
+        let mut buf;
+        let bytes: &[u8] = if len >= 2 * 1024 * 1024 {
+            mmap = unsafe { Mmap::map(&file)? };
+            &mmap
+        } else {
+            use std::io::Read;
+            buf = Vec::with_capacity(len as usize);
+            io::BufReader::new(file).read_to_end(&mut buf)?;
+            &buf
+        };
+        // Reuse the validated slice directly. In the common UTF-8 case the
+        // mapped bytes need neither a second validation nor an owned String.
+        if forced.is_none() || forced == Some(DetectedEncoding::Utf8) {
+            let payload = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+            if let Ok(text) = std::str::from_utf8(payload) {
+                let (ending, mixed) = LineEnding::inspect(text);
+                let style = FileStyle {
+                    bom: payload.len() != bytes.len(),
+                    mixed,
+                };
+                return Ok((Rope::from_str(text), DetectedEncoding::Utf8, ending, style));
+            }
+        }
+        let (encoding, offset) = Self::format(bytes, forced);
+        let (text, errors) = encoding
+            .encoding_rs()
+            .decode_without_bom_handling(&bytes[offset..]);
+        if errors {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid text for selected encoding",
+            ));
+        }
+        let (ending, mixed) = LineEnding::inspect(&text);
+        Ok((
+            Rope::from_str(&text),
+            encoding,
+            ending,
+            FileStyle {
+                bom: offset != 0,
+                mixed,
+            },
+        ))
+    }
+
     pub fn save_file<P: AsRef<Path>>(
         path: P,
         rope: &Rope,
-        target_encoding: DetectedEncoding,
-        line_ending: LineEnding,
+        encoding: DetectedEncoding,
+        ending: LineEnding,
     ) -> io::Result<()> {
-        let file = File::create(path)?;
-        let mut writer = BufWriter::new(file);
+        Self::write_encoded(path.as_ref(), rope, encoding, ending, FileStyle::default())
+    }
 
-        let encoder = target_encoding.encoding_rs();
-
-        for line in rope.lines() {
-            let mut line_str = line.to_string();
-            // Normalize line ending if necessary
-            if line_str.ends_with("\r\n") {
-                line_str.truncate(line_str.len() - 2);
-                line_str.push_str(line_ending.as_str());
-            } else if line_str.ends_with('\n') || line_str.ends_with('\r') {
-                line_str.truncate(line_str.len() - 1);
-                line_str.push_str(line_ending.as_str());
-            }
-
-            let (encoded_bytes, _, _) = encoder.encode(&line_str);
-            writer.write_all(&encoded_bytes)?;
+    pub(crate) fn write_encoded(
+        path: &Path,
+        rope: &Rope,
+        encoding: DetectedEncoding,
+        ending: LineEnding,
+        style: FileStyle,
+    ) -> io::Result<()> {
+        let mut writer = BufWriter::with_capacity(65536, File::create(path)?);
+        if style.bom {
+            writer.write_all(match encoding {
+                DetectedEncoding::Utf8 => b"\xef\xbb\xbf",
+                DetectedEncoding::Utf16Le => b"\xff\xfe",
+                DetectedEncoding::Utf16Be => b"\xfe\xff",
+                DetectedEncoding::Windows1252 => b"",
+            })?;
         }
-
-        writer.flush()?;
-        Ok(())
+        // Ropey never splits a CRLF pair across chunks. Process bounded chunks
+        // even for single-line files, without allocating a String per line.
+        for chunk in rope.chunks() {
+            let converted;
+            let text = if !style.mixed && ending != LineEnding::LF && chunk.contains('\n') {
+                converted = chunk.replace("\r\n", "\n").replace('\n', ending.as_str());
+                &converted
+            } else {
+                chunk
+            };
+            match encoding {
+                DetectedEncoding::Utf8 => writer.write_all(text.as_bytes())?,
+                DetectedEncoding::Windows1252 => {
+                    let (encoded, _, errors) = WINDOWS_1252.encode(text);
+                    if errors {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "Text cannot be saved as Windows-1252",
+                        ));
+                    }
+                    writer.write_all(&encoded)?;
+                }
+                DetectedEncoding::Utf16Le | DetectedEncoding::Utf16Be => {
+                    for unit in text.encode_utf16() {
+                        let bytes = if encoding == DetectedEncoding::Utf16Le {
+                            unit.to_le_bytes()
+                        } else {
+                            unit.to_be_bytes()
+                        };
+                        writer.write_all(&bytes)?;
+                    }
+                }
+            }
+        }
+        writer.flush()
     }
 }
 

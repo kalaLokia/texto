@@ -13,6 +13,8 @@ object NativeLib {
     external fun openDocument(path: String): Long
     external fun openDocumentWithEncoding(path: String, encoding: String?): Long
     external fun saveDocument(handle: Long, path: String?): Boolean
+    external fun fileStyle(handle: Long): Int
+    external fun restoreFileStyle(handle: Long, style: Int)
     external fun forkDraft(handle: Long): Long
     external fun writeDraft(handle: Long, path: String)
     external fun openDraft(path: String): Long
