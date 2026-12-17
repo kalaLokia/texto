@@ -1,0 +1,82 @@
+# Verifying Texto
+
+Run commands from the repository root after installing the [build prerequisites](../README.md#prerequisites). Use synthetic files. **Instrumentation clears Texto’s private drafts.** Use a disposable emulator and check its serial before installing or running tests.
+
+## Routine checks
+
+```sh
+cargo test --locked --manifest-path core-rs/Cargo.toml
+cargo clippy --locked --manifest-path core-rs/Cargo.toml --all-targets -- -D warnings
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+adb devices -l
+```
+
+Set `ANDROID_SERIAL` to the disposable emulator shown by ADB. Confirm it has booted and is unlocked. Run the following block again after rebuilding either APK.
+
+```sh
+adb -s "${ANDROID_SERIAL:?Set the disposable emulator serial}" shell getprop sys.boot_completed
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-universal-debug.apk
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+runner=xyz.kalalokia.texto.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell am instrument -w "$runner"
+```
+
+Check the runner’s final test count and failures. Inspect logcat for crashes, ANRs and JNI errors. For a focused run add `-e class xyz.kalalokia.texto.ReleaseReadinessTest` before the runner.
+
+## Regression checklist
+
+| Area | What to verify |
+| --- | --- |
+| Input | Tap a real Gboard correction for a typo. Check the committed text, cursor, undo, emoji, selection, extra keys and keyboard insets. |
+| Recovery | Edit, wait for draft publication, force-stop and cold launch. Check text, cursor, active tab and reordered tabs. Confirm the source stayed unchanged. Repeat with a large inactive tab. |
+| Files | Exercise external View mode, shared Unicode, read-only documents, revoked grants and failed writes. Compare saved bytes including encoding and line endings. An edit during save must stay dirty. |
+| Search | Change queries rapidly, close Find and switch tabs during a scan. Check invalid regexes, shorter replacements, captures beyond the highlight limit, one-step undo and concurrent edits. |
+| Rendering | Jump far into a large file, scroll and edit with wrap on and off. Check gutter, status, selection and stale syntax after a tab or language change. |
+| Reader | Open Markdown offline with valid and invalid Mermaid blocks. Expect one diagram and one inline error, with no duplicate after the article. Check the 5 MiB limit, reader theme and return to editing. |
+
+For release changes, build debug and release in both orders. Check the packaged `libeditor_core.so` for each ABI against the intended Cargo profile, including universal APKs. Check JNI exports, 16 KiB alignment and exercise the minified build on a disposable device.
+
+## Large-file benchmarks
+
+Use the Android debug harness with optimized Rust. Reinstall both debug APKs using the steps above after this build. Release and debug native outputs are separate.
+
+```sh
+./gradlew -PoptimizedRust=true assembleDebug assembleDebugAndroidTest assembleRelease
+```
+
+In the same shell with the updated APKs installed, run the matrix and inspect the tags for this run.
+
+```sh
+pkg=xyz.kalalokia.texto
+classes="$pkg.FilePerformanceTest,$pkg.SearchPerformanceTest,$pkg.SearchSafetyTest,$pkg.SyntaxPerformanceTest"
+adb -s "${ANDROID_SERIAL:?Set the disposable emulator serial}" shell am instrument -w -e largeFiles true -e class "$classes" "$runner"
+adb -s "$ANDROID_SERIAL" logcat -d -s TextoBench SearchBench SyntaxBench
+```
+
+- **Files** use local cache files with 1,000-byte ASCII lines including LF. Caches may be warm. Open ends at the first matching draw callback. Save ends when polling observes the clean revision. The test verifies the complete saved bytes.
+- **Search** measures native work through JNI separately from Find UI latency. A marker at EOF exercises a rare match. Literal search timings do not predict worst-case regex cancellation.
+- **Syntax** uses 500,000 lines of 200 bytes each. A language change clears lexer state before navigation. Add `-e mixed true` to skip settling before scrolling. Frame intervals and time spent drawing measure different things.
+
+Rebuild without the property to return to normal debug Rust. For comparisons, hold the device, profile and fixture constant and report variation across repeated runs.
+
+## Reference measurements
+
+On 17 December 2026, commit `856388e` recorded 56 Rust, 20 JVM and 130 Android tests passing. Lint reported 0 errors and 375 warnings, including shared URI handling. The walkthrough used a development-signed minified APK. The large-file matrix ran before the last reader-only fix.
+
+The disposable Pixel 9a emulator ran API 37, ARM64, 16 KiB pages and 60 Hz. Values below are median milliseconds over five runs after warm-up, with ranges for the repeat. The earlier column uses the same optimized native profile.
+
+| 100 MB workload | Earlier optimized measurement | Review |
+| --- | ---: | ---: |
+| Open to first draw | 45 | 46 (44–49) |
+| Save to clean revision | 53 | 50 (49–82) |
+| Absent search | 18 | 18 (18–18) |
+| Search at EOF | 18 | 18 (18–19) |
+| Replace All | 19 | 19 (18–19) |
+| Find bar to EOF result including debounce | 148 | 145 (143–149) |
+| Line 500,000 jump, no wrap | 19.77 | 21.26 (20.74–21.92) |
+| Line 500,000 jump, wrap | 17.30 | 16.84 (15.95–19.32) |
+| Wrapped edit at start | 16.94 | 16.94 (15.73–24.10) |
+
+Scrolling covered 360 intervals per mode. The p95 interval was 16.67 ms in each. Three unwrapped and five wrapped intervals exceeded 20 ms. First draw does not imply that colors have finished rendering.
+
+These measurements cover local files on one emulator. API 26 and 35, x86_64 execution, physical devices, 120 Hz and remote provider throughput were outside this run. A process killed before draft publication can lose recent edits. A provider failure during transfer can leave a partial destination. Long regex calls and very long lexer lines can delay cancellation.

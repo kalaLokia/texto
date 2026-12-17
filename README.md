@@ -8,7 +8,7 @@
 
 Texto is an ultra-responsive, distraction-free plain text editor designed specifically for one-handed mobile use. Built from the ground up for speed, reliability, and minimal resource usage, Texto uses a custom canvas-rendered editing surface in Kotlin backed by a native Rust engine (`ropey`) via JNI.
 
-Whether reading a 100 MB log file, tweaking a configuration script, or taking quick notes on the go, Texto opens files instantly and ensures your work is never lost.
+Whether reading a 100 MB log file, tweaking a configuration script, or taking quick notes on the go, Texto keeps editing responsive and restores the last successfully published draft after an interruption.
 
 ### Core Principles
 
@@ -224,17 +224,17 @@ JNI runs on its caller's thread. A bounded FIFO file worker handles URI resoluti
 
 Canvas draws from one cached page keyed by document, revision and language. The page includes up to 128 extra lines on each side. Missing colors fall back to plain text while the editor continues drawing selection, search results, gutter and cursor. The highlighting worker can discard superseded requests. Rust captures the rope and lexer checkpoints during a short read lock, scans outside the document lock and publishes checkpoints only for a matching revision and language.
 
-Stateful lexers store a checkpoint every 128 lines. A local edit invalidates the affected region. When the new lexer state matches the old state beyond the edit, the remaining unchanged checkpoints are reusable. Line structure changes invalidate the suffix. Undo, redo, Replace All and language changes reset the index. Wrapped layout updates reuse unaffected line counts after a single insertion or deletion. Width changes and multiple revisions require a full layout. Full layouts count ASCII lines directly in rope chunks when LF or CRLF separates lines. Other inputs use the general Unicode path. See the [Phase 6 frame and navigation measurements](docs/phase-6-verification.md).
+Stateful lexers store a checkpoint every 128 lines. A local edit invalidates the affected region. When the new lexer state matches the old state beyond the edit, the remaining unchanged checkpoints are reusable. Line structure changes invalidate the suffix. Undo, redo, Replace All and language changes reset the index. Wrapped layout updates reuse unaffected line counts after a single insertion or deletion. Width changes and multiple revisions require a full layout. Full layouts count ASCII lines directly in rope chunks when LF or CRLF separates lines. Other inputs use the general Unicode path.
 
 Find waits 100 ms after a query change. Replace All starts immediately. A dedicated worker searches a detached rope and checks for cancellation while scanning. Changing the query, options, active document or revision invalidates older results. Closing Find cancels pending work. Replace All builds a private rope, shares long unchanged ranges and publishes one undoable edit only if the live document is still writable and at the captured revision. The same draft scheduling applies as for typing.
 
-The scanner uses 128 KiB windows plus overlap based on the pattern's byte or newline bounds. An unbounded expression can require a contiguous scan. Texto reports an error if a window would exceed 128 MiB. Cancellation is cooperative and cannot interrupt a single regex engine call. See the [Phase 5 search measurements](docs/phase-5-verification.md).
+The scanner uses 128 KiB windows plus overlap based on the pattern's byte or newline bounds. An unbounded expression can require a contiguous scan. Texto reports an error if a window would exceed 128 MiB. Cancellation is cooperative and cannot interrupt a single regex engine call.
 
 Saving captures a detached rope and its file format. Only a successful completion matching the original tab, document, revision and format can mark it clean or trigger a pending close. Later edits keep their recovery draft. Local files use a synced temporary file and a same-directory rename. Provider writes stage the encoded bytes before requesting truncation. A provider can still leave a partial destination if it fails during transfer. Texto keeps the draft and reports the failure. Non-seekable inputs use temporary storage and the same native decoder as regular files.
 
 Each activity allows one running Markdown render and one pending request. Superseding a request discards its queued work. A running native call may finish, but only the current request can publish to the main thread's cache and WebView. Validation covers the tab, document instance, revision, theme, font size and reader lifetime.
 
-See the [Phase 4 emulator measurements](docs/phase-4-verification.md) for open, save and startup timings and reproduction steps.
+See the [verification guide](docs/verification.md) for file, search and rendering benchmarks and steps to test draft recovery.
 
 ### Draft recovery
 
@@ -291,6 +291,8 @@ texto/
 ├── gradle/                     # Gradle wrapper and version catalog
 ├── build.gradle.kts            # Root build script
 ├── settings.gradle.kts         # Settings script
+├── AGENTS.md                   # Project context and contributor workflow
+├── docs/verification.md        # Regression checks and benchmark reference
 └── README.md                   # Project documentation
 ```
 
@@ -336,11 +338,11 @@ From the repository root:
 # Run unit tests
 ./gradlew test
 
-# Use only a disposable emulator. Tests clear Texto's private drafts.
-./gradlew connectedAndroidTest
+# Run only with a disposable emulator as the sole connected device. Tests clear private drafts.
+./gradlew connectedDebugAndroidTest
 ```
 
-Gradle builds the matching native libraries automatically in separate debug and release directories under `app/build/generated/rust`. Files generated by older builds under `app/src/main/jniLibs` are ignored. The benchmark property applies only to the requested build. Run `./gradlew assembleDebug` without it to restore the development profile. See the [pre-redesign regression review](docs/phase-7-verification.md) for coverage and remaining limits.
+Gradle builds the matching native libraries automatically in separate debug and release directories under `app/build/generated/rust`. Files generated by older builds under `app/src/main/jniLibs` are ignored. The benchmark property applies only to the requested build. Run `./gradlew assembleDebug` without it to restore the development profile. See the [verification guide](docs/verification.md) for coverage and remaining limits.
 
 ---
 
