@@ -13,6 +13,32 @@ import java.io.File
 class NativeLibInstrumentedTest {
 
     @Test
+    fun closedNativeHandleCannotReachReplacementDocument() {
+        val old = NativeLib.createDocument("previous")
+        NativeLib.destroyDocument(old)
+        NativeLib.destroyDocument(old)
+        val current = NativeLib.createDocument("current")
+        try {
+            assertNotEquals(old, current)
+            for (operation in listOf<() -> Unit>(
+                { NativeLib.markdownToHtml(old) },
+                { NativeLib.getLines(old, 0, 1, true) },
+                { NativeLib.insertText(old, 0, "stale") }
+            )) {
+                try {
+                    operation()
+                    fail("Closed handle accepted")
+                } catch (expected: RuntimeException) {
+                    assertTrue(expected.message.orEmpty().contains("closed document"))
+                }
+            }
+            assertEquals("current", NativeLib.getLine(current, 0, true))
+        } finally {
+            NativeLib.destroyDocument(current)
+        }
+    }
+
+    @Test
     fun testNativeStringFromJNI() {
         val result = NativeLib.stringFromJNI()
         assertEquals("Hello from Texto Rust Core!", result)

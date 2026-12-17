@@ -3,7 +3,10 @@ package xyz.kalalokia.texto.core
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 
-class DocumentWrapper private constructor(private var handle: Long) : Closeable {
+class DocumentWrapper private constructor(private val handle: Long) : Closeable {
+
+    // Unique for this native document, even when the same URI is reopened.
+    internal val generation: Long get() = handle
 
     private val isClosed = AtomicBoolean(false)
 
@@ -332,11 +335,7 @@ class DocumentWrapper private constructor(private var handle: Long) : Closeable 
 
     override fun close() {
         if (isClosed.compareAndSet(false, true)) {
-            val h = handle
-            handle = 0L
-            if (h != 0L) {
-                NativeLib.destroyDocument(h)
-            }
+            NativeLib.destroyDocument(handle)
         }
     }
 

@@ -30,6 +30,59 @@ class MarkdownReaderInstrumentedTest {
     }
 
     @Test
+    fun onlyLatestReaderCanPublishAfterSwitchCloseAndReopen() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val tabs = activity.tabManager
+                val previous = tabs.createNewTab("old.md", "# old")
+                val diagram = "~~~mermaid\ngraph TD\nA-->B\n~~~"
+                val first = tabs.createNewTab("same.md", diagram)
+                tabs.createNewTab("other.md", "# other")
+                tabs.selectTab(first)
+                activity.openMarkdownReader()
+                tabs.forceCloseTab(previous)
+                assertSame(first, tabs.activeTab)
+                assertTrue(activity.isReaderOpen)
+                activity.toggleReaderTheme()
+                activity.closeMarkdownReader()
+                first.document.insert(0, "# edited\n")
+                activity.openMarkdownReader()
+                tabs.forceCloseTab(first)
+                assertFalse(first.document.isValid)
+                assertFalse(activity.isReaderOpen)
+
+                // Same URI and revision, but an unrelated native document.
+                val uri = android.net.Uri.parse("content://test/same.md")
+                val replaced = tabs.createNewTab("same.md", diagram, uri)
+                activity.openMarkdownReader()
+                activity.closeMarkdownReader()
+                tabs.forceCloseTab(replaced)
+                tabs.createNewTab("same.md", "# current", uri)
+                activity.openMarkdownReader()
+                activity.toggleReaderTheme()
+            }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 10000
+            var shown = false
+            while (!shown && android.os.SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity { activity ->
+                    val view = activity.readerWebView!!
+                    shown = view.visibility == View.VISIBLE && view.progress == 100 && view.contentHeight > 0
+                    if (shown) {
+                        assertTrue(activity.isReaderOpen)
+                        assertFalse(view.settings.javaScriptEnabled)
+                        assertEquals("# current", activity.tabManager.activeTab!!.document.getLine(0))
+                        activity.closeMarkdownReader()
+                        activity.openMarkdownReader()
+                        assertEquals(View.VISIBLE, activity.readerWebView!!.visibility)
+                    }
+                }
+                if (!shown) android.os.SystemClock.sleep(30)
+            }
+            assertTrue("Latest reader never loaded", shown)
+        }
+    }
+
+    @Test
     fun testLongPressEyeOpensReaderOnlyInViewModeOnEligibleFile() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->

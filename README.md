@@ -45,13 +45,13 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 ### 🔍 Find, Replace & Go To Line
 - **Bottom Find Bar:** Non-intrusive bottom search bar docked above the keyboard.
 - **Regex & Plain Search:** Linear-time regex search and replace with capture group replacement (`$1`), case sensitivity, and whole-word toggles.
-- **Cancellable Background Search:** Searches execute off the UI thread via coroutines and atomic cancellation.
+- **Snapshot search** scans a consistent copy-on-write view of the text. The Android Find bar currently calls it synchronously.
 - **Docked Go to Line:** Jump to `line` or `line:col` with instantaneous bounds validation.
 
 ### 🎨 Syntax Highlighting & Themes
 - Built-in lightweight, line-based lexers for common formats:
   - JSON, Markdown, XML/HTML, YAML/INI, Shell scripts, Python, JavaScript, Kotlin/Java, C/C++
-- Tokenization executed strictly on visible viewport lines with line-state caching.
+- Rendering requests viewport tokens. The lexer may scan earlier lines to rebuild missing state.
 - Themes: **Light**, **Dark**, **AMOLED Black**, and **Follow System**.
 
 ### 📖 Mobile Markdown Reader (with Offline Mermaid)
@@ -172,31 +172,33 @@ sequenceDiagram
 ```mermaid
 flowchart LR
     subgraph Main["Main / UI Thread"]
-        draw["EditorView.onDraw()"]
-        input["InputConnectionImpl"]
-        touch["Touch & Gesture Events"]
+        edit["Input and live edits"]
+        draw["Canvas drawing and lexer cache"]
+        sync["Find, native save and draft export"]
+        reader["Reader UI and cache"]
     end
-
-    subgraph BG["Background Coroutines"]
-        search["Search & Replace"]
-        fileio["File Open / Save"]
-        draft["Draft Persistence"]
-        highlight["Syntax Highlighting"]
+    subgraph Worker["Single reader worker"]
+        render["Markdown and themed HTML"]
     end
-
-    subgraph Rust["Rust Native Core"]
-        rope["Rope Document (RwLock)"]
+    subgraph Rust["Rust native core"]
+        doc["Document behind RwLock"]
+        snapshot["Shared rope snapshot"]
     end
-
-    draw -->|"read lock (viewport)"| rope
-    input -->|"write lock (brief)"| rope
-    search -->|"read lock + AtomicBool cancel"| rope
-    fileio -->|"write lock"| rope
-    highlight -->|"read lock (visible lines)"| rope
+    edit -->|write| doc
+    draw -->|read text and update lexer state| doc
+    doc -->|short read lock| snapshot
+    sync -->|use| snapshot
+    reader -->|request| render
+    render -->|use| snapshot
+    render -->|validated result| reader
 ```
 
+JNI runs on its caller's thread. File open, save, draft persistence, search, replacement and highlighting still run synchronously in the Android UI. Native save, draft export, Find and Markdown conversion release the document lock before disk writes or scanning the snapshot. A native save marks the document clean only if its text revision, encoding and line endings still match. A competing native save on the same handle returns false.
+
+Each activity allows one running Markdown render and one pending request. Superseding a request discards its queued work. A running native call may finish, but only the current request can publish to the main thread's cache and WebView. Validation covers the tab, document instance, revision, theme, font size and reader lifetime.
+
 ### JNI Boundary Conventions
-1. **Opaque Native Handles:** Kotlin references Rust documents via an opaque `Long` pointer.
+1. **Document ownership** uses process-local `Long` IDs that are never reused. Each JNI operation acquires a reference-counted entry before releasing the registry lock. Closing removes the ID immediately. In-flight calls keep their reference until they finish, and subsequent calls fail safely.
 2. **UTF-16 Code Units:** All string offsets crossing the JNI boundary are indexed in UTF-16 code units, matching Android IME and `Spannable` semantics.
 3. **Viewport Batching:** Only visible viewport lines are requested for rendering, keeping per-frame JNI overhead minimal.
 4. **Packed Return Arrays:** Search matches and token spans are returned as flat primitive `IntArray` buffers (`[start, end, type, ...]`) rather than heavy object allocations.
@@ -228,6 +230,7 @@ texto/
 │   ├── Cargo.toml
 │   └── src/
 │       ├── lib.rs              # Crate root
+│       ├── handles.rs          # Native document registry and save coordination
 │       ├── document.rs         # Document struct, ropey integration, metadata
 │       ├── buffer.rs           # Buffer operations, line & offset conversions
 │       ├── markdown.rs         # pulldown-cmark pipeline with custom event mapping

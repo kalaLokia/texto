@@ -143,6 +143,9 @@ class TabManager(
         if (_tabs.isEmpty()) {
             activeTabIndex = -1
             onActiveTabChangedListener?.invoke(null)
+        } else if (index < activeTabIndex) {
+            // Preserve the active document when a preceding tab is removed.
+            activeTabIndex--
         } else if (activeTabIndex >= _tabs.size) {
             activeTabIndex = _tabs.size - 1
             onActiveTabChangedListener?.invoke(activeTab)

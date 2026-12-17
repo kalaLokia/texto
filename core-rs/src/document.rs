@@ -6,6 +6,31 @@ use ropey::Rope;
 use std::io;
 use std::path::Path;
 
+/// Copy-on-write text and matching file metadata, captured under one read lock.
+pub(crate) struct DocumentSnapshot {
+    pub rope: Rope,
+    revision: u64,
+    encoding: DetectedEncoding,
+    line_ending: LineEnding,
+    path: Option<String>,
+}
+
+impl DocumentSnapshot {
+    pub fn export(&self, path: &Path) -> io::Result<()> {
+        FileIO::save_file(path, &self.rope, self.encoding, self.line_ending)
+    }
+
+    pub fn save(&self, target: Option<&Path>) -> io::Result<String> {
+        let path = target
+            .or_else(|| self.path.as_deref().map(Path::new))
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "No file path specified for save")
+            })?;
+        self.export(path)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+}
+
 pub struct Document {
     rope: Rope,
     undo_mgr: UndoManager,
@@ -76,7 +101,8 @@ impl Document {
             Err(_) => false,
         };
 
-        let (rope, encoding, line_ending) = FileIO::load_file_with_encoding(&path, forced_encoding)?;
+        let (rope, encoding, line_ending) =
+            FileIO::load_file_with_encoding(&path, forced_encoding)?;
         let language = Language::from_file_name_or_ext(&path_str);
         let len_lines = rope.len_lines();
         Ok(Self {
@@ -94,23 +120,32 @@ impl Document {
         })
     }
 
-    pub fn save<P: AsRef<Path>>(&mut self, target_path: Option<P>) -> io::Result<()> {
-        let path_to_save = match target_path {
-            Some(p) => p.as_ref().to_path_buf(),
-            None => match &self.path {
-                Some(p) => std::path::PathBuf::from(p),
-                None => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "No file path specified for save",
-                    ))
-                }
-            },
-        };
+    pub(crate) fn snapshot(&self) -> DocumentSnapshot {
+        DocumentSnapshot {
+            rope: self.rope.clone(),
+            revision: self.revision,
+            encoding: self.encoding,
+            line_ending: self.line_ending,
+            path: self.path.clone(),
+        }
+    }
 
-        FileIO::save_file(&path_to_save, &self.rope, self.encoding, self.line_ending)?;
-        self.path = Some(path_to_save.to_string_lossy().to_string());
+    pub(crate) fn finish_save(&mut self, snapshot: &DocumentSnapshot, path: String) -> bool {
+        if self.revision != snapshot.revision
+            || self.encoding != snapshot.encoding
+            || self.line_ending != snapshot.line_ending
+        {
+            return false;
+        }
+        self.path = Some(path);
         self.is_modified = false;
+        true
+    }
+
+    pub fn save<P: AsRef<Path>>(&mut self, target_path: Option<P>) -> io::Result<()> {
+        let snapshot = self.snapshot();
+        let path = snapshot.save(target_path.as_ref().map(AsRef::as_ref))?;
+        self.finish_save(&snapshot, path);
         Ok(())
     }
 
@@ -431,6 +466,24 @@ impl std::fmt::Display for Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_save_preserves_new_edits_and_format_changes() {
+        let mut doc = Document::from_text("old");
+        let original = doc.snapshot();
+        doc.insert_utf16(3, "!");
+        assert!(!doc.finish_save(&original, "stale".into()));
+        let edited = doc.snapshot();
+        doc.set_line_ending(LineEnding::CRLF);
+        assert!(!doc.finish_save(&edited, "stale".into()));
+        let formatted = doc.snapshot();
+        doc.set_encoding(DetectedEncoding::Utf16Le);
+        assert!(!doc.finish_save(&formatted, "stale".into()));
+        assert!(doc.is_modified());
+        assert!(doc.path.is_none());
+        assert!(doc.finish_save(&doc.snapshot(), "current".into()));
+        assert!(!doc.is_modified());
+    }
 
     #[test]
     fn test_document_insert_delete_utf16() {

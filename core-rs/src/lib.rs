@@ -1,5 +1,6 @@
 pub mod buffer;
 pub mod document;
+mod handles;
 pub mod io;
 pub mod jni_api;
 pub mod markdown;

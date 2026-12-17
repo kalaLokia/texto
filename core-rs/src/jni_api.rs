@@ -1,81 +1,77 @@
-use crate::document::Document;
+use crate::document::{Document, DocumentSnapshot};
+use crate::handles;
 use crate::io::{DetectedEncoding, LineEnding};
 use crate::search::{SearchEngine, SearchOptions};
 use crate::syntax::Language;
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jint, jintArray, jlong, jobjectArray, jsize, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{
+    jboolean, jint, jintArray, jlong, jobjectArray, jsize, jstring, JNI_FALSE, JNI_TRUE,
+};
 use jni::JNIEnv;
 use std::panic::catch_unwind;
-use std::sync::RwLock;
 
 fn throw_exception(env: &mut JNIEnv, msg: &str) {
     let _ = env.throw_new("java/lang/RuntimeException", msg);
+}
+
+fn with_document<F, R>(env: &mut JNIEnv, handle: jlong, default: R, f: F) -> R
+where
+    F: FnOnce(&handles::Entry) -> Result<R, String> + std::panic::UnwindSafe,
+{
+    match catch_unwind(move || {
+        let owned = handles::acquire(handle)?;
+        f(&owned)
+    }) {
+        Ok(Ok(val)) => val,
+        Ok(Err(err)) => {
+            throw_exception(env, &err);
+            default
+        }
+        Err(_) => {
+            throw_exception(env, "Panic in Rust document operation");
+            default
+        }
+    }
 }
 
 fn with_doc_read<F, R>(env: &mut JNIEnv, handle: jlong, default: R, f: F) -> R
 where
     F: FnOnce(&Document) -> Result<R, String> + std::panic::UnwindSafe,
 {
-    let result = catch_unwind(move || {
-        if handle == 0 {
-            return Err("Null Document handle".to_string());
-        }
-        let lock_ptr = handle as *const RwLock<Document>;
-        let lock = match unsafe { lock_ptr.as_ref() } {
-            Some(l) => l,
-            None => return Err("Invalid Document pointer".to_string()),
-        };
-        let guard = match lock.read() {
-            Ok(g) => g,
-            Err(_) => return Err("Document lock poisoned".to_string()),
-        };
-        f(&guard)
-    });
-
-    match result {
-        Ok(Ok(val)) => val,
-        Ok(Err(err)) => {
-            throw_exception(env, &err);
-            default
-        }
-        Err(_) => {
-            throw_exception(env, "Panic in Rust Document read operation");
-            default
-        }
-    }
+    with_document(env, handle, default, move |entry| {
+        let doc = entry
+            .document
+            .read()
+            .map_err(|_| "Document lock poisoned")?;
+        f(&doc)
+    })
 }
 
 fn with_doc_write<F, R>(env: &mut JNIEnv, handle: jlong, default: R, f: F) -> R
 where
     F: FnOnce(&mut Document) -> Result<R, String> + std::panic::UnwindSafe,
 {
-    let result = catch_unwind(move || {
-        if handle == 0 {
-            return Err("Null Document handle".to_string());
-        }
-        let lock_ptr = handle as *mut RwLock<Document>;
-        let lock = match unsafe { lock_ptr.as_ref() } {
-            Some(l) => l,
-            None => return Err("Invalid Document pointer".to_string()),
-        };
-        let mut guard = match lock.write() {
-            Ok(g) => g,
-            Err(_) => return Err("Document lock poisoned".to_string()),
-        };
-        f(&mut guard)
-    });
+    with_document(env, handle, default, move |entry| {
+        let mut doc = entry
+            .document
+            .write()
+            .map_err(|_| "Document lock poisoned")?;
+        f(&mut doc)
+    })
+}
 
-    match result {
-        Ok(Ok(val)) => val,
-        Ok(Err(err)) => {
-            throw_exception(env, &err);
-            default
-        }
-        Err(_) => {
-            throw_exception(env, "Panic in Rust Document write operation");
-            default
-        }
-    }
+fn with_snapshot<F, R>(env: &mut JNIEnv, handle: jlong, default: R, f: F) -> R
+where
+    F: FnOnce(DocumentSnapshot) -> Result<R, String> + std::panic::UnwindSafe,
+{
+    with_document(env, handle, default, move |entry| {
+        let snapshot = entry
+            .document
+            .read()
+            .map_err(|_| "Document lock poisoned")?
+            .snapshot();
+        f(snapshot)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -143,8 +139,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_createDocument(
             Some(s) => Document::from_text(&s),
             None => Document::new_empty(),
         };
-        let boxed = Box::new(RwLock::new(doc));
-        Box::into_raw(boxed) as jlong
+        handles::register(doc)
     });
 
     match result {
@@ -177,8 +172,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_openDocument(
 
     let result = catch_unwind(|| {
         let doc = Document::open_file(&path_str).map_err(|e| format!("{e:?}"))?;
-        let boxed = Box::new(RwLock::new(doc));
-        Ok::<jlong, String>(Box::into_raw(boxed) as jlong)
+        Ok::<jlong, String>(handles::register(doc))
     });
 
     match result {
@@ -223,8 +217,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_openDocumentWithE
     let result = catch_unwind(|| {
         let doc = Document::open_file_with_encoding(&path_str, enc_str.as_deref())
             .map_err(|e| format!("{e:?}"))?;
-        let boxed = Box::new(RwLock::new(doc));
-        Ok::<jlong, String>(Box::into_raw(boxed) as jlong)
+        Ok::<jlong, String>(handles::register(doc))
     });
 
     match result {
@@ -256,10 +249,10 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_saveDocument(
         }
     };
 
-    with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
-        doc.save(path_opt.as_deref())
-            .map(|_| JNI_TRUE)
-            .map_err(|e| format!("{e:?}"))
+    with_document(&mut env, handle, JNI_FALSE, move |entry| {
+        entry
+            .save(path_opt.as_deref().map(std::path::Path::new))
+            .map(|saved| saved as jboolean)
     })
 }
 
@@ -269,14 +262,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_destroyDocument(
     _class: JClass,
     handle: jlong,
 ) {
-    if handle != 0 {
-        let _ = catch_unwind(|| {
-            let ptr = handle as *mut RwLock<Document>;
-            unsafe {
-                let _ = Box::from_raw(ptr);
-            }
-        });
-    }
+    let _ = catch_unwind(|| handles::close(handle));
 }
 
 #[unsafe(no_mangle)]
@@ -446,6 +432,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLines(
         Ok(doc.get_lines(start, end, trim_newline == JNI_TRUE))
     });
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     let string_class = match env.find_class("java/lang/String") {
         Ok(c) => c,
         Err(_) => return std::ptr::null_mut(),
@@ -481,6 +470,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getWrappedLineCou
         Ok(doc.get_wrapped_line_counts(max_cols.max(1) as usize))
     });
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     let array = match env.new_int_array(counts.len() as jsize) {
         Ok(arr) => arr,
         Err(_) => return std::ptr::null_mut(),
@@ -556,6 +548,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getEncoding(
     handle: jlong,
 ) -> jstring {
     let name = with_doc_read(&mut env, handle, "UTF-8", |doc| Ok(doc.encoding_name()));
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_string(name) {
         Ok(output) => output.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -569,6 +564,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLineEnding(
     handle: jlong,
 ) -> jstring {
     let le = with_doc_read(&mut env, handle, "\n", |doc| Ok(doc.line_ending_str()));
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_string(le) {
         Ok(output) => output.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -587,6 +585,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_offsetToLineCol(
     });
 
     let output = [line as jint, col as jint];
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     let result = env.new_int_array(2);
     if let Ok(arr) = result {
         let _ = env.set_int_array_region(&arr, 0, &output);
@@ -625,6 +626,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getTextSlice(
         Ok(doc.get_text_slice_utf16(offset, len))
     });
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_string(slice) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -662,8 +666,8 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_exportSnapshot(
         }
     };
 
-    let result = with_doc_read(&mut env, handle, false, move |doc| {
-        doc.export_snapshot(&path_str).map_err(|e| e.to_string())?;
+    let result = with_snapshot(&mut env, handle, false, move |doc| {
+        doc.export(path_str.as_ref()).map_err(|e| e.to_string())?;
         Ok(true)
     });
 
@@ -735,8 +739,8 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches
         max_matches as usize
     };
 
-    let flat_ranges = with_doc_read(&mut env, handle, Vec::new(), move |doc| {
-        let matches = SearchEngine::find_matches(doc.rope(), &query_str, &options, limit, None)?;
+    let flat_ranges = with_snapshot(&mut env, handle, Vec::new(), move |doc| {
+        let matches = SearchEngine::find_matches(&doc.rope, &query_str, &options, limit, None)?;
         let mut flat = Vec::with_capacity(matches.len() * 2);
         for m in matches {
             flat.push(m.start_utf16 as i32);
@@ -745,6 +749,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches
         Ok(flat)
     });
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_int_array(flat_ranges.len() as jint) {
         Ok(arr) => {
             let _ = env.set_int_array_region(&arr, 0, &flat_ranges);
@@ -860,6 +867,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetLangua
         |doc| Ok(doc.language_name()),
     );
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_string(name) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -909,6 +919,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentAutoDetec
         Ok(language.name())
     });
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_string(lang_name) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -927,6 +940,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetVisibl
         Ok(doc.get_visible_tokens(start_line as usize, end_line as usize))
     });
 
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_int_array(packed.len() as jint) {
         Ok(arr) => {
             if let Err(e) = env.set_int_array_region(&arr, 0, &packed) {
@@ -1024,13 +1040,19 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_markdownToHtml(
     _class: JClass,
     handle: jlong,
 ) -> jstring {
-    let html = with_doc_read(&mut env, handle, String::new(), |doc| {
-        Ok(crate::markdown::markdown_to_html(doc))
+    let html = with_snapshot(&mut env, handle, String::new(), |doc| {
+        Ok(crate::markdown::markdown_to_html(&doc.rope))
     });
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match env.new_string(html) {
         Ok(s) => s.into_raw(),
         Err(e) => {
-            throw_exception(&mut env, &format!("Failed to create markdown HTML string: {e:?}"));
+            throw_exception(
+                &mut env,
+                &format!("Failed to create markdown HTML string: {e:?}"),
+            );
             std::ptr::null_mut()
         }
     }
@@ -1042,9 +1064,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetRevisi
     _class: JClass,
     handle: jlong,
 ) -> jlong {
-    with_doc_read(&mut env, handle, 0i64, |doc| {
-        Ok(doc.revision() as jlong)
-    })
+    with_doc_read(&mut env, handle, 0i64, |doc| Ok(doc.revision() as jlong))
 }
 
 #[unsafe(no_mangle)]

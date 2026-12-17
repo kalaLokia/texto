@@ -1,4 +1,4 @@
-use crate::document::Document;
+use ropey::Rope;
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, MetadataBlockKind, Options, Parser, Tag, TagEnd};
 
 pub const MAX_MARKDOWN_BYTES: usize = 5 * 1024 * 1024;
@@ -42,11 +42,11 @@ fn heading_tag(level: HeadingLevel) -> &'static str {
     }
 }
 
-pub fn markdown_to_html(doc: &Document) -> String {
-    if doc.rope().len_bytes() > MAX_MARKDOWN_BYTES {
+pub fn markdown_to_html(rope: &Rope) -> String {
+    if rope.len_bytes() > MAX_MARKDOWN_BYTES {
         return String::new();
     }
-    let text = doc.rope().to_string();
+    let text = rope.to_string();
     markdown_str_to_html(&text)
 }
 
