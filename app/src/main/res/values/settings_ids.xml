@@ -1,0 +1,34 @@
+<resources>
+    <item type="id" name="switchLineNumbers" />
+    <item type="id" name="switchStatusBar" />
+    <item type="id" name="switchWordWrap" />
+    <item type="id" name="switchHighlightCurrentLine" />
+    <item type="id" name="switchShowWhitespace" />
+    <item type="id" name="rowFontSize" />
+    <item type="id" name="tvFontSizeValue" />
+    <item type="id" name="rowFontFamily" />
+    <item type="id" name="tvFontFamilyValue" />
+    <item type="id" name="rowTheme" />
+    <item type="id" name="tvThemeValue" />
+    <item type="id" name="switchSystemDarkAmoled" />
+    <item type="id" name="switchTabStrip" />
+    <item type="id" name="switchFullscreen" />
+    <item type="id" name="switchOpenInViewMode" />
+    <item type="id" name="rowTabWidth" />
+    <item type="id" name="tvTabWidthValue" />
+    <item type="id" name="switchUseSpaces" />
+    <item type="id" name="switchKeepScreenOn" />
+    <item type="id" name="rowKeyRowCustomizer" />
+    <item type="id" name="rowTerminalCli" />
+    <item type="id" name="tvSettingsSignature" />
+    <item type="id" name="categoryAppearance" />
+    <item type="id" name="categoryEditor" />
+    <item type="id" name="categoryKeyboard" />
+    <item type="id" name="categoryTabs" />
+    <item type="id" name="categoryFiles" />
+    <item type="id" name="categoryReader" />
+    <item type="id" name="categoryAdvanced" />
+    <item type="id" name="categoryAbout" />
+    <item type="id" name="rowReaderTheme" />
+    <item type="id" name="tvReaderThemeValue" />
+</resources>

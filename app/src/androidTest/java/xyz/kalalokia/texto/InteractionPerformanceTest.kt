@@ -1,6 +1,8 @@
 package xyz.kalalokia.texto
 
 import android.util.Log
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import androidx.test.core.app.ActivityScenario
@@ -74,6 +76,34 @@ class InteractionPerformanceTest {
                     val index = i % 5
                     sample({ it.tabManager.selectTab(index) }) {
                         it.tabManager.activeTabIndex == index &&
+                            it.editorView.document === it.tabManager.activeTab!!.document
+                    }
+                }
+                measure("swipeRelease") {
+                    var expected = 0
+                    var time = 0L
+                    var y = 0f
+                    var x = 0f
+                    fun send(a: MainActivity, action: Int, position: Float) {
+                        val event = MotionEvent.obtain(time, android.os.SystemClock.uptimeMillis(), action, position, y, 0)
+                        a.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                    scenario.onActivity { a ->
+                        val strip = a.findViewById<View>(R.id.headerTabArea)
+                        val location = IntArray(2)
+                        strip.getLocationInWindow(location)
+                        y = location[1] + strip.height / 2f
+                        x = location[0] + strip.width * 0.2f
+                        time = android.os.SystemClock.uptimeMillis()
+                        val original = a.editorView.document
+                        expected = (a.tabManager.activeTabIndex + 1) % 5
+                        send(a, MotionEvent.ACTION_DOWN, location[0] + strip.width * 0.8f)
+                        send(a, MotionEvent.ACTION_MOVE, x)
+                        assertSame(original, a.editorView.document)
+                    }
+                    sample({ send(it, MotionEvent.ACTION_UP, x) }) {
+                        it.tabManager.activeTabIndex == expected &&
                             it.editorView.document === it.tabManager.activeTab!!.document
                     }
                 }

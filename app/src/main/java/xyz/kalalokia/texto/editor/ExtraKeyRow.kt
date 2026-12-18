@@ -1,7 +1,7 @@
 package xyz.kalalokia.texto.editor
 
 import android.content.Context
-import android.graphics.Color
+import xyz.kalalokia.texto.theme.EditorTheme
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
@@ -61,9 +61,20 @@ class ExtraKeyRow @JvmOverloads constructor(
     private var lastAltClickTime = 0L
     val doubleTapTimeoutMs = 500L
 
+    private var palette = EditorTheme.DARK
+
+    fun applyPalette(value: EditorTheme) {
+        palette = value
+        setBackgroundColor(value.surface)
+        for (index in 0 until container.childCount) {
+            styleKey(container.getChildAt(index) as Button, ModifierState.OFF)
+        }
+        updateModifierButtonStyles()
+    }
+
     init {
         isHorizontalScrollBarEnabled = false
-        setBackgroundColor(Color.parseColor("#1E1E1E"))
+        setBackgroundColor(palette.surface)
         addView(
             container,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
@@ -116,8 +127,7 @@ class ExtraKeyRow @JvmOverloads constructor(
             text = label
             textSize = 12f
             isAllCaps = false
-            setTextColor(Color.parseColor("#DDDDDD"))
-            setBackgroundColor(Color.parseColor("#2A2A2A"))
+            styleKey(this, ModifierState.OFF)
             minHeight = 0
             minimumHeight = dpToPx(36)
             setPadding(dpToPx(10), 0, dpToPx(10), 0)
@@ -161,39 +171,16 @@ class ExtraKeyRow @JvmOverloads constructor(
     }
 
     private fun updateModifierButtonStyles() {
-        btnCtrl?.let { btn ->
-            when (ctrlState) {
-                ModifierState.OFF -> {
-                    btn.setBackgroundColor(Color.parseColor("#2A2A2A"))
-                    btn.setTextColor(Color.parseColor("#DDDDDD"))
-                }
-                ModifierState.ONCE -> {
-                    btn.setBackgroundColor(Color.parseColor("#B69CFF"))
-                    btn.setTextColor(Color.parseColor("#1C1233"))
-                }
-                ModifierState.LOCKED -> {
-                    btn.setBackgroundColor(Color.parseColor("#7C4DFF"))
-                    btn.setTextColor(Color.parseColor("#FFFFFF"))
-                }
-            }
-        }
+        btnCtrl?.let { styleKey(it, ctrlState) }
+        btnAlt?.let { styleKey(it, altState) }
+    }
 
-        btnAlt?.let { btn ->
-            when (altState) {
-                ModifierState.OFF -> {
-                    btn.setBackgroundColor(Color.parseColor("#2A2A2A"))
-                    btn.setTextColor(Color.parseColor("#DDDDDD"))
-                }
-                ModifierState.ONCE -> {
-                    btn.setBackgroundColor(Color.parseColor("#B69CFF"))
-                    btn.setTextColor(Color.parseColor("#1C1233"))
-                }
-                ModifierState.LOCKED -> {
-                    btn.setBackgroundColor(Color.parseColor("#7C4DFF"))
-                    btn.setTextColor(Color.parseColor("#FFFFFF"))
-                }
-            }
-        }
+    private fun styleKey(button: Button, state: ModifierState) {
+        val active = state != ModifierState.OFF
+        button.setBackgroundColor(if (active) palette.accent else palette.surfacePopup)
+        button.setTextColor(if (active) palette.onAccent else palette.textPrimary)
+        button.paint.isUnderlineText = state == ModifierState.LOCKED
+        button.invalidate()
     }
 
     fun setCtrlState(state: ModifierState) {

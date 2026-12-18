@@ -2,6 +2,7 @@ package xyz.kalalokia.texto
 
 import android.net.Uri
 import android.view.View
+import android.view.MotionEvent
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import android.view.inspector.WindowInspector
@@ -27,6 +28,35 @@ class EditorTabsInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val draftStore = xyz.kalalokia.texto.data.DraftStore(context)
         draftStore.clearAllDrafts()
+    }
+
+    @Test
+    fun changingPaletteKeepsBackwardSelectionAndDocument() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val original = a.settingsStore.theme
+                val editor = a.editorView
+                editor.insertTextAtCursor("a😀bc")
+                editor.selectionManager.setSelection(5, 1, 5)
+                val doc = a.tabManager.activeTab!!.document
+                try {
+                    for (id in listOf("LIGHT", "AMOLED", "DARK")) {
+                        a.settingsStore.theme = id
+                        val palette = editor.theme
+                        assertEquals(id.lowercase(), palette.id)
+                        val bar = a.findViewById<View>(R.id.topBar)
+                        assertEquals(palette.surface, (bar.background as android.graphics.drawable.ColorDrawable).color)
+                        assertEquals(palette.backgroundColor, palette.gutterBackgroundColor)
+                        assertSame(doc, a.tabManager.activeTab!!.document)
+                        assertEquals(1, editor.selectionManager.cursorOffset)
+                        assertEquals(5, editor.selectionManager.maxOffset)
+                    }
+                } finally {
+                    a.settingsStore.theme = original
+                }
+            }
+        }
     }
 
     @Test
@@ -323,25 +353,123 @@ class EditorTabsInstrumentedTest {
     }
 
     @Test
-    fun testSwipeBetweenTabs() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-
-        scenario.onActivity { activity ->
-            activity.tabManager.createNewTab("Untitled 1")
-            assertEquals(2, activity.tabManager.tabs.size)
-            assertEquals(1, activity.tabManager.activeTabIndex)
-
-            // Next tab wraps around
-            assertTrue(activity.tabManager.nextTab())
-            assertEquals(0, activity.tabManager.activeTabIndex)
-            assertEquals("Untitled", activity.tabManager.activeTab?.title)
-
-            // Prev tab wraps around
-            assertTrue(activity.tabManager.prevTab())
-            assertEquals(1, activity.tabManager.activeTabIndex)
-            assertEquals("Untitled 1", activity.tabManager.activeTab?.title)
+    fun swipeCommitsOnlyOnReleaseAndWrapsInBothDirections() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                repeat(4) { a.tabManager.createNewTab("f$it") }
+                a.editorView.insertTextAtCursor("abc")
+                a.editorView.selectionManager.setSelection(3, 1, 3)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                val manager = a.tabManager
+                val original = manager.activeTab
+                assertEquals(5, manager.tabs.size)
+                val close = a.findViewById<View>(R.id.btnCloseActiveTab)
+                drag(a, close, 72, 0)
+                drag(a, close, 72, 72, MotionEvent.ACTION_CANCEL)
+                drag(a, close, 20, 20)
+                assertSame(original, manager.activeTab)
+                assertEquals(5, manager.tabs.size)
+                assertEquals(1, a.editorView.selectionManager.cursorOffset)
+                assertEquals(3, a.editorView.selectionManager.maxOffset)
+                for (control in listOf(a.btnTabs, a.btnModeToggle, a.findViewById<View>(R.id.btnMore))) {
+                    drag(a, control, -90, -90)
+                    assertSame(original, manager.activeTab)
+                }
+                assertTrue(a.editorView.isEditable)
+                drag(a, close, -64, -64)
+                assertEquals(0, manager.activeTabIndex)
+                assertEquals("Untitled", manager.activeTab?.title)
+                drag(a, a.findViewById(R.id.headerTabArea), 64, 64)
+                assertSame(original, manager.activeTab)
+                assertEquals(5, manager.tabs.size)
+            }
         }
+    }
 
-        scenario.close()
+    @Test
+    fun minimalHeaderKeepsMultiDigitCountAndSwipes() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val settings = SettingsStore(InstrumentationRegistry.getInstrumentation().targetContext)
+            val initial = settings.tabStripEnabled
+            try {
+                scenario.onActivity { a ->
+                    repeat(10) { a.tabManager.createNewTab("tab$it.txt") }
+                    a.settingsStore.tabStripEnabled = false
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.onActivity { a ->
+                    assertEquals(View.GONE, a.findViewById<View>(R.id.pillSecond).visibility)
+                    assertEquals(View.GONE, a.findViewById<View>(R.id.btnCloseActiveTab).visibility)
+                    val count = a.findViewById<TextView>(R.id.tvTabCountChip)
+                    assertEquals("11", count.text.toString())
+                    assertTrue(count.width >= count.paint.measureText("11"))
+                    drag(a, a.findViewById(R.id.headerTabArea), -60, -60)
+                    assertEquals(0, a.tabManager.activeTabIndex)
+                }
+            } finally {
+                settings.tabStripEnabled = initial
+            }
+        }
+    }
+
+    @Test
+    fun measuredStripMirrorsAtLargeTextAndRetainsNextInSwipeOrder() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.activeTab!!.title = "first"
+                a.tabManager.createNewTab("middle")
+                a.tabManager.createNewTab("last")
+                a.editorView.insertTextAtCursor("dirty")
+                val bar = a.findViewById<View>(R.id.topBar)
+                val title = a.findViewById<TextView>(R.id.tvActiveTitle)
+                val neighbor = a.findViewById<View>(R.id.pillSecond)
+                val close = a.findViewById<View>(R.id.btnCloseActiveTab)
+                val active = a.findViewById<View>(R.id.pillActive)
+                val dot = a.findViewById<View>(R.id.dotActiveModified)
+                title.textSize = 28f
+                bar.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                val density = a.resources.displayMetrics.density
+                val width = (520 * density).toInt()
+                val height = (48 * density).toInt()
+                bar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                bar.layout(0, 0, width, height)
+                assertEquals("first", a.findViewById<TextView>(R.id.tvSecondTitle).text.toString())
+                assertEquals(View.VISIBLE, dot.visibility)
+                assertTrue(dot.left >= title.right)
+                assertTrue(close.right <= title.left)
+                assertTrue(neighbor.right <= active.left)
+                assertTrue(neighbor.isClickable)
+                assertTrue(neighbor.height >= height)
+                neighbor.performClick()
+                assertEquals(0, a.tabManager.activeTabIndex)
+            }
+        }
+    }
+
+    private fun drag(a: MainActivity, start: View, moveDp: Int, endDp: Int, end: Int = MotionEvent.ACTION_UP) {
+        val position = IntArray(2)
+        start.getLocationInWindow(position)
+        val time = android.os.SystemClock.uptimeMillis()
+        val original = a.editorView.document
+        val countX = a.btnTabs.x
+        fun send(action: Int, distance: Int, elapsed: Long) {
+            val x = position[0] + start.width / 2f + distance * a.resources.displayMetrics.density
+            val event = MotionEvent.obtain(time, time + elapsed, action, x, position[1] + start.height / 2f, 0)
+            a.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, 0, 0)
+        send(MotionEvent.ACTION_MOVE, moveDp, 50)
+        assertSame(original, a.editorView.document)
+        assertEquals(countX, a.btnTabs.x, 0f)
+        send(MotionEvent.ACTION_MOVE, endDp, 100)
+        assertSame(original, a.editorView.document)
+        send(end, endDp, 150)
     }
 }

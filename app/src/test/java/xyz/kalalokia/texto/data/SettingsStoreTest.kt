@@ -24,7 +24,10 @@ class SettingsStoreTest {
         assertEquals(14f, store.fontSizeSp, 0.01f)
         assertEquals("Monospace", store.fontFamily)
         assertEquals("FOLLOW_SYSTEM", store.theme)
+        assertFalse(store.systemDarkAmoled)
         assertFalse(store.fullscreenMode)
+        assertTrue(store.tabStripEnabled)
+        store.tabStripEnabled = false
         assertFalse(store.tabStripEnabled)
         assertFalse(store.openInViewMode)
         assertEquals(4, store.tabWidth)
@@ -34,6 +37,31 @@ class SettingsStoreTest {
         assertEquals("LF", store.defaultLineEnding)
         assertTrue(store.keyRowKeys.contains("Tab"))
         assertTrue(store.keyRowKeys.contains("Ctrl"))
+    }
+
+    @Test
+    fun separateScreensReadExistingChoicesWithoutOverwritingThem() {
+        val storage = InMemorySettingsStorage().apply {
+            putBoolean("tab_strip_enabled", false)
+            putBoolean("word_wrap", true)
+            putBoolean("show_line_numbers", false)
+            putString("theme", "LIGHT")
+            putString("reader_theme", "amoled")
+        }
+        val editor = SettingsStore(storage)
+        val settings = SettingsStore(storage)
+        assertFalse(settings.tabStripEnabled)
+        assertTrue(settings.wordWrap)
+        assertFalse(settings.showLineNumbers)
+        editor.wordWrap = false
+        settings.showLineNumbers = true
+        assertFalse(settings.wordWrap)
+        assertTrue(editor.showLineNumbers)
+        assertEquals("amoled", settings.readerTheme)
+        settings.readerTheme = null
+        assertNull(editor.readerTheme)
+        assertEquals("LIGHT", editor.theme)
+        assertFalse(editor.tabStripEnabled)
     }
 
     @Test

@@ -179,7 +179,7 @@ class EditorPolishAndFeaturesInstrumentedTest {
     }
 
     @Test
-    fun testOverflowMenuStrict8ItemsAndDocumentSheet() {
+    fun overflowDisablesCleanSaveAndViewReplace() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val btnMore = activity.findViewById<View>(R.id.btnMore)
@@ -190,7 +190,6 @@ class EditorPolishAndFeaturesInstrumentedTest {
                 val popup = activity.lastOverflowPopupView
                 assertNotNull("Overflow popup should open", popup)
 
-                // UI_SPEC: strictly 8 items: New tab, Open, Save, Save as, Find, Replace, Go to line, Settings
                 val menuNewTab = popup!!.findViewById<View>(R.id.menuNewTab)
                 val menuOpen = popup.findViewById<View>(R.id.menuOpen)
                 val menuSave = popup.findViewById<View>(R.id.menuSave)
@@ -211,6 +210,10 @@ class EditorPolishAndFeaturesInstrumentedTest {
 
                 // Clean doc: Save item is disabled in overflow
                 assertFalse("Save should be disabled when clean", menuSave.isEnabled)
+                assertTrue(menuReplace.isEnabled)
+                activity.switchToViewMode()
+                btnMore.performClick()
+                assertFalse(activity.lastOverflowPopupView!!.findViewById<View>(R.id.menuReplace).isEnabled)
             }
         }
     }
@@ -369,29 +372,30 @@ class EditorPolishAndFeaturesInstrumentedTest {
     }
 
     @Test
-    fun testFirstStartCleanTipsDismissOnTyping() {
-        val prefs = context.getSharedPreferences("texto_app_prefs", Context.MODE_PRIVATE)
-        prefs.edit().clear().apply()
-
+    fun blankHintTracksEditingAndContentAcrossWrapModes() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val editorView = activity.findViewById<EditorView>(R.id.editorView)
-                assertTrue("Tips should show on first start with clean state", editorView.showFirstStartTips)
-
-                // Typing dismisses tips
-                val activeTab = activity.tabManager.activeTab
-                assertNotNull(activeTab)
-                activeTab!!.document.insert(0, "H")
-                editorView.onTextOrSelectionChanged()
-
-                assertFalse("Tips must be dismissed upon typing", editorView.showFirstStartTips)
-                assertTrue(prefs.getBoolean("has_completed_first_start_tip", false))
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val editor = a.editorView
+                assertTrue(editor.isFocused)
+                assertEquals(0, editor.selectionManager.cursorOffset)
+                assertEquals("Start typing…", editor.emptyHint)
+                editor.wordWrap = !editor.wordWrap
+                assertEquals("Start typing…", editor.emptyHint)
+                editor.insertTextAtCursor("H")
+                assertNull(editor.emptyHint)
+                assertTrue(editor.undo())
+                assertEquals("Start typing…", editor.emptyHint)
+                a.switchToViewMode()
+                assertNull(editor.emptyHint)
+                a.tabManager.createNewTab("locked", isReadOnly = true)
+                assertNull(editor.emptyHint)
             }
         }
     }
 
     @Test
-    fun testTabConstraintsDropSecondTabWhenNameTooLong() {
+    fun longActiveNameLeavesNonInteractiveNeighbor() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val pillActive = activity.findViewById<View>(R.id.pillActive)
@@ -407,14 +411,20 @@ class EditorPolishAndFeaturesInstrumentedTest {
                 assertEquals(View.VISIBLE, chipTabList.visibility)
                 assertEquals("2", tvTabCountChip.text.toString())
 
-                // Set very long name on active tab: second tab drops
+                // A long title leaves a swipe cue.
                 val active = activity.tabManager.activeTab
                 assertNotNull(active)
                 active!!.title = "super_extra_long_document_name_exceeding_tab_limit.txt"
                 activity.updateHeaderUI()
 
                 assertEquals(View.VISIBLE, pillActive.visibility)
-                assertEquals("Second pill must drop when doc name is too long", View.GONE, pillSecond.visibility)
+                val strip = activity.findViewById<View>(R.id.headerTabArea)
+                val density = activity.resources.displayMetrics.density
+                strip.measure(View.MeasureSpec.makeMeasureSpec((220 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((48 * density).toInt(), View.MeasureSpec.EXACTLY))
+                assertEquals(View.VISIBLE, pillSecond.visibility)
+                assertTrue(pillSecond.measuredWidth in 1 until (48 * density).toInt())
+                assertFalse(pillSecond.isClickable)
                 assertEquals("Counter chip must remain visible", View.VISIBLE, chipTabList.visibility)
                 assertEquals("2", tvTabCountChip.text.toString())
             }

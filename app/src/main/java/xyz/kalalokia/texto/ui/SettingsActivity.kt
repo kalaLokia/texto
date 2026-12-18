@@ -1,166 +1,295 @@
 package xyz.kalalokia.texto.ui
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnNextLayout
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlin.math.roundToInt
+import kotlin.reflect.KMutableProperty0
 import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.data.SettingsStore
+import xyz.kalalokia.texto.theme.EditorTheme
 
 class SettingsActivity : AppCompatActivity() {
 
+    private enum class Category(val row: Int, val title: Int, val summary: Int, val icon: Int) {
+        APPEARANCE(R.id.categoryAppearance, R.string.appearance, R.string.appearance_summary, R.drawable.ic_appearance),
+        EDITOR(R.id.categoryEditor, R.string.editor, R.string.editor_summary, R.drawable.ic_editor),
+        KEYBOARD(R.id.categoryKeyboard, R.string.keyboard, R.string.keyboard_summary, R.drawable.ic_keyboard),
+        TABS(R.id.categoryTabs, R.string.tabs_navigation, R.string.tabs_summary, R.drawable.ic_tabs),
+        FILES(R.id.categoryFiles, R.string.files_recovery, R.string.files_summary, R.drawable.ic_files),
+        READER(R.id.categoryReader, R.string.markdown_reader, R.string.reader_summary, R.drawable.ic_reader),
+        ADVANCED(R.id.categoryAdvanced, R.string.advanced, R.string.advanced_summary, R.drawable.ic_settings),
+        ABOUT(R.id.categoryAbout, R.string.about, R.string.about_summary, R.drawable.ic_about)
+    }
+
     private lateinit var settingsStore: SettingsStore
-
-    private lateinit var switchLineNumbers: MaterialSwitch
-    private lateinit var switchStatusBar: MaterialSwitch
-    private lateinit var switchWordWrap: MaterialSwitch
-    private lateinit var switchHighlightCurrentLine: MaterialSwitch
-    private lateinit var switchShowWhitespace: MaterialSwitch
-    private lateinit var tvFontSizeValue: TextView
-    private lateinit var tvFontFamilyValue: TextView
-    private lateinit var tvThemeValue: TextView
-    private lateinit var switchTabStrip: MaterialSwitch
-    private lateinit var switchFullscreen: MaterialSwitch
-
-    private lateinit var switchOpenInViewMode: MaterialSwitch
-    private lateinit var tvTabWidthValue: TextView
-    private lateinit var switchUseSpaces: MaterialSwitch
-    private lateinit var switchKeepScreenOn: MaterialSwitch
+    private lateinit var palette: EditorTheme
+    private lateinit var scroll: ScrollView
+    private lateinit var content: LinearLayout
+    private lateinit var back: OnBackPressedCallback
+    private var category: Category? = null
+    private var indexY = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_settings)
-
+        settingsStore = SettingsStore(this)
+        scroll = findViewById(R.id.settingsScroll)
+        content = findViewById(R.id.settingsContent)
         val root = findViewById<View>(R.id.settingsRoot)
-        val topBar = findViewById<View>(R.id.settingsTopBar)
-        val topBarBaseHeight = (52 * resources.displayMetrics.density).toInt()
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topBar.setPadding(
-                topBar.paddingLeft,
-                sysInsets.top,
-                topBar.paddingRight,
-                topBar.paddingBottom
-            )
-            topBar.layoutParams.height = topBarBaseHeight + sysInsets.top
-            root.setPadding(sysInsets.left, 0, sysInsets.right, sysInsets.bottom)
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            root.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-
-        settingsStore = SettingsStore(this)
-
-        val btnBack = findViewById<ImageButton>(R.id.btnSettingsBack)
-        btnBack.setOnClickListener { finish() }
-
-        // Display
-        switchLineNumbers = findViewById(R.id.switchLineNumbers)
-        switchStatusBar = findViewById(R.id.switchStatusBar)
-        switchWordWrap = findViewById(R.id.switchWordWrap)
-        switchHighlightCurrentLine = findViewById(R.id.switchHighlightCurrentLine)
-        switchShowWhitespace = findViewById(R.id.switchShowWhitespace)
-        tvFontSizeValue = findViewById(R.id.tvFontSizeValue)
-        tvFontFamilyValue = findViewById(R.id.tvFontFamilyValue)
-        tvThemeValue = findViewById(R.id.tvThemeValue)
-        switchTabStrip = findViewById(R.id.switchTabStrip)
-        switchFullscreen = findViewById(R.id.switchFullscreen)
-
-        // Editing
-        switchOpenInViewMode = findViewById(R.id.switchOpenInViewMode)
-        tvTabWidthValue = findViewById(R.id.tvTabWidthValue)
-        switchUseSpaces = findViewById(R.id.switchUseSpaces)
-        switchKeepScreenOn = findViewById(R.id.switchKeepScreenOn)
-
-        bindCurrentValues()
-        setupListeners()
+        findViewById<ImageButton>(R.id.btnSettingsBack).setOnClickListener {
+            onBackPressedDispatcher.onBackPressed()
+        }
+        back = onBackPressedDispatcher.addCallback(this, enabled = false) {
+            val from = category
+            category = null
+            render(indexY)
+            if (!scroll.isInTouchMode && from != null) findViewById<View>(from.row).requestFocus()
+        }
+        category = Category.entries.firstOrNull { it.name == savedInstanceState?.getString("category") }
+        indexY = savedInstanceState?.getInt("indexY") ?: 0
+        render(savedInstanceState?.getInt("pageY") ?: 0)
     }
 
-    override fun onResume() {
-        super.onResume()
-        bindCurrentValues()
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("category", category?.name)
+        outState.putInt("indexY", indexY)
+        outState.putInt("pageY", scroll.scrollY)
+        super.onSaveInstanceState(outState)
     }
 
-    private fun bindCurrentValues() {
-        switchLineNumbers.isChecked = settingsStore.showLineNumbers
-        switchStatusBar.isChecked = settingsStore.showStatusBar
-        switchWordWrap.isChecked = settingsStore.wordWrap
-        switchHighlightCurrentLine.isChecked = settingsStore.highlightCurrentLine
-        switchShowWhitespace.isChecked = settingsStore.showWhitespace
-        tvFontSizeValue.text = "${settingsStore.fontSizeSp.toInt()} sp"
-        tvFontFamilyValue.text = settingsStore.fontFamily
-        tvThemeValue.text = when (settingsStore.theme.uppercase()) {
-            "DARK" -> "Dark"
-            "AMOLED" -> "AMOLED Black"
-            "LIGHT" -> "Light"
-            else -> "Follow System"
-        }
-        switchTabStrip.isChecked = settingsStore.tabStripEnabled
-        switchFullscreen.isChecked = settingsStore.fullscreenMode
-
-        switchOpenInViewMode.isChecked = settingsStore.openInViewMode
-        tvTabWidthValue.text = settingsStore.tabWidth.toString()
-        switchUseSpaces.isChecked = settingsStore.useSpacesForTab
-        switchKeepScreenOn.isChecked = settingsStore.keepScreenOn
+    override fun onRestart() {
+        super.onRestart()
+        render()
     }
 
-    private fun setupListeners() {
-        switchLineNumbers.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.showLineNumbers = isChecked
-        }
-        switchStatusBar.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.showStatusBar = isChecked
-        }
-        switchWordWrap.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.wordWrap = isChecked
-        }
-        switchHighlightCurrentLine.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.highlightCurrentLine = isChecked
-        }
-        switchShowWhitespace.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.showWhitespace = isChecked
-        }
-        switchTabStrip.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.tabStripEnabled = isChecked
-        }
-        switchFullscreen.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.fullscreenMode = isChecked
-        }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-        switchOpenInViewMode.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.openInViewMode = isChecked
+    private fun render(y: Int = scroll.scrollY) {
+        val page = category
+        back.isEnabled = page != null
+        palette = EditorTheme.resolve(this, settingsStore.theme, settingsStore.systemDarkAmoled)
+        findViewById<View>(R.id.settingsRoot).setBackgroundColor(palette.pageBackground)
+        findViewById<View>(R.id.settingsTopBar).setBackgroundColor(palette.surface)
+        findViewById<ImageButton>(R.id.btnSettingsBack).setColorFilter(palette.textPrimary)
+        findViewById<TextView>(R.id.settingsTitle).apply {
+            setText(page?.title ?: R.string.menu_settings)
+            setTextColor(palette.textPrimary)
+            ViewCompat.setAccessibilityHeading(this, true)
+            ViewCompat.setAccessibilityPaneTitle(content, text)
         }
-        switchUseSpaces.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.useSpacesForTab = isChecked
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = palette == EditorTheme.LIGHT
+            isAppearanceLightNavigationBars = palette == EditorTheme.LIGHT
         }
-        switchKeepScreenOn.setOnCheckedChangeListener { _, isChecked ->
-            settingsStore.keepScreenOn = isChecked
+        content.removeAllViews()
+        when (page) {
+            null -> Category.entries.chunked(4).forEach { categories ->
+                group {
+                    for (item in categories) {
+                        row(item.row, item.title, item.summary, item.icon) {
+                            indexY = scroll.scrollY
+                            category = item
+                            render(0)
+                        }
+                    }
+                }
+            }
+            Category.APPEARANCE -> appearance()
+            Category.EDITOR -> editor()
+            Category.KEYBOARD -> group {
+                row(R.id.rowKeyRowCustomizer, R.string.extra_keys, R.string.extra_keys_summary) {
+                    startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java))
+                }
+            }
+            Category.TABS -> {
+                group { toggle(R.id.switchTabStrip, R.string.show_tab_strip, settingsStore::tabStripEnabled) }
+                note(R.string.swipe_tip)
+            }
+            Category.FILES -> {
+                group { toggle(R.id.switchOpenInViewMode, R.string.open_in_view, settingsStore::openInViewMode) }
+                note(R.string.open_explanation)
+                heading(R.string.private_drafts)
+                note(R.string.draft_explanation)
+            }
+            Category.READER -> group {
+                val theme = settingsStore.readerTheme?.let { EditorTheme.resolve(this@SettingsActivity, it).displayName }
+                choice(R.id.rowReaderTheme, R.string.theme, R.id.tvReaderThemeValue,
+                    theme ?: getString(R.string.follow_editor)) { showThemeDialog(reader = true) }
+            }
+            Category.ADVANCED -> {
+                group(R.string.display) {
+                    toggle(R.id.switchFullscreen, R.string.fullscreen, settingsStore::fullscreenMode)
+                    toggle(R.id.switchKeepScreenOn, R.string.keep_screen_on, settingsStore::keepScreenOn)
+                }
+                note(R.string.battery_notice)
+                group(R.string.integration) {
+                    row(R.id.rowTerminalCli, R.string.terminal_cli, R.string.terminal_summary, click = ::showTerminalCliDialog)
+                }
+            }
+            Category.ABOUT -> about()
         }
+        scroll.doOnNextLayout { scroll.scrollTo(0, y) }
+    }
 
-        findViewById<android.view.View>(R.id.rowFontSize).setOnClickListener {
-            showFontSizeDialog()
+    private fun appearance() {
+        val follow = settingsStore.theme.uppercase() in setOf("FOLLOW_SYSTEM", "SYSTEM")
+        val name = if (follow) getString(R.string.follow_system, palette.displayName) else palette.displayName
+        group {
+            choice(R.id.rowTheme, R.string.theme, R.id.tvThemeValue, name) { showThemeDialog() }
+            if (follow) toggle(R.id.switchSystemDarkAmoled, R.string.system_amoled, settingsStore::systemDarkAmoled) {
+                render()
+            }
         }
-        findViewById<android.view.View>(R.id.rowFontFamily).setOnClickListener {
-            showFontFamilyDialog()
+        group {
+            choice(R.id.rowFontFamily, R.string.font_family, R.id.tvFontFamilyValue, settingsStore.fontFamily,
+                ::showFontFamilyDialog)
+            choice(R.id.rowFontSize, R.string.font_size, R.id.tvFontSizeValue,
+                getString(R.string.font_sp, settingsStore.fontSizeSp.toInt()), ::showFontSizeDialog)
         }
-        findViewById<android.view.View>(R.id.rowTheme).setOnClickListener {
-            showThemeDialog()
+    }
+
+    private fun editor() {
+        group(R.string.display) {
+            toggle(R.id.switchLineNumbers, R.string.menu_line_numbers, settingsStore::showLineNumbers)
+            toggle(R.id.switchWordWrap, R.string.menu_word_wrap, settingsStore::wordWrap)
+            toggle(R.id.switchHighlightCurrentLine, R.string.highlight_line, settingsStore::highlightCurrentLine)
+            toggle(R.id.switchShowWhitespace, R.string.whitespace, settingsStore::showWhitespace)
+            toggle(R.id.switchStatusBar, R.string.status_bar, settingsStore::showStatusBar)
         }
-        findViewById<android.view.View>(R.id.rowTabWidth).setOnClickListener {
-            showTabWidthDialog()
+        group(R.string.indentation) {
+            choice(R.id.rowTabWidth, R.string.tab_width, R.id.tvTabWidthValue, settingsStore.tabWidth.toString(),
+                ::showTabWidthDialog)
+            toggle(R.id.switchUseSpaces, R.string.use_spaces, settingsStore::useSpacesForTab)
         }
-        findViewById<android.view.View>(R.id.rowKeyRowCustomizer).setOnClickListener {
-            startActivity(Intent(this, KeyRowCustomizerActivity::class.java))
+    }
+
+    private fun about() {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val build = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+        note(R.string.app_name).apply {
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(palette.textPrimary)
         }
-        findViewById<android.view.View>(R.id.rowTerminalCli).setOnClickListener {
-            showTerminalCliDialog()
+        note(R.string.version_build, info.versionName.orEmpty(), build).gravity = Gravity.CENTER
+        note(R.string.about_description).setTextColor(palette.textPrimary)
+        note(R.string.draft_explanation)
+        note(R.string.developer_credit).apply {
+            id = R.id.tvSettingsSignature
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.ITALIC)
         }
+    }
+
+    private fun note(label: Int, vararg args: Any): TextView = TextView(this).apply {
+        text = getString(label, *args)
+        textSize = 14f
+        setTextColor(palette.textSecondary)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        content.addView(this, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun heading(label: Int) {
+        note(label).apply {
+            setTextColor(palette.accent)
+            ViewCompat.setAccessibilityHeading(this, true)
+        }
+    }
+
+    private fun group(label: Int? = null, rows: LinearLayout.() -> Unit) {
+        if (content.childCount > 0) content.addView(View(this), 1, dp(16))
+        if (label != null) heading(label)
+        val group = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(palette.surfacePopup)
+            }
+            clipToOutline = true
+            rows()
+        }
+        content.addView(group)
+    }
+
+    private fun LinearLayout.addRow(view: View) {
+        if (childCount > 0) {
+            val divider = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+            divider.marginStart = dp(if (category == null) 56 else 16)
+            divider.marginEnd = dp(16)
+            addView(View(context).apply { setBackgroundColor(palette.outline) }, divider)
+        }
+        addView(view)
+    }
+
+    private fun LinearLayout.row(
+        id: Int, label: Int, summary: Int? = null, icon: Int? = null, click: () -> Unit
+    ): View {
+        val view = layoutInflater.inflate(R.layout.settings_row, this, false)
+        view.id = id
+        view.findViewById<TextView>(R.id.settingName).apply {
+            setText(label)
+            setTextColor(palette.textPrimary)
+        }
+        if (summary != null) view.findViewById<TextView>(R.id.settingSummary).apply {
+            visibility = View.VISIBLE
+            setText(summary)
+            setTextColor(palette.textSecondary)
+        }
+        if (icon != null) view.findViewById<ImageView>(R.id.settingIcon).apply {
+            visibility = View.VISIBLE
+            setImageResource(icon)
+            setColorFilter(palette.textPrimary)
+        }
+        view.findViewById<ImageView>(R.id.settingChevron).setColorFilter(palette.textSecondary)
+        view.setOnClickListener { click() }
+        addRow(view)
+        return view
+    }
+
+    private fun LinearLayout.choice(id: Int, label: Int, valueId: Int, value: String, click: () -> Unit) {
+        val row = row(id, label, click = click)
+        row.findViewById<View>(R.id.settingChevron).visibility = View.GONE
+        row.findViewById<TextView>(R.id.settingValue).apply {
+            this.id = valueId
+            text = value
+            visibility = View.VISIBLE
+            setTextColor(palette.textSecondary)
+        }
+    }
+
+    private fun LinearLayout.toggle(
+        id: Int, label: Int, preference: KMutableProperty0<Boolean>, changed: () -> Unit = {}
+    ) {
+        val toggle = layoutInflater.inflate(R.layout.settings_switch, this, false) as MaterialSwitch
+        toggle.id = id
+        toggle.setText(label)
+        toggle.bindSetting(preference, palette, changed)
+        addRow(toggle)
     }
 
     private fun showTerminalCliDialog() {
@@ -228,7 +357,7 @@ Installation:
             .setTitle("Font size")
             .setSingleChoiceItems(display, currentIdx) { dialog, which ->
                 settingsStore.fontSizeSp = sizes[which]
-                tvFontSizeValue.text = display[which]
+                render()
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
@@ -243,27 +372,60 @@ Installation:
             .setTitle("Font family")
             .setSingleChoiceItems(families, currentIdx) { dialog, which ->
                 settingsStore.fontFamily = families[which]
-                tvFontFamilyValue.text = families[which]
+                render()
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun showThemeDialog() {
-        val themes = arrayOf("FOLLOW_SYSTEM", "DARK", "AMOLED", "LIGHT")
-        val display = arrayOf("Follow System", "Dark", "AMOLED Black", "Light")
-        val currentIdx = themes.indexOfFirst { it.equals(settingsStore.theme, ignoreCase = true) }.coerceAtLeast(0)
-
-        AlertDialog.Builder(this)
-            .setTitle("Theme")
-            .setSingleChoiceItems(display, currentIdx) { dialog, which ->
-                settingsStore.theme = themes[which]
-                tvThemeValue.text = display[which]
-                dialog.dismiss()
+    private fun showThemeDialog(reader: Boolean = false) {
+        val follow = if (reader) "FOLLOW_EDITOR" else "FOLLOW_SYSTEM"
+        val current = if (reader) settingsStore.readerTheme?.uppercase() ?: follow
+            else settingsStore.theme.uppercase().let { if (it == "SYSTEM") follow else it }
+        val sheet = BottomSheetDialog(this)
+        val options = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(palette.surfacePopup)
+        }
+        val density = resources.displayMetrics.density
+        for (id in listOf(follow, "LIGHT", "DARK", "AMOLED")) {
+            val sample = if (id == follow && reader) palette else EditorTheme.resolve(this, id, settingsStore.systemDarkAmoled)
+            val row = layoutInflater.inflate(R.layout.item_sheet_pick, options, false)
+            row.minimumHeight = (52 * density).toInt()
+            row.layoutParams.height = LinearLayout.LayoutParams.WRAP_CONTENT
+            row.isSelected = current == id
+            row.findViewById<TextView>(R.id.tvOptionTitle).apply {
+                text = when (id) {
+                    "FOLLOW_SYSTEM" -> getString(R.string.follow_system, sample.displayName)
+                    "FOLLOW_EDITOR" -> getString(R.string.follow_editor)
+                    else -> sample.displayName
+                }
+                setTextColor(palette.textPrimary)
+                val swatch = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(sample.backgroundColor)
+                    setStroke((2 * density).toInt(), sample.accent)
+                    setSize((24 * density).toInt(), (24 * density).toInt())
+                }
+                compoundDrawablePadding = (12 * density).toInt()
+                setCompoundDrawablesRelativeWithIntrinsicBounds(swatch, null, null, null)
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            row.findViewById<ImageView>(R.id.ivOptionCheck).apply {
+                visibility = if (current == id) View.VISIBLE else View.INVISIBLE
+                setColorFilter(palette.accent)
+            }
+            row.setOnClickListener {
+                if (reader) settingsStore.readerTheme = id.takeUnless { it == follow }?.lowercase()
+                else settingsStore.theme = id
+                render()
+                sheet.dismiss()
+            }
+            options.addView(row)
+        }
+        sheet.setContentView(ScrollView(this).apply { addView(options) })
+        sheet.setTitle("Theme")
+        sheet.show()
     }
 
     private fun showTabWidthDialog() {
@@ -275,7 +437,7 @@ Installation:
             .setTitle("Tab width")
             .setSingleChoiceItems(display, currentIdx) { dialog, which ->
                 settingsStore.tabWidth = widths[which]
-                tvTabWidthValue.text = widths[which].toString()
+                render()
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)

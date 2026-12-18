@@ -28,6 +28,13 @@ Check the runner’s final test count and failures. Inspect logcat for crashes, 
 | Area | What to verify |
 | --- | --- |
 | Input | Tap a real Gboard correction for a typo. Check the committed text, cursor, undo, emoji, selection, extra keys and keyboard insets. |
+| Joined tabs | Open the switcher with one file. Try short and long modified names, five tabs and a two-digit count. Check the neighbor, close target and fixed actions in both layout directions. With Gboard shown and hidden, drag both ways across the strip, reverse over × and release. Only a deliberate release should switch files. Verify wraparound and repeat with the strip hidden and animations disabled. |
+| Blank editor | Launch with no recovery or pending external open. Verify Gboard and a single “Start typing…” prompt at line 1, column 1. Type and undo in wrapped and unwrapped drafts. Empty files in View and read-only modes must have no typing prompt. |
+| Mode hints | On first writable external open, check “Tap to edit” under the pencil. Use a Markdown file first to check the combined Reader hint. Open another file before timeout and verify no stale message. |
+| Settings index | Check two groups of four categories. Scroll the index at 200% scale, open Advanced, recreate the activity and return with Back. Verify the previous position and repeat with the toolbar arrow. Confirm that Keyboard opens key customization and Advanced opens the Terminal CLI instructions. |
+| Shared preferences | Change Word wrap and Line numbers in overflow. Visit Editor settings, reverse both using the row labels and return. Check overflow, canvas, backward selection and reading position. Toggle Fullscreen and verify the header and status insets with Gboard shown and hidden. Change the Reader theme independently and restore Follow editor. |
+| Overflow | With Gboard open and closed, try New, Find, Replace and Go to line. Keep a backward selection across an emoji while toggling wrap and line numbers. Verify both changes persist, the menu remains open and Back or an outside tap dismisses it. At 200% font scale scroll to Settings. Check document format access with the status bar hidden. |
+| Header modes | Tap the lock to inspect copy instructions. Hold the mode icon in Edit and View on a writable Markdown file. Closing Reader should restore the original mode without a second toggle. |
 | Tab state | Make a backward selection across an emoji. Scroll the caret offscreen, switch tabs, change wrap or font size and reopen the first URI externally. Check the same mode, moving end, top passage and undo history. Repeat with Find open and Gboard visible, then dismissed. Late input from the old tab must have no effect. |
 | Opening and access | With Open in View enabled, create a draft in Edit and open a writable file in View. Edit the file, switch to View and explicitly save. Revoke write access with another edit pending and resume. Confirm the tab locks and retains the unsaved edit. |
 | Close | Close an untouched empty draft silently. Require Save As for shared text, whitespace and edits erased back to empty, including after recovery. Cancel and verify undo still works. |
@@ -68,6 +75,15 @@ adb -s "$ANDROID_SERIAL" logcat -d -s TextoBench SearchBench SyntaxBench
 - **Syntax** uses 500,000 lines of 200 bytes each. A language change clears lexer state before navigation. Add `-e mixed true` to skip settling before scrolling. Frame intervals and time spent drawing measure different things.
 
 Rebuild without the property to return to normal debug Rust. For comparisons, hold the device, profile and fixture constant and report variation across repeated runs.
+
+For the five-tab interaction benchmark, use the same optimized APKs and disposable emulator.
+
+```sh
+adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e largeFiles true -e class xyz.kalalokia.texto.InteractionPerformanceTest "$runner"
+adb -s "$ANDROID_SERIAL" logcat -d -s InteractionBench
+```
+
+Compare the 100 samples after warm-up for each action. The `tab` series selects through the tab manager. The `swipeRelease` series dispatches touch events and starts timing at release. Both stop in a callback posted from the first draw traversal with the destination tab and document bound. This measures app latency and excludes display presentation. Check wrapped layout misses separately.
 
 See the [Phase 0 redesign baseline](ui-redesign-baseline.md) for the 18 December run, repeated scroll results and additional probes.
 

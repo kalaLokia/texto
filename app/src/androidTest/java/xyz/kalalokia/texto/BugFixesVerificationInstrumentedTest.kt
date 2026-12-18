@@ -47,7 +47,7 @@ class BugFixesVerificationInstrumentedTest {
     /**
      * BUG-06 & BUG-03 & BUG-04:
      * - BUG-06: "New tab" and "Open" menu items have responsive click listeners.
-     * - BUG-03: Menu strictly contains the 8 prescribed items; Copy, Paste, Word wrap removed.
+     * - BUG-03: Clipboard commands stay in the selection menu.
      * - BUG-04: Keyboard shortcut hints are only shown if a physical keyboard is attached.
      */
     @Test
@@ -61,23 +61,17 @@ class BugFixesVerificationInstrumentedTest {
                 val popup = activity.lastOverflowPopupView
                 assertNotNull("Overflow popup view should be inflated", popup)
 
-                // BUG-03: Prohibited items must NOT exist in the 8-item menu
                 val res = activity.resources
                 val pkg = activity.packageName
                 assertEquals(0, res.getIdentifier("menuCopy", "id", pkg))
                 assertEquals(0, res.getIdentifier("menuPaste", "id", pkg))
-                assertEquals(0, res.getIdentifier("menuWordWrap", "id", pkg))
+                val shortcuts = popup!!.findViewById<android.widget.LinearLayout>(R.id.fileShortcuts)
+                assertEquals(android.widget.LinearLayout.HORIZONTAL, shortcuts.orientation)
+                assertEquals(listOf(R.id.menuNewTab, R.id.menuOpen, R.id.menuSave, R.id.menuSaveAs),
+                    (0 until shortcuts.childCount).map { shortcuts.getChildAt(it).id })
+                assertNotNull(popup.findViewById<View>(R.id.menuWordWrap))
+                assertNotNull(popup.findViewById<View>(R.id.menuLineNumbers))
 
-                // Count clickable items in popup: exactly 8 items!
-                val container = (popup as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
-                var menuItemCount = 0
-                for (i in 0 until container.childCount) {
-                    val child = container.getChildAt(i)
-                    if (child.isClickable) menuItemCount++
-                }
-                assertEquals(8, menuItemCount)
-
-                // Prescribed items must exist
                 val menuNewTab = popup.findViewById<View>(R.id.menuNewTab)
                 val menuOpen = popup.findViewById<View>(R.id.menuOpen)
                 val menuSave = popup.findViewById<View>(R.id.menuSave)
@@ -244,13 +238,8 @@ class BugFixesVerificationInstrumentedTest {
         }
     }
 
-    /**
-     * BUG-10:
-     * - Read-only documents completely hide the mode toggle button (View.GONE).
-     * - Editable documents show the mode toggle button (View.VISIBLE).
-     */
     @Test
-    fun testBug10_ReadOnlyHidesModeToggle() {
+    fun readOnlyModeShowsLockWithoutEnablingEdits() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val btnModeToggle = activity.btnModeToggle
@@ -265,7 +254,6 @@ class BugFixesVerificationInstrumentedTest {
                 activity.tabManager.addTab(editableTab, makeActive = true)
                 assertEquals("Mode toggle must be visible for editable tabs", View.VISIBLE, btnModeToggle.visibility)
 
-                // Read-only tab: mode toggle must be GONE
                 val readOnlyDoc = DocumentWrapper.fromText("Read-only document")
                 val readOnlyTab = Tab(
                     document = readOnlyDoc,
@@ -273,8 +261,14 @@ class BugFixesVerificationInstrumentedTest {
                     isReadOnly = true
                 )
                 activity.tabManager.addTab(readOnlyTab, makeActive = true)
-                assertEquals("Mode toggle must be hidden (GONE) for read-only tabs", View.GONE, btnModeToggle.visibility)
+                assertEquals(View.VISIBLE, btnModeToggle.visibility)
+                assertEquals("Read-only, show details", btnModeToggle.contentDescription)
+                btnModeToggle.performClick()
+                assertFalse(activity.editorView.isEditable)
+                assertTrue(activity.modeHintText.toString().contains("Save a copy"))
             }
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            scenario.onActivity { assertNull(it.modeHintText) }
         }
     }
 
@@ -402,6 +396,7 @@ class BugFixesVerificationInstrumentedTest {
         // 4. Test SettingsActivity has rowTerminalCli
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                activity.findViewById<View>(R.id.categoryAdvanced).performClick()
                 val rowTerminal = activity.findViewById<View>(R.id.rowTerminalCli)
                 assertNotNull("rowTerminalCli must exist in Settings", rowTerminal)
                 assertEquals(View.VISIBLE, rowTerminal.visibility)

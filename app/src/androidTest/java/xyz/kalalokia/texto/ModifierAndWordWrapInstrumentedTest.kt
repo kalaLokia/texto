@@ -191,55 +191,29 @@ class ModifierAndWordWrapInstrumentedTest {
     }
 
     @Test
-    fun testMoreMenuEightItemsAndNewTabWiring() {
+    fun displaySwitchPersistsAcrossNewDraft() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
             scenario.onActivity { activity ->
-                val btnMore = activity.findViewById<View>(R.id.btnMore)
-                val initialTabCount = activity.tabManager.tabs.size
-
-                // 1. Click More button to show overflow popup
-                btnMore.performClick()
-                val popup = activity.lastOverflowPopupView
-                assertNotNull("Overflow popup view should be inflated", popup)
-
-                // 2. Prohibited items must NOT exist in the 8-item More menu (BUG-03)
-                val res = activity.resources
-                val pkg = activity.packageName
-                assertEquals(0, res.getIdentifier("menuCopy", "id", pkg))
-                assertEquals(0, res.getIdentifier("menuPaste", "id", pkg))
-                assertEquals(0, res.getIdentifier("menuWordWrap", "id", pkg))
-
-                // Count clickable items in popup: exactly 8 items!
-                val container = (popup as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
-                var menuItemCount = 0
-                for (i in 0 until container.childCount) {
-                    val child = container.getChildAt(i)
-                    if (child.isClickable) menuItemCount++
+                val settings = activity.settingsStore
+                val original = settings.wordWrap
+                val count = activity.tabManager.tabs.size
+                try {
+                    val more = activity.findViewById<View>(R.id.btnMore)
+                    more.performClick()
+                    val menu = checkNotNull(activity.lastOverflowPopupView)
+                    menu.findViewById<View>(R.id.menuWordWrap).performClick()
+                    menu.findViewById<View>(R.id.menuNewTab).performClick()
+                    assertEquals(count + 1, activity.tabManager.tabs.size)
+                    assertEquals(!original, activity.editorView.wordWrap)
+                    assertEquals("Start typing…", activity.editorView.emptyHint)
+                    assertTrue(activity.editorView.isFocused)
+                    more.performClick()
+                    val reopened = checkNotNull(activity.lastOverflowPopupView)
+                    assertEquals(!original, reopened.findViewById<android.widget.CompoundButton>(R.id.menuWordWrap).isChecked)
+                } finally {
+                    settings.wordWrap = original
                 }
-                assertEquals(8, menuItemCount)
-
-                // 3. Exactly 8 prescribed items must exist
-                val menuNewTab = popup.findViewById<View>(R.id.menuNewTab)
-                val menuOpen = popup.findViewById<View>(R.id.menuOpen)
-                val menuSave = popup.findViewById<View>(R.id.menuSave)
-                val menuSaveAs = popup.findViewById<View>(R.id.menuSaveAs)
-                val menuFind = popup.findViewById<View>(R.id.menuFind)
-                val menuReplace = popup.findViewById<View>(R.id.menuReplace)
-                val menuGotoLine = popup.findViewById<View>(R.id.menuGotoLine)
-                val menuSettings = popup.findViewById<View>(R.id.menuSettings)
-
-                assertNotNull(menuNewTab)
-                assertNotNull(menuOpen)
-                assertNotNull(menuSave)
-                assertNotNull(menuSaveAs)
-                assertNotNull(menuFind)
-                assertNotNull(menuReplace)
-                assertNotNull(menuGotoLine)
-                assertNotNull(menuSettings)
-
-                // 4. Test menuNewTab click listener works and creates a new tab (BUG-06)
-                menuNewTab.performClick()
-                assertEquals(initialTabCount + 1, activity.tabManager.tabs.size)
             }
         }
     }

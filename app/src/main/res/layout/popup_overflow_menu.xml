@@ -1,297 +1,125 @@
-<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="200dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_popup_menu"
-    android:elevation="8dp"
-    android:paddingVertical="4dp"
-    android:scrollbars="none">
+    android:paddingVertical="6dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- 1. New tab -->
         <LinearLayout
-            android:id="@+id/menuNewTab"
+            android:id="@+id/fileShortcuts"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:paddingHorizontal="4dp">
 
-            <TextView
-                android:id="@+id/tvMenuNewTabTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="New tab"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+            <LinearLayout style="@style/FileShortcut" android:id="@+id/menuNewTab">
+                <TextView style="@style/FileShortcutLabel"
+                    android:id="@+id/tvMenuNewTabTitle"
+                    app:drawableTopCompat="@drawable/ic_plus"
+                    android:text="@string/menu_new" />
+                <TextView style="@style/ShortcutHint"
+                    android:id="@+id/shortcutNewTab" android:text="@string/menu_ctrl_t" />
+            </LinearLayout>
 
-            <TextView
-                android:id="@+id/shortcutNewTab"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+T"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
+            <LinearLayout style="@style/FileShortcut" android:id="@+id/menuOpen">
+                <TextView style="@style/FileShortcutLabel"
+                    android:id="@+id/tvMenuOpenTitle"
+                    app:drawableTopCompat="@drawable/ic_open"
+                    android:text="@string/menu_open" />
+                <TextView style="@style/ShortcutHint"
+                    android:id="@+id/shortcutOpen" android:text="@string/menu_ctrl_o" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/FileShortcut" android:id="@+id/menuSave">
+                <TextView style="@style/FileShortcutLabel"
+                    android:id="@+id/tvMenuSaveTitle"
+                    app:drawableTopCompat="@drawable/ic_save"
+                    android:text="@string/menu_save" />
+                <TextView style="@style/ShortcutHint"
+                    android:id="@+id/shortcutSave" android:text="@string/menu_ctrl_s" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/FileShortcut" android:id="@+id/menuSaveAs">
+                <TextView style="@style/FileShortcutLabel"
+                    android:id="@+id/tvMenuSaveAsTitle"
+                    app:drawableTopCompat="@drawable/ic_save_as"
+                    android:text="@string/menu_save_as" />
+                <TextView style="@style/ShortcutHint"
+                    android:id="@+id/shortcutSaveAs" android:text="@string/menu_ctrl_shift_s" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- 2. Open -->
-        <LinearLayout
-            android:id="@+id/menuOpen"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+        <View style="@style/OverflowDivider" />
 
-            <TextView
-                android:id="@+id/tvMenuOpenTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Open"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutOpen"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+O"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- 3. Save -->
-        <LinearLayout
-            android:id="@+id/menuSave"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
-                android:id="@+id/tvMenuSaveTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Save"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutSave"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+S"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- 4. Save as -->
-        <LinearLayout
-            android:id="@+id/menuSaveAs"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
-                android:id="@+id/tvMenuSaveAsTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Save as"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutSaveAs"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+Shift+S"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Separator 1 -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/outline" />
-
-        <!-- 7. Find -->
-        <LinearLayout
-            android:id="@+id/menuFind"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuFind">
+            <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuFindTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Find"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutFind"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+F"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
+                app:drawableStartCompat="@drawable/ic_find"
+                android:text="@string/menu_find" />
+            <TextView style="@style/ShortcutHint"
+                android:id="@+id/shortcutFind" android:text="@string/menu_ctrl_f" />
         </LinearLayout>
 
-        <!-- 8. Replace -->
-        <LinearLayout
-            android:id="@+id/menuReplace"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuReplace">
+            <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuReplaceTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Replace"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutReplace"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+H"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
+                app:drawableStartCompat="@drawable/ic_replace"
+                android:text="@string/menu_replace" />
+            <TextView style="@style/ShortcutHint"
+                android:id="@+id/shortcutReplace" android:text="@string/menu_ctrl_h" />
         </LinearLayout>
 
-        <!-- 9. Go to line -->
-        <LinearLayout
-            android:id="@+id/menuGotoLine"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
-
-            <TextView
-                android:id="@+id/tvMenuGotoTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Go to line"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/shortcutGotoLine"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ctrl+G"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuGotoLine">
+            <TextView style="@style/OverflowLabel"
+                android:id="@+id/tvMenuGotoLineTitle"
+                app:drawableStartCompat="@drawable/ic_goto"
+                android:text="@string/menu_go_to_line" />
+            <TextView style="@style/ShortcutHint"
+                android:id="@+id/shortcutGotoLine" android:text="@string/menu_ctrl_g" />
         </LinearLayout>
+        <View style="@style/OverflowDivider" />
 
-        <!-- Separator 2 -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/outline" />
-
-        <!-- Read as Markdown (eligible files only, top of last group) -->
-        <LinearLayout
-            android:id="@+id/menuReadMarkdown"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="false"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:visibility="gone">
-
-            <TextView
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuReadMarkdown">
+            <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuReadMarkdownTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Read as Markdown"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                app:drawableStartCompat="@drawable/ic_reader"
+                android:text="@string/menu_read_as_markdown" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/menuReload"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
-            android:text="Reload"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:visibility="gone" />
+        <com.google.android.material.materialswitch.MaterialSwitch
+            style="@style/OverflowSwitch"
+            android:id="@+id/menuWordWrap"
+            android:text="@string/menu_word_wrap" />
 
-        <!-- Settings -->
-        <LinearLayout
-            android:id="@+id/menuSettings"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+        <com.google.android.material.materialswitch.MaterialSwitch
+            style="@style/OverflowSwitch"
+            android:id="@+id/menuLineNumbers"
+            android:text="@string/menu_line_numbers" />
 
-            <TextView
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuDocumentFormat">
+            <TextView style="@style/OverflowLabel"
+                android:id="@+id/tvMenuDocumentFormatTitle"
+                app:drawableStartCompat="@drawable/ic_format"
+                android:text="@string/menu_document_format" />
+        </LinearLayout>
+        <View style="@style/OverflowDivider" />
+
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuReload">
+            <TextView style="@style/OverflowLabel"
+                android:id="@+id/tvMenuReloadTitle"
+                app:drawableStartCompat="@drawable/ic_reload"
+                android:text="@string/menu_reload" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuSettings">
+            <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuSettingsTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Settings"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                app:drawableStartCompat="@drawable/ic_settings"
+                android:text="@string/menu_settings" />
         </LinearLayout>
-
     </LinearLayout>
 </ScrollView>

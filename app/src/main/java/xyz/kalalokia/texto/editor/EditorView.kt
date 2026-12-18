@@ -29,6 +29,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.data.ViewportAnchor
 import kotlin.math.abs
@@ -571,8 +572,8 @@ class EditorView @JvmOverloads constructor(
 
     private var lastLongPressX: Float = -1f
     private var lastLongPressY: Float = -1f
-    var showFirstStartTips: Boolean = false
-    var onFirstStartTipsDismissed: (() -> Unit)? = null
+    internal val emptyHint: String?
+        get() = if (canEdit && document?.getUtf16Length() == 0) resources.getString(R.string.empty_hint) else null
 
     private val scroller = OverScroller(context)
 
@@ -1121,6 +1122,8 @@ class EditorView @JvmOverloads constructor(
         return handled || super.onTouchEvent(event)
     }
 
+    override fun onCheckIsTextEditor(): Boolean = canEdit
+
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!canEdit) return null
         invalidateInputSession()
@@ -1171,10 +1174,6 @@ class EditorView @JvmOverloads constructor(
         val doc = document
         if (doc != null) {
             selectionManager.clampTo(doc.getUtf16Length())
-        }
-        if (showFirstStartTips && (document?.getUtf16Length() ?: 0) > 0) {
-            showFirstStartTips = false
-            onFirstStartTipsDismissed?.invoke()
         }
 
         val revision = validDocument?.getRevision() ?: -1L
@@ -1735,16 +1734,8 @@ class EditorView @JvmOverloads constructor(
 
                 val lineTokens = visibleTokens[lineIndex]
                 if (lineTokens.isNullOrEmpty()) {
-                    if (doc.getUtf16Length() == 0 && lineIndex == 0) {
-                        if (showFirstStartTips) {
-                            canvas.drawText("Texto", textStartX, lineY + (lineHeight * 1.5f), placeholderPaint)
-                            canvas.drawText("• Start typing anywhere to begin", textStartX, lineY + (lineHeight * 2.8f), placeholderPaint)
-                            canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, lineY + (lineHeight * 4.1f), placeholderPaint)
-                            canvas.drawText("• Double tap to select word", textStartX, lineY + (lineHeight * 5.4f), placeholderPaint)
-                            canvas.drawText("• Triple tap to select line", textStartX, lineY + (lineHeight * 6.7f), placeholderPaint)
-                        } else {
-                            canvas.drawText("Start typing, or open a file", textStartX, lineY, placeholderPaint)
-                        }
+                    if (lineIndex == 0 && line.isEmpty()) {
+                        emptyHint?.let { canvas.drawText(it, textStartX, lineY, placeholderPaint) }
                     } else {
                         canvas.drawText(line, textStartX, lineY, textPaint)
                     }
@@ -1959,16 +1950,8 @@ class EditorView @JvmOverloads constructor(
                 val startCol = subRow * maxCols
                 val endCol = min(cachedLineText.length, (subRow + 1) * maxCols)
 
-                if (cachedLineText.isEmpty() && lLine == 0 && doc.getUtf16Length() == 0) {
-                    if (showFirstStartTips) {
-                        canvas.drawText("Texto", textStartX, rowY + (lineHeight * 1.5f), placeholderPaint)
-                        canvas.drawText("• Start typing anywhere to begin", textStartX, rowY + (lineHeight * 2.8f), placeholderPaint)
-                        canvas.drawText("• Tap ⋯ for Open, Save, and Settings", textStartX, rowY + (lineHeight * 4.1f), placeholderPaint)
-                        canvas.drawText("• Double tap to select word", textStartX, rowY + (lineHeight * 5.4f), placeholderPaint)
-                        canvas.drawText("• Triple tap to select line", textStartX, rowY + (lineHeight * 6.7f), placeholderPaint)
-                    } else {
-                        canvas.drawText("Start typing, or open a file", textStartX, rowY, placeholderPaint)
-                    }
+                if (cachedLineText.isEmpty() && lLine == 0) {
+                    emptyHint?.let { canvas.drawText(it, textStartX, rowY, placeholderPaint) }
                 } else if (startCol < cachedLineText.length) {
                     val subText = cachedLineText.substring(startCol, endCol)
                     val lineTokens = visibleTokens[lLine]

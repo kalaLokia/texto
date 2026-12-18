@@ -50,11 +50,7 @@ class GutterRenderer(
         textPaint.color = theme.gutterTextColor
         activeLinePaint.color = theme.activeLineNumberColor
         backgroundPaint.color = theme.gutterBackgroundColor
-        dividerPaint.color = if (theme.backgroundColor == Color.BLACK) {
-            Color.parseColor("#222222")
-        } else {
-            Color.parseColor("#333333")
-        }
+        dividerPaint.color = theme.outline
     }
 
     fun drawBackground(canvas: Canvas, viewHeight: Float) {

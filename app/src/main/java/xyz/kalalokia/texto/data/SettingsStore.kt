@@ -142,6 +142,13 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var systemDarkAmoled: Boolean
+        get() = storage.getBoolean(KEY_SYSTEM_DARK_AMOLED, false)
+        set(value) {
+            storage.putBoolean(KEY_SYSTEM_DARK_AMOLED, value)
+            notifyChanged()
+        }
+
     var fullscreenMode: Boolean
         get() = storage.getBoolean(KEY_FULLSCREEN_MODE, false)
         set(value) {
@@ -150,7 +157,7 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
 
     var tabStripEnabled: Boolean
-        get() = storage.getBoolean(KEY_TAB_STRIP_ENABLED, false)
+        get() = storage.getBoolean(KEY_TAB_STRIP_ENABLED, true)
         set(value) {
             storage.putBoolean(KEY_TAB_STRIP_ENABLED, value)
             notifyChanged()
@@ -162,6 +169,12 @@ class SettingsStore(private val storage: SettingsStorage) {
         set(value) {
             storage.putBoolean(KEY_OPEN_IN_VIEW_MODE, value)
             notifyChanged()
+        }
+
+    var hasShownEditHint: Boolean
+        get() = storage.getBoolean(KEY_HAS_SHOWN_EDIT_HINT, false)
+        set(value) {
+            storage.putBoolean(KEY_HAS_SHOWN_EDIT_HINT, value)
         }
 
     var hasShownMarkdownHint: Boolean
@@ -236,11 +249,13 @@ class SettingsStore(private val storage: SettingsStorage) {
         const val KEY_SHOW_WHITESPACE = "show_whitespace"
         const val KEY_FONT_SIZE_SP = "font_size_sp"
         const val KEY_FONT_FAMILY = "font_family"
+        const val KEY_SYSTEM_DARK_AMOLED = "system_dark_amoled"
         const val KEY_THEME = "theme"
         const val KEY_FULLSCREEN_MODE = "fullscreen_mode"
         const val KEY_TAB_STRIP_ENABLED = "tab_strip_enabled"
 
         const val KEY_OPEN_IN_VIEW_MODE = "open_in_view_mode"
+        const val KEY_HAS_SHOWN_EDIT_HINT = "has_shown_edit_hint"
         const val KEY_HAS_SHOWN_MARKDOWN_HINT = "has_shown_markdown_hint"
         const val KEY_READER_THEME = "reader_theme"
         const val KEY_TAB_WIDTH = "tab_width"

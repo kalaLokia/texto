@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.view.View
 import android.widget.TextView
 import xyz.kalalokia.texto.R
+import xyz.kalalokia.texto.theme.EditorTheme
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.data.Tab
 import java.text.DateFormat
@@ -20,6 +21,18 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
     private var dialog: AlertDialog? = null
 
     init { drafts.observe(observer) }
+
+    fun applyPalette(palette: EditorTheme) {
+        for (row in listOf(recovery, file)) {
+            row.setBackgroundColor(palette.surfacePopup)
+            row.findViewById<TextView>(R.id.feedbackText).setTextColor(
+                if (row === recovery) palette.warning else palette.textPrimary
+            )
+            row.findViewById<TextView>(R.id.feedbackDetails).setTextColor(palette.accent)
+            row.findViewById<TextView>(R.id.feedbackRetry).setTextColor(palette.accent)
+            row.findViewById<TextView>(R.id.feedbackDismiss).setTextColor(palette.textPrimary)
+        }
+    }
 
     fun close() {
         drafts.stopObserving(observer)
@@ -102,7 +115,6 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
         row.visibility = View.VISIBLE
         row.findViewById<TextView>(R.id.feedbackText).apply {
             text = notice.text
-            setTextColor(activity.getColor(if (row === recovery) R.color.warning else R.color.text_primary))
         }
         fun action(id: Int, callback: (() -> Unit)?) {
             row.findViewById<View>(id).apply {

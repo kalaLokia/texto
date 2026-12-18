@@ -83,7 +83,7 @@ class MarkdownReaderInstrumentedTest {
     }
 
     @Test
-    fun testLongPressEyeOpensReaderOnlyInViewModeOnEligibleFile() {
+    fun modeHoldOpensReaderInBothWritableModes() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             // Create a .md tab
@@ -95,10 +95,10 @@ class MarkdownReaderInstrumentedTest {
             activity.switchToEditMode()
             assertTrue(activity.editorView.isEditable)
 
-            // Long press in edit mode -> should NOT open reader
-            val consumedInEdit = activity.btnModeToggle.performLongClick()
-            assertFalse("Long click in edit mode should not be consumed", consumedInEdit)
-            assertFalse("Reader should not be open", activity.isReaderOpen)
+            assertTrue(activity.btnModeToggle.performLongClick())
+            assertTrue(activity.isReaderOpen)
+            activity.closeMarkdownReader()
+            assertTrue(activity.editorView.isEditable)
 
             // Switch to view mode
             activity.switchToViewMode()
@@ -179,14 +179,6 @@ class MarkdownReaderInstrumentedTest {
             assertNotNull(menuReadMarkdownTxt)
             assertEquals(View.GONE, menuReadMarkdownTxt.visibility)
             assertFalse(menuReadMarkdownTxt.isClickable)
-
-            // Count clickable items in popup for non-eligible file -> exactly 8
-            val containerTxt = (popupTxt as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
-            var clickableCount = 0
-            for (i in 0 until containerTxt.childCount) {
-                if (containerTxt.getChildAt(i).isClickable) clickableCount++
-            }
-            assertEquals(8, clickableCount)
 
             // Now switch to eligible tab (.markdown)
             val docMd = DocumentWrapper.fromText("# Markdown")

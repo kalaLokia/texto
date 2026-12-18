@@ -152,6 +152,8 @@ class DeepQAIteration1InstrumentedTest {
                 sb.append("Line $i with some extended words to ensure wrapping if word wrap is active.\n")
             }
             doc.insert(0, sb.toString())
+            // Direct native edits bypass editor notifications. Wrap may already be enabled.
+            editor.onTextOrSelectionChanged()
             editor.wordWrap = true
 
             editor.gotoLine(25)
