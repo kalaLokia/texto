@@ -101,27 +101,11 @@ class TabManager(
         return _tabs.find { it.uri == uri }
     }
 
-    /**
-     * Determine close action for tabs:
-     * - Unmodified file -> closes silently
-     * - Modified file -> prompt: Save / Discard / Cancel
-     * - Untitled tab that is empty or only whitespace/blank lines -> closes silently
-     * - Untitled tab with real content -> prompt: Save As / Discard / Cancel
-     */
-    fun checkCloseAction(tab: Tab): CloseAction {
-        return if (tab.uri == null) {
-            if (tab.isEmptyOrWhitespace) {
-                CloseAction.CloseSilently
-            } else {
-                CloseAction.PromptSaveAs(tab)
-            }
-        } else {
-            if (!tab.isModified) {
-                CloseAction.CloseSilently
-            } else {
-                CloseAction.PromptSave(tab)
-            }
-        }
+    fun checkCloseAction(tab: Tab): CloseAction = when {
+        tab.uri != null -> if (tab.isModified) CloseAction.PromptSave(tab) else CloseAction.CloseSilently
+        // Shared and restored text can start clean. An edited draft can also be empty.
+        tab.isModified || tab.document.getUtf16Length() > 0 -> CloseAction.PromptSaveAs(tab)
+        else -> CloseAction.CloseSilently
     }
 
     fun closeTab(tab: Tab, force: Boolean = false): Boolean {

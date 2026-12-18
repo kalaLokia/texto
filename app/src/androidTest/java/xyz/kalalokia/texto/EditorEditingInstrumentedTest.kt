@@ -15,6 +15,30 @@ import org.junit.runner.RunWith
 class EditorEditingInstrumentedTest {
 
     @Test
+    fun caretMovesDoNotNotifyTextChangesAndModeChangesExpireTheConnection() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            DocumentWrapper.fromText("😀note").use { doc ->
+                val view = EditorView(instrumentation.targetContext)
+                view.document = doc
+                var changes = 0
+                view.onDocumentModifiedListener = { changes++ }
+                val input = view.onCreateInputConnection(EditorInfo())!!
+                assertTrue(input.setSelection(6, 2))
+                view.moveCursorLeft()
+                assertEquals(0, changes)
+                assertTrue(input.commitText("a", 1))
+                assertEquals(1, changes)
+                view.isEditable = false
+                view.isEditable = true
+                assertFalse(input.commitText("stale", 1))
+                assertFalse(input.deleteSurroundingText(1, 0))
+                assertEquals(1, changes)
+            }
+        }
+    }
+
+    @Test
     fun testInputConnectionCommitAndDelete() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

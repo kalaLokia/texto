@@ -23,6 +23,31 @@ import org.junit.runner.RunWith
 class EditorPadDeepQAInstrumentedTest {
 
     @Test
+    fun delayedComposingCommitCannotFollowTabSwitchOrReturn() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val first = a.tabManager.createNewTab()
+                val view = a.editorView
+                val stale = view.onCreateInputConnection(EditorInfo())!!
+                assertTrue(stale.setComposingText("😀teh", 1))
+                val second = a.tabManager.createNewTab(initialText = "safe")
+                assertFalse(stale.commitText("the", 1))
+                assertFalse(stale.setSelection(1, 2))
+                assertFalse(stale.setComposingText("late", 1))
+                assertEquals("safe", second.document.getLine(0))
+                a.tabManager.selectTab(first)
+                assertFalse(stale.commitText("late", 1))
+                assertEquals("😀teh", first.document.getLine(0))
+                val fresh = view.onCreateInputConnection(EditorInfo())!!
+                assertTrue(fresh.setComposingRegion(2, 5))
+                assertTrue(fresh.commitText("the", 1))
+                assertEquals("😀the", first.document.getLine(0))
+            }
+        }
+    }
+
+    @Test
     @SdkSuppress(minSdkVersion = 34)
     fun testGboardRangeReplacement() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

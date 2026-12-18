@@ -95,8 +95,8 @@ class ModifierAndWordWrapInstrumentedTest {
                 val editorView = activity.findViewById<EditorView>(R.id.editorView)
                 val extraKeyRow = activity.findViewById<ExtraKeyRow>(R.id.extraKeyRow)
 
-                val doc = DocumentWrapper.fromText("Hello world testing modifiers")
-                editorView.document = doc
+                val doc = activity.tabManager.createNewTab(initialText = "Hello world testing modifiers").document
+                assertSame(doc, editorView.document)
 
                 var lastTip: String? = null
                 editorView.onShowTipListener = { msg -> lastTip = msg }

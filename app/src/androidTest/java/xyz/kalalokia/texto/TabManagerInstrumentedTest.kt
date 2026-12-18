@@ -109,16 +109,41 @@ class TabManagerInstrumentedTest {
         val closed = tabManager.closeTab(tabBlank, force = false)
         assertTrue("Blank untitled tab should close silently", closed)
         assertEquals(0, tabManager.tabs.size)
+    }
 
-        // Also test tab with only whitespace / newlines
-        val tabWhitespace = tabManager.createNewTab(title = "Untitled 2", initialText = "   \n\t  \r\n")
-        assertTrue(tabWhitespace.isEmptyOrWhitespace)
-        val actionWs = tabManager.checkCloseAction(tabWhitespace)
-        assertEquals(CloseAction.CloseSilently, actionWs)
+    @Test
+    fun editedAndIncomingDraftsStayProtectedAfterRecovery() {
+        val untouched = tabManager.createNewTab()
+        val erased = tabManager.createNewTab()
+        erased.document.insert(0, "😀")
+        erased.document.delete(0, 2)
+        assertEquals(0, erased.document.getUtf16Length())
+        val whitespace = tabManager.createNewTab()
+        whitespace.document.insert(0, " \t\n")
+        val incoming = tabManager.createNewTab(initialText = " \r\n")
+        assertFalse(incoming.isModified)
 
-        val closedWs = tabManager.closeTab(tabWhitespace, force = false)
-        assertTrue("Whitespace-only untitled tab should close silently", closedWs)
-        assertEquals(0, tabManager.tabs.size)
+        fun verify(manager: TabManager) {
+            assertEquals(CloseAction.CloseSilently, manager.checkCloseAction(manager.tabs.first()))
+            for (tab in manager.tabs.drop(1)) {
+                assertTrue(manager.checkCloseAction(tab) is CloseAction.PromptSaveAs)
+                assertFalse(manager.closeTab(tab))
+                assertTrue(tab.document.isValid)
+            }
+        }
+
+        val restored = TabManager(draftStore)
+        try {
+            verify(tabManager)
+            tabManager.tabs.forEachIndexed { index, tab -> draftStore.saveDraft(tab, index) }
+            draftStore.awaitIdle()
+            assertEquals(4, restored.restoreDrafts(draftStore))
+            assertEquals(listOf(untouched.id, erased.id, whitespace.id, incoming.id), restored.tabs.map { it.id })
+            verify(restored)
+        } finally {
+            restored.closeAllTabs()
+            tabManager.closeAllTabs()
+        }
     }
 
     @Test

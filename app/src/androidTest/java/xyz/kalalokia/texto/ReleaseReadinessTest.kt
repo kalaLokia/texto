@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import xyz.kalalokia.texto.data.CloseAction
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.ui.MainActivity
 import java.util.concurrent.CountDownLatch
@@ -33,6 +34,9 @@ class ReleaseReadinessTest {
                 assertFalse(a.editorView.isEditable)
                 val doc = a.editorView.document!!
                 assertEquals(text, doc.getTextSlice(0, doc.getUtf16Length()))
+                val shared = a.tabManager.activeTab!!
+                assertTrue(a.tabManager.checkCloseAction(shared) is CloseAction.PromptSaveAs)
+                assertFalse(a.tabManager.closeTab(shared))
                 a.switchToEditMode()
                 assertTrue(a.editorView.isEditable)
             }

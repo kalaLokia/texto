@@ -28,6 +28,9 @@ Check the runner’s final test count and failures. Inspect logcat for crashes, 
 | Area | What to verify |
 | --- | --- |
 | Input | Tap a real Gboard correction for a typo. Check the committed text, cursor, undo, emoji, selection, extra keys and keyboard insets. |
+| Tab state | Make a backward selection across an emoji. Scroll the caret offscreen, switch tabs, change wrap or font size and reopen the first URI externally. Check the same mode, moving end, top passage and undo history. Repeat with Find open and Gboard visible, then dismissed. Late input from the old tab must have no effect. |
+| Opening and access | With Open in View enabled, create a draft in Edit and open a writable file in View. Edit the file, switch to View and explicitly save. Revoke write access with another edit pending and resume. Confirm the tab locks and retains the unsaved edit. |
+| Close | Close an untouched empty draft silently. Require Save As for shared text, whitespace and edits erased back to empty, including after recovery. Cancel and verify undo still works. |
 | Recovery | Edit, wait for draft publication, force-stop and cold launch. Check text, cursor, active tab and reordered tabs. Confirm the source stayed unchanged. Repeat with a large inactive tab. |
 | Files | Exercise external View mode, shared Unicode, read-only documents, revoked grants and failed writes. Compare saved bytes including encoding and line endings. An edit during save must stay dirty. |
 | Search | Change queries rapidly, close Find and switch tabs during a scan. Check invalid regexes, shorter replacements, captures beyond the highlight limit, one-step undo and concurrent edits. |
@@ -58,6 +61,8 @@ adb -s "$ANDROID_SERIAL" logcat -d -s TextoBench SearchBench SyntaxBench
 - **Syntax** uses 500,000 lines of 200 bytes each. A language change clears lexer state before navigation. Add `-e mixed true` to skip settling before scrolling. Frame intervals and time spent drawing measure different things.
 
 Rebuild without the property to return to normal debug Rust. For comparisons, hold the device, profile and fixture constant and report variation across repeated runs.
+
+See the [Phase 0 redesign baseline](ui-redesign-baseline.md) for the 18 December run, repeated scroll results and additional probes.
 
 ## Reference measurements
 

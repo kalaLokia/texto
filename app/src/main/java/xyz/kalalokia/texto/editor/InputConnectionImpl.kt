@@ -15,8 +15,12 @@ class InputConnectionImpl(
     private val selectionManager: SelectionManager
 ) : BaseInputConnection(editorView, true) {
 
+    private val session = editorView.inputSession
+    private val generation = editorView.validDocument?.generation
     private val document: DocumentWrapper?
-        get() = editorView.document
+        get() = editorView.validDocument?.takeIf {
+            session == editorView.inputSession && it.generation == generation && editorView.canEdit
+        }
 
     var composingStart: Int = -1
         private set
@@ -43,7 +47,6 @@ class InputConnectionImpl(
             }
         }
 
-        if (doc.isReadOnly()) return false
 
         val composing = composingStart >= 0 && composingEnd >= composingStart
         val start = if (composing) composingStart else selectionManager.minOffset
@@ -61,7 +64,7 @@ class InputConnectionImpl(
         textAttribute: TextAttribute?
     ): Boolean {
         val doc = document ?: return false
-        if (!editorView.isEditable || doc.isReadOnly() || start < 0 || end < 0) return false
+        if (start < 0 || end < 0) return false
         return commitRange(doc, min(start, end), max(start, end), text, newCursorPosition)
     }
 
@@ -111,7 +114,6 @@ class InputConnectionImpl(
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
         if (text == null) return false
         val doc = document ?: return false
-        if (doc.isReadOnly()) return false
 
         val textStr = text.toString()
         val docLen = doc.getUtf16Length()
@@ -154,6 +156,7 @@ class InputConnectionImpl(
     }
 
     override fun finishComposingText(): Boolean {
+        if (document == null) return false
         composingStart = -1
         composingEnd = -1
         editorView.onComposingRegionChanged(-1, -1)
@@ -162,7 +165,6 @@ class InputConnectionImpl(
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly()) return false
 
         finishComposingText()
 
@@ -202,7 +204,6 @@ class InputConnectionImpl(
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly()) return false
 
         finishComposingText()
 
@@ -295,6 +296,7 @@ class InputConnectionImpl(
     }
 
     override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
+        if (document == null) return false
         editorView.updateCursorAnchorInfo()
         return true
     }
@@ -307,6 +309,7 @@ class InputConnectionImpl(
     }
 
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
+        if (document == null) return false
         if (event == null) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
             val isCtrl = editorView.isCtrlModifierActive() || event.isCtrlPressed

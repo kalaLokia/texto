@@ -5,6 +5,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.ViewTreeObserver
 import androidx.test.core.app.ActivityScenario
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,22 +30,44 @@ class FilePerformanceTest {
         File(dir, "old.meta").writeText("""{"id":"old","title":"large","orderIndex":0,"content":"old.seed.draft"}""")
         File(dir, "new.seed.draft").writeText("active")
         File(dir, "new.meta").writeText("""{"id":"new","title":"active","orderIndex":1,"active":true,"content":"new.seed.draft"}""")
-        val start = SystemClock.elapsedRealtime()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var active = false
-            while (!active && SystemClock.elapsedRealtime() - start < 15000) {
-                scenario.onActivity { active = it.tabManager.activeTab?.id == "new" }
-                if (!active) SystemClock.sleep(5)
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val ready = CountDownLatch(1)
+        var first = 0L
+        var both = 0L
+        var start = 0L
+        // ActivityScenario.launch may return after both tabs have already drawn.
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (activity is MainActivity && stage == Stage.CREATED) {
+                val view = activity.editorView
+                view.viewTreeObserver.addOnDrawListener {
+                    val tabs = activity.tabManager
+                    if (both == 0L && tabs.activeTab?.id == "new" &&
+                        view.document === tabs.activeTab?.document) {
+                        val elapsed = SystemClock.elapsedRealtime() - start
+                        if (first == 0L) first = elapsed
+                        if (tabs.tabs.any { it.id == "old" }) {
+                            both = elapsed
+                            ready.countDown()
+                        }
+                    }
+                }
             }
-            assertTrue(active)
-            val first = SystemClock.elapsedRealtime() - start
+        }
+        monitor.addLifecycleCallback(callback)
+        val scenario = try {
+            start = SystemClock.elapsedRealtime()
+            ActivityScenario.launch(MainActivity::class.java)
+        } finally {
+            monitor.removeLifecycleCallback(callback)
+        }
+        scenario.use {
+            assertTrue(ready.await(15, TimeUnit.SECONDS))
             scenario.awaitFileTasks()
-            val total = SystemClock.elapsedRealtime() - start
             scenario.onActivity {
                 assertEquals("new", it.tabManager.activeTab!!.id)
                 assertEquals(size * 1000000, it.tabManager.tabs.first().document.getUtf16Length())
             }
-            Log.i("TextoBench", "restore size=$size active=$first all=$total")
+            Log.i("TextoBench", "restore size=$size activeDraw=$first bothDraw=$both")
         }
         store.clearAllDrafts()
     }

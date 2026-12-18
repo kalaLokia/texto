@@ -29,7 +29,10 @@ internal data class DraftMetadata(
     val encoding: String?,
     val ending: String?,
     val style: Int,
-    val language: String?
+    val language: String?,
+    val editable: Boolean,
+    val selectionAnchor: Int,
+    val viewport: ViewportAnchor?
 ) {
     fun encode(content: String) = JSONObject().apply {
         put("id", id)
@@ -46,6 +49,13 @@ internal data class DraftMetadata(
         put("ending", ending)
         put("style", style)
         put("language", language)
+        put("editable", editable)
+        put("selectionAnchor", selectionAnchor)
+        viewport?.let {
+            put("topLine", it.line)
+            put("topColumn", it.column.toDouble())
+            put("rowFraction", it.rowFraction.toDouble())
+        }
         put("content", content)
         put("timestamp", System.currentTimeMillis())
     }.toString().toByteArray()
@@ -58,7 +68,13 @@ internal data class DraftMetadata(
             json.optDouble("scrollX", 0.0).toFloat(), json.optBoolean("isModified"),
             json.optBoolean("isReadOnly"), json.optInt("orderIndex"), json.optBoolean("active"),
             json.optString("encoding").ifEmpty { null }, json.optString("ending").ifEmpty { null },
-            json.optInt("style"), json.optString("language").ifEmpty { null }
+            json.optInt("style"), json.optString("language").ifEmpty { null },
+            json.optBoolean("editable", json.isNull("uri") && !json.optBoolean("isReadOnly")),
+            json.optInt("selectionAnchor", json.optInt("cursorOffset")),
+            if (json.has("topLine")) ViewportAnchor(
+                json.optInt("topLine"), json.optDouble("topColumn", 0.0).toFloat(),
+                json.optDouble("rowFraction", 0.0).toFloat()
+            ) else null
         )
     }
 }
@@ -127,7 +143,8 @@ class DraftStore internal constructor(
         }
         val state = State(Version(doc.generation, doc.getRevision()), DraftMetadata(
             tab.id, tab.title, tab.uri?.toString(), tab.cursorOffset, tab.scrollY, tab.scrollX,
-            tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, doc.getLanguage()
+            tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, doc.getLanguage(),
+            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport
         ))
         synchronized(slots) {
             val slot = slots.getOrPut(tab.id) { Slot() }
@@ -258,7 +275,8 @@ class DraftStore internal constructor(
                     }
                 }
                 accept(meta, Tab(meta.id, doc, meta.title, meta.uriString?.let(android.net.Uri::parse),
-                    meta.cursorOffset, meta.scrollY, meta.scrollX, meta.isReadOnly))
+                    meta.cursorOffset, meta.scrollY, meta.scrollX, meta.isReadOnly,
+                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport))
                 owned = null
             } catch (error: Exception) {
                 Log.w("DraftStore", "Could not restore draft", error)

@@ -107,6 +107,9 @@ class DraftPersistenceInstrumentedTest {
         val active = manager.activeTab!!
         active.scrollX = 14f
         active.cursorOffset = 4
+        active.selectionAnchor = 1
+        active.editable = false
+        active.viewport = xyz.kalalokia.texto.data.ViewportAnchor(0, 2f, 0.25f)
         manager.moveTab(4, 2)
         flush()
         store.awaitIdle()
@@ -116,6 +119,9 @@ class DraftPersistenceInstrumentedTest {
         assertEquals(active.id, restored.activeTab!!.id)
         assertEquals(14f, restored.activeTab!!.scrollX)
         assertEquals(4, restored.activeTab!!.cursorOffset)
+        assertEquals(1, restored.activeTab!!.selectionAnchor)
+        assertFalse(restored.activeTab!!.editable)
+        assertEquals(active.viewport, restored.activeTab!!.viewport)
         restored.tabs.forEachIndexed { index, tab ->
             store.saveDraft(tab, index, tab === restored.activeTab)
         }
@@ -232,12 +238,15 @@ class DraftPersistenceInstrumentedTest {
     @Test fun legacyRecoveryAndInterruptedPublication() {
         File(dir, "legacy.txt").writeText("old text")
         File(dir, "legacy.meta").writeText(JSONObject().put("id", "legacy")
-            .put("title", "old.txt").put("isModified", true).toString())
+            .put("title", "old.txt").put("cursorOffset", 3).put("isModified", true).toString())
         File(dir, "legacy.interrupted.part").writeText("{")
         File(dir, "legacy.interrupted.draft").writeText("partial")
         assertEquals(1, restored.restoreDrafts(store))
         val tab = restored.activeTab!!
         assertTrue(tab.isModified)
+        assertTrue(tab.editable)
+        assertEquals(3, tab.selectionAnchor)
+        assertNull(tab.viewport)
         assertEquals("old text", tab.document.getLine(0))
         store.saveDraft(tab)
         store.awaitIdle()

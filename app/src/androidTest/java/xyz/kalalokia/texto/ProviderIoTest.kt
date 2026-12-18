@@ -6,12 +6,17 @@ import android.content.ContentValues
 import android.content.ContextWrapper
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ActivityScenario
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import xyz.kalalokia.texto.core.DocumentFiles
 import xyz.kalalokia.texto.core.DocumentWrapper
+import xyz.kalalokia.texto.data.DraftStore
+import xyz.kalalokia.texto.ui.MainActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.io.File
 import java.io.IOException
 
@@ -33,6 +38,49 @@ class ProviderIoTest {
         val resolver = ContentResolver.wrap(provider)
         return object : ContextWrapper(base) {
             override fun getContentResolver() = resolver
+        }
+    }
+
+    @Test fun slowReadOnlyProvider() {
+        DraftStore(base).clearAllDrafts()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val ctx = contextWith {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            val pipe = ParcelFileDescriptor.createPipe()
+            ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use {
+                it.write("slow 🌿".toByteArray())
+            }
+            pipe[0]
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            var result: Result<String?>? = null
+            scenario.onActivity { activity ->
+                activity.fileTasks.submit(work = {
+                    DocumentWrapper.openUri(ctx, uri).use {
+                        check(it.isReadOnly())
+                        it.getLine(0)
+                    }
+                }) { result = it }
+            }
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                scenario.onActivity {
+                    val editor = it.editorView
+                    editor.document!!.insert(0, "still editing")
+                    editor.onTextOrSelectionChanged()
+                    assertNull(result)
+                }
+            } finally {
+                release.countDown()
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity {
+                assertEquals("slow 🌿", result!!.getOrThrow())
+                assertEquals("still editing", it.editorView.document!!.getLine(0))
+            }
         }
     }
 

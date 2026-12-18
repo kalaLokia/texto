@@ -30,6 +30,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import xyz.kalalokia.texto.core.DocumentWrapper
+import xyz.kalalokia.texto.data.ViewportAnchor
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -44,6 +45,20 @@ class EditorView @JvmOverloads constructor(
     val selectionManager = SelectionManager()
     val gutterRenderer = GutterRenderer()
     var currentInputConnection: InputConnectionImpl? = null
+        private set
+    internal var inputSession = 0L
+        private set
+    internal var editAllowed: () -> Boolean = { true }
+    internal val canEdit: Boolean
+        get() = isEditable && editAllowed() && validDocument?.isReadOnly() == false
+
+    private fun invalidateInputSession() {
+        inputSession++
+        currentInputConnection = null
+    }
+
+    private var notifiedRevision = -1L
+    var onViewportChanged: (() -> Unit)? = null
     private var lastRecordedLineCount: Int = -1
 
     enum class ShortcutAction {
@@ -186,9 +201,8 @@ class EditorView @JvmOverloads constructor(
             val layout = wrapLayout!!
             val maxCols = layout.maxCols
             val lineRowCount = layout.lineRowCounts.getOrElse(logicalLine) { 1 }
-            val lineLength = doc.getLine(logicalLine, trimNewline = true)?.length ?: 0
-
-            val (subRow, subCol) = if (logicalCol >= lineLength && lineLength > 0 && logicalCol % maxCols == 0) {
+            // An exact-width end of line belongs on the last row, never a phantom next row.
+            val (subRow, subCol) = if (logicalCol > 0 && logicalCol / maxCols >= lineRowCount) {
                 val row = (logicalCol / maxCols - 1).coerceIn(0, lineRowCount - 1)
                 Pair(row, maxCols)
             } else {
@@ -311,7 +325,8 @@ class EditorView @JvmOverloads constructor(
 
     var isEditable: Boolean = true
         set(value) {
-            val canEdit = value && (document?.isReadOnly() != true)
+            val canEdit = value && (validDocument?.isReadOnly() != true)
+            if (field != canEdit) invalidateInputSession()
             field = canEdit
             if (!canEdit) {
                 hideKeyboard()
@@ -346,6 +361,13 @@ class EditorView @JvmOverloads constructor(
 
     var document: DocumentWrapper? = null
         set(value) {
+            invalidateInputSession()
+            scroller.forceFinished(true)
+            pendingViewport = null
+            maxContentWidth = 0f
+            scrollXOffset = 0f
+            scrollYOffset = 0f
+            notifiedRevision = value?.getRevision() ?: -1L
             syntax?.reset()
             wrapLayout = null
             field = value
@@ -365,9 +387,12 @@ class EditorView @JvmOverloads constructor(
 
     var fontSizeSp: Float = 14f
         set(value) {
+            if (field == value) return
+            val anchor = viewportAnchor()
             field = ViewportMath.clampFontSize(value, 8f, 36f)
             updateMetrics()
             clampScroll()
+            anchor?.let(::restoreViewport)
             invalidate()
         }
 
@@ -383,10 +408,13 @@ class EditorView @JvmOverloads constructor(
 
     var showLineNumbers: Boolean = true
         set(value) {
+            if (field == value) return
+            val anchor = viewportAnchor()
             field = value
             gutterRenderer.isVisible = value
             updateMetrics()
             clampScroll()
+            anchor?.let(::restoreViewport)
             invalidate()
         }
 
@@ -404,6 +432,8 @@ class EditorView @JvmOverloads constructor(
 
     var wordWrap: Boolean = false
         set(value) {
+            if (field == value) return
+            val anchor = viewportAnchor()
             field = value
             if (value) {
                 scrollXOffset = 0f
@@ -412,6 +442,7 @@ class EditorView @JvmOverloads constructor(
                 wrapLayout = null
             }
             clampScroll()
+            anchor?.let(::restoreViewport)
             invalidate()
         }
 
@@ -420,6 +451,8 @@ class EditorView @JvmOverloads constructor(
 
     var fontFamily: String = "Monospace"
         set(value) {
+            if (field == value) return
+            val anchor = viewportAnchor()
             field = value
             val tf = when (value.lowercase()) {
                 "sans-serif", "sans_serif", "sans" -> Typeface.SANS_SERIF
@@ -433,6 +466,7 @@ class EditorView @JvmOverloads constructor(
                 paint.typeface = tf
             }
             updateMetrics()
+            anchor?.let(::restoreViewport)
             invalidate()
         }
 
@@ -552,6 +586,47 @@ class EditorView @JvmOverloads constructor(
     var scrollXOffset: Float = 0f
     var scrollYOffset: Float = 0f
 
+    private var pendingViewport: ViewportAnchor? = null
+
+    internal fun viewportAnchor(): ViewportAnchor? {
+        pendingViewport?.let { return it }
+        if (width == 0 || height == 0 || lineHeight <= 0f || charWidth <= 0f) return null
+        val row = scrollYOffset / lineHeight
+        val layout = wrapLayout
+        val (line, subRow) = layout?.getLogicalLineForVisualRow(row.toInt()) ?: (row.toInt() to 0)
+        val column = if (layout == null) scrollXOffset / charWidth else subRow * layout.maxCols.toFloat()
+        return ViewportAnchor(line, column, row - row.toInt())
+    }
+
+    internal fun restoreViewport(anchor: ViewportAnchor) {
+        if (width == 0 || height == 0) {
+            pendingViewport = anchor
+            return
+        }
+        pendingViewport = null
+        val layout = wrapLayout
+        val line = anchor.line.coerceIn(0, ((validDocument?.getLineCount() ?: 1) - 1).coerceAtLeast(0))
+        val row = if (layout == null || layout.lineRowCounts.isEmpty()) line else {
+            val sub = (anchor.column / layout.maxCols).toInt()
+            layout.getVisualRowForLogicalLine(line, sub.coerceIn(0, layout.lineRowCounts[line] - 1))
+        }
+        val x = if (wordWrap) 0f else anchor.column * charWidth
+        restoreOffsets(x, (row + anchor.rowFraction) * lineHeight)
+    }
+
+    private fun restoreOffsets(x: Float, y: Float) {
+        // Before the first draw the visible lines have not yet supplied a width.
+        if (!wordWrap && x > 0f) maxContentWidth = max(maxContentWidth, x + width - gutterRenderer.gutterWidth)
+        setScrollOffsets(x, y)
+    }
+
+    internal fun bindPosition(start: Int, end: Int, anchor: ViewportAnchor?, x: Float, y: Float) {
+        selectionManager.setSelection(start, end, validDocument?.getUtf16Length() ?: 0)
+        if (anchor == null) restoreOffsets(x, y) else restoreViewport(anchor)
+        notifySelectionChanged()
+        if (isFocused && canEdit) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+    }
+
     fun setScrollOffsets(x: Float, y: Float) {
         scrollXOffset = if (wordWrap) 0f else x.coerceAtLeast(0f)
         scrollYOffset = y.coerceAtLeast(0f)
@@ -637,12 +712,13 @@ class EditorView @JvmOverloads constructor(
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             val oldLineHeight = lineHeight
+            val oldScrollY = scrollYOffset
             val newSp = fontSizeSp * detector.scaleFactor
             fontSizeSp = newSp
 
-            if (oldLineHeight > 0f && lineHeight > 0f) {
+            if (!wordWrap && oldLineHeight > 0f && lineHeight > 0f) {
                 val focusY = detector.focusY
-                val lineUnderFocus = (scrollYOffset + focusY) / oldLineHeight
+                val lineUnderFocus = (oldScrollY + focusY) / oldLineHeight
                 scrollYOffset = (lineUnderFocus * lineHeight) - focusY
                 clampScroll()
             }
@@ -749,6 +825,7 @@ class EditorView @JvmOverloads constructor(
             scrollXOffset += distanceX
             scrollYOffset += distanceY
             clampScroll()
+            onViewportChanged?.invoke()
             invalidate()
             return true
         }
@@ -802,6 +879,7 @@ class EditorView @JvmOverloads constructor(
         charWidth = textPaint.measureText("M")
 
         val totalLines = validDocument?.getLineCount() ?: 1
+        lastRecordedLineCount = totalLines
         gutterRenderer.updateMetrics(totalLines, fontSizePx)
 
         if (wordWrap && width > 0) {
@@ -811,12 +889,13 @@ class EditorView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (wordWrap && w != oldw) {
-            recomputeWrapLayout()
-        }
-        clampScroll()
-        if (isFocused && isEditable) {
-            ensureCursorVisible()
+        val anchor = pendingViewport ?: if (oldw > 0 && w != oldw) viewportAnchor() else null
+        if (wordWrap && w != oldw) recomputeWrapLayout()
+        if (anchor != null) restoreViewport(anchor) else clampScroll()
+        // Keep a visible caret above a newly opened keyboard, but never jump to an offscreen caret.
+        if (oldw == w && h < oldh && isFocused && canEdit) {
+            val y = getCoordinatesForOffset(selectionManager.cursorOffset).second - scrollYOffset
+            if (y >= 0 && y < oldh && y + lineHeight > h) ensureCursorVisible()
         }
     }
 
@@ -847,6 +926,7 @@ class EditorView @JvmOverloads constructor(
             scrollXOffset = scroller.currX.toFloat()
             scrollYOffset = scroller.currY.toFloat()
             clampScroll()
+            onViewportChanged?.invoke()
             postInvalidateOnAnimation()
         }
     }
@@ -1038,7 +1118,10 @@ class EditorView @JvmOverloads constructor(
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
-        if (!isEditable) return null
+        if (!canEdit) return null
+        invalidateInputSession()
+        outAttrs.initialSelStart = selectionManager.start
+        outAttrs.initialSelEnd = selectionManager.end
 
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -1090,22 +1173,22 @@ class EditorView @JvmOverloads constructor(
             onFirstStartTipsDismissed?.invoke()
         }
 
-        val totalLines = validDocument?.getLineCount() ?: 1
-        if (totalLines != lastRecordedLineCount) {
-            val oldDigits = if (lastRecordedLineCount > 0) lastRecordedLineCount.toString().length else 1
-            val newDigits = totalLines.toString().length
-            lastRecordedLineCount = totalLines
-            if (oldDigits != newDigits) {
-                gutterRenderer.updateMetrics(totalLines, textPaint.textSize)
+        val revision = validDocument?.getRevision() ?: -1L
+        val changed = revision != notifiedRevision
+        if (changed) {
+            notifiedRevision = revision
+            val lines = validDocument?.getLineCount() ?: 1
+            if (lines != lastRecordedLineCount) {
+                if (lines.toString().length != lastRecordedLineCount.toString().length) {
+                    gutterRenderer.updateMetrics(lines, textPaint.textSize)
+                }
+                lastRecordedLineCount = lines
             }
-        }
-
-        if (wordWrap) {
-            recomputeWrapLayout()
+            if (wordWrap) recomputeWrapLayout()
         }
         ensureCursorVisible()
         notifySelectionChanged()
-        onDocumentModifiedListener?.invoke()
+        if (changed) onDocumentModifiedListener?.invoke()
         resetCursorBlink()
         invalidate()
     }
@@ -1116,8 +1199,8 @@ class EditorView @JvmOverloads constructor(
         onSelectionChangedListener?.invoke(line, col, selectionManager.length)
 
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        val selStart = if (selectionManager.hasSelection) selectionManager.minOffset else selectionManager.cursorOffset
-        val selEnd = if (selectionManager.hasSelection) selectionManager.maxOffset else selectionManager.cursorOffset
+        val selStart = selectionManager.start
+        val selEnd = selectionManager.end
         val candStart = currentInputConnection?.composingStart ?: -1
         val candEnd = currentInputConnection?.composingEnd ?: -1
         imm?.updateSelection(this, selStart, selEnd, candStart, candEnd)
@@ -1273,7 +1356,6 @@ class EditorView @JvmOverloads constructor(
                 val hasSelection = selectionManager.hasSelection
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 val hasClip = clipboard?.hasPrimaryClip() == true
-                val canEdit = isEditable && document?.isReadOnly() != true
 
                 if (hasSelection) {
                     // Spec Section 18 Selection toolbar priority: Cut, Copy, Paste, Select all, Select line
@@ -1447,7 +1529,7 @@ class EditorView @JvmOverloads constructor(
 
     fun cutSelection(): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly() || !isEditable || !selectionManager.hasSelection) return false
+        if (!canEdit || !selectionManager.hasSelection) return false
         val start = selectionManager.minOffset
         val len = selectionManager.length
         val text = doc.getTextSlice(start, len)
@@ -1461,7 +1543,7 @@ class EditorView @JvmOverloads constructor(
 
     fun pasteFromClipboard(): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly() || !isEditable) return false
+        if (!canEdit) return false
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString() ?: return false
         if (clipText.isEmpty()) return false
@@ -2022,7 +2104,7 @@ class EditorView @JvmOverloads constructor(
     // Key Row Actions
     fun insertTextAtCursor(text: String) {
         val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+        if (!canEdit) return
 
         doc.beginUndoGroup()
         if (selectionManager.hasSelection) {
@@ -2040,7 +2122,7 @@ class EditorView @JvmOverloads constructor(
 
     fun indentSelection() {
         val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+        if (!canEdit) return
 
         val indentStr = if (useSpacesForTab) " ".repeat(tabWidth) else "\t"
 
@@ -2078,7 +2160,7 @@ class EditorView @JvmOverloads constructor(
 
     fun unindentSelection() {
         val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+        if (!canEdit) return
 
         val (sLine, _) = doc.offsetToLineCol(selectionManager.minOffset)
         val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
@@ -2123,7 +2205,7 @@ class EditorView @JvmOverloads constructor(
 
     fun deleteForward() {
         val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+        if (!canEdit) return
 
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
@@ -2262,7 +2344,7 @@ class EditorView @JvmOverloads constructor(
 
     fun deleteWordBackward() {
         val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+        if (!canEdit) return
         if (selectionManager.hasSelection) {
             deleteForward()
             return
@@ -2280,7 +2362,7 @@ class EditorView @JvmOverloads constructor(
 
     fun deleteWordForward() {
         val doc = document ?: return
-        if (doc.isReadOnly() || !isEditable) return
+        if (!canEdit) return
         if (selectionManager.hasSelection) {
             deleteForward()
             return
@@ -2313,7 +2395,7 @@ class EditorView @JvmOverloads constructor(
 
     fun undo(): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly() || !isEditable) return false
+        if (!canEdit) return false
         val newCursor = doc.undo()
         if (newCursor != -1) {
             selectionManager.setCursor(newCursor, doc.getUtf16Length())
@@ -2325,7 +2407,7 @@ class EditorView @JvmOverloads constructor(
 
     fun redo(): Boolean {
         val doc = document ?: return false
-        if (doc.isReadOnly() || !isEditable) return false
+        if (!canEdit) return false
         val newCursor = doc.redo()
         if (newCursor != -1) {
             selectionManager.setCursor(newCursor, doc.getUtf16Length())
@@ -2348,6 +2430,7 @@ class EditorView @JvmOverloads constructor(
             scrollXOffset = 0f
         }
         clampScroll()
+        onViewportChanged?.invoke()
         invalidate()
     }
 

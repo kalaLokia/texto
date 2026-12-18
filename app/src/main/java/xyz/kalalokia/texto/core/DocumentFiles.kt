@@ -44,6 +44,17 @@ internal object DocumentFiles {
         }
     }
 
+    fun hasWriteAccess(context: Context, uri: Uri): Boolean = try {
+        when (uri.scheme) {
+            "file" -> uri.path?.let { File(it).canWrite() } == true
+            "content" -> context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+            else -> false
+        }
+    } catch (_: SecurityException) {
+        false
+    }
+
     fun open(context: Context, uri: Uri, encoding: String?): DocumentWrapper {
         if (uri.scheme == "file") {
             val file = File(requireNotNull(uri.path))
@@ -52,8 +63,7 @@ internal object DocumentFiles {
             }
         }
         val resolver = context.contentResolver
-        val writable = uri.scheme == "content" && context.checkUriPermission(uri,
-            Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        val writable = hasWriteAccess(context, uri)
         val descriptor = try {
             resolver.openFileDescriptor(uri, "r")
         } catch (_: java.io.FileNotFoundException) { null }

@@ -65,6 +65,7 @@ import xyz.kalalokia.texto.data.RecentFilesStore
 import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.data.Tab
 import xyz.kalalokia.texto.data.TabManager
+import xyz.kalalokia.texto.data.ViewportAnchor
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.ExtraKeyRow
 import xyz.kalalokia.texto.editor.ViewportMath
@@ -137,10 +138,10 @@ class MainActivity : AppCompatActivity() {
     data class SavedEditorState(
         val tabId: String,
         val isEditable: Boolean,
-        val cursorOffset: Int,
+        val generation: Long,
         val selectionStart: Int,
         val selectionEnd: Int,
-        val hasSelection: Boolean,
+        val viewport: ViewportAnchor?,
         val scrollX: Float,
         val scrollY: Float
     )
@@ -241,7 +242,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun captureEditorState(tab: Tab) {
         if (editorView.document !== tab.document) return
-        tab.cursorOffset = editorView.selectionManager.cursorOffset
+        tab.editable = editorView.isEditable && !tab.isReadOnly
+        tab.selectionAnchor = editorView.selectionManager.start
+        tab.cursorOffset = editorView.selectionManager.end
+        tab.viewport = editorView.viewportAnchor() ?: tab.viewport
         tab.scrollY = editorView.scrollYOffset
         tab.scrollX = editorView.scrollXOffset
     }
@@ -534,12 +538,20 @@ class MainActivity : AppCompatActivity() {
             showSyntaxSheet()
         }
 
+        editorView.editAllowed = {
+            val tab = tabManager.activeTab
+            !isReaderOpen && tab != null && tab.document === editorView.document && !tab.isReadOnly &&
+                tab.id !in checkingAccess
+        }
+        editorView.onViewportChanged = ::scheduleDebouncedDraftSave
         editorView.onSelectionChangedListener = { line, col, selectionLen ->
-            updateStatusUI(line, col, selectionLen)
+            updatePositionUI(line, col, selectionLen)
+            scheduleDebouncedDraftSave()
         }
 
         editorView.onDocumentModifiedListener = {
             if (!applyingOpen) focusEpoch++
+            updateStatusUI()
             updateHeaderUI()
             scheduleDebouncedDraftSave()
             if (isFindBarOpen) {
@@ -796,7 +808,7 @@ class MainActivity : AppCompatActivity() {
             }
             bindActiveTab(newTab)
             if (isFindBarOpen) {
-                executeSearch()
+                requestSearch(currentSearch(), null, selectFirst = false)
             }
         }
 
@@ -824,8 +836,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (savedInstanceState == null) launchIntents.add(intent)
+        val app = applicationContext
         fileTasks.submit(work = {
             draftStore.restoreEach({ fileTasks.closed }) { meta, tab ->
+                val uri = tab.uri
+                if (uri != null && !tab.isReadOnly && !DocumentFiles.hasWriteAccess(app, uri)) lockTab(tab)
                 draftSaveHandler.post {
                     if (fileTasks.closed || tabManager.tabs.any { it.id == tab.id }) {
                         tab.close()
@@ -850,14 +865,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         applySettings()
-        if (settingsStore.openInViewMode) {
-            editorView.isEditable = false
-            updateModeToggleUI()
-        }
     }
 
     override fun onResume() {
         super.onResume()
+        recheckAccess(tabManager.tabs)
         if (android.os.Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()) {
             val retry = onStoragePermissionGranted
             onStoragePermissionGranted = null
@@ -941,10 +953,39 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Failed to $action: $detail", Toast.LENGTH_LONG).show()
     }
 
-    private fun activateFile(tab: Tab, external: Boolean) {
-        tabManager.selectTab(tab)
-        if (tab.isReadOnly || external || settingsStore.openInViewMode) switchToViewMode()
-        else switchToEditMode()
+    private val checkingAccess = mutableMapOf<String, Long>()
+    private var accessRequest = 0L
+
+    private fun lockTab(tab: Tab) {
+        tab.isReadOnly = true
+        tab.editable = false
+        tab.document.setReadOnly(true)
+    }
+
+    private fun recheckAccess(tabs: List<Tab>) {
+        val targets = tabs.filter { !it.isReadOnly && it.uri != null }
+            .map { Triple(it, it.document.generation, requireNotNull(it.uri)) }
+        if (targets.isEmpty()) return
+        val request = ++accessRequest
+        targets.forEach { checkingAccess[it.first.id] = request }
+        val app = applicationContext
+        fileTasks.submit(work = {
+            targets.map { (_, _, uri) -> DocumentFiles.hasWriteAccess(app, uri) }
+        }) { result ->
+            targets.forEachIndexed { index, (tab, generation, uri) ->
+                if (checkingAccess[tab.id] != request) return@forEachIndexed
+                checkingAccess.remove(tab.id)
+                if (!tab.document.isValid || tab.document.generation != generation || tab.uri != uri ||
+                    tabManager.tabs.none { it === tab }) return@forEachIndexed
+                if (result.getOrNull()?.get(index) != true) {
+                    lockTab(tab)
+                    if (tab === tabManager.activeTab) editorView.isEditable = false
+                    updateTabsUI()
+                    tabLayoutChanged = true
+                    scheduleDebouncedDraftSave()
+                }
+            }
+        }
     }
 
     fun openUriInTab(uri: Uri, fromExternal: Boolean = false,
@@ -952,7 +993,8 @@ class MainActivity : AppCompatActivity() {
                      requestPermission: Boolean = true) {
         tabManager.getTabForUri(uri)?.let {
             focusEpoch++
-            activateFile(it, fromExternal)
+            tabManager.selectTab(it)
+            recheckAccess(listOf(it))
             return
         }
         if (opening.put(uri, fromExternal) != null) return
@@ -978,14 +1020,18 @@ class MainActivity : AppCompatActivity() {
                 try {
                     if (existing != null) {
                         opened.close()
-                        if (activate) activateFile(existing, external)
+                        if (activate) {
+                            tabManager.selectTab(existing)
+                            recheckAccess(listOf(existing))
+                        }
                     } else {
                         val single = tabManager.tabs.singleOrNull()
                         if (activate && single != null && single.uri == null && !single.isModified &&
                             single.document.getUtf16Length() == 0) tabManager.forceCloseTab(single)
+                        opened.editable = !opened.isReadOnly && !external && !settingsStore.openInViewMode
                         tabManager.addTab(opened, makeActive = activate)
+                        if (activate && opened.editable) switchToEditMode()
                         recentFilesStore.addRecent(uri, opened.title)
-                        if (tabManager.activeTab === opened) activateFile(opened, external)
                     }
                 } finally { applyingOpen = false }
             }.onFailure { error ->
@@ -999,7 +1045,7 @@ class MainActivity : AppCompatActivity() {
     internal fun saveTabToUri(tab: Tab, uri: Uri, afterSave: (() -> Unit)? = null) {
         if (tabManager.tabs.none { it === tab } || !tab.document.isValid) return
         val doc = tab.document
-        if (tab.uri == uri && (tab.isReadOnly || doc.isReadOnly())) {
+        if (tab.uri == uri && (tab.isReadOnly || doc.isReadOnly() || tab.id in checkingAccess)) {
             Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1258,14 +1304,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         editorView.document = tab.document
-        editorView.selectionManager.setCursor(tab.cursorOffset, tab.document.getUtf16Length())
-        editorView.setScrollOffsets(tab.scrollX, tab.scrollY)
-
-        if (tab.uri == null && !tab.isReadOnly && !settingsStore.openInViewMode) {
-            editorView.isEditable = true
-        } else if (tab.isReadOnly) {
-            editorView.isEditable = false
-        }
+        editorView.isEditable = tab.editable && !tab.isReadOnly
+        editorView.bindPosition(tab.selectionAnchor ?: tab.cursorOffset, tab.cursorOffset,
+            tab.viewport, tab.scrollX, tab.scrollY)
 
         updateHeaderUI()
         updateStatusUI()
@@ -1395,6 +1436,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         editorView.isEditable = true
+        current?.editable = editorView.isEditable
+        scheduleDebouncedDraftSave()
         editorView.requestFocus()
         editorView.showKeyboard()
         updateHeaderUI()
@@ -1402,6 +1445,8 @@ class MainActivity : AppCompatActivity() {
 
     fun switchToViewMode() {
         editorView.isEditable = false
+        tabManager.activeTab?.editable = false
+        scheduleDebouncedDraftSave()
         editorView.hideKeyboard()
         updateHeaderUI()
         checkMarkdownHint()
@@ -1449,16 +1494,14 @@ class MainActivity : AppCompatActivity() {
             else -> "LF"
         }
 
-        val posText = if (selectionLen > 0) {
-            "$selectionLen chars selected"
-        } else {
-            "Ln ${line + 1}, Col ${col + 1}"
-        }
-
-        tvStatusPos.text = posText
+        updatePositionUI(line, col, selectionLen)
         tvStatusEncoding.text = encoding
         tvStatusLineEnding.text = lineEnding
         tvStatusLanguage.text = doc.getLanguage()
+    }
+
+    private fun updatePositionUI(line: Int, col: Int, selectionLen: Int) {
+        tvStatusPos.text = if (selectionLen > 0) "$selectionLen chars selected" else "Ln ${line + 1}, Col ${col + 1}"
     }
 
     fun applySettings() {
@@ -1597,6 +1640,7 @@ class MainActivity : AppCompatActivity() {
             if (currentEncoding.contains("1252") || currentEncoding.contains("LATIN")) View.VISIBLE else View.GONE
 
         fun applyEncodingChoice(chosen: String) {
+            if (activeTab.document !== doc || editorView.document !== doc) return
             if (isReopenMode) {
                 if (activeTab.isModified) {
                     showConfirmCloseDialog(
@@ -1616,6 +1660,7 @@ class MainActivity : AppCompatActivity() {
                     dialog.dismiss()
                 }
             } else {
+                if (!editorView.canEdit) return
                 doc.setEncoding(chosen)
                 scheduleDebouncedDraftSave()
                 doc.setModified(true)
@@ -1649,11 +1694,12 @@ class MainActivity : AppCompatActivity() {
                     return@onSuccess
                 }
                 replacement.setLanguage(old.getLanguage().replace(" / ", "/"))
+                if (tabManager.activeTab === tab) captureEditorState(tab)
                 tab.document = replacement
                 tab.isReadOnly = replacement.isReadOnly()
                 old.close()
                 if (tabManager.activeTab === tab) {
-                    editorView.document = replacement
+                    bindActiveTab(tab)
                     captureEditorState(tab)
                     updateStatusUI()
                 }
@@ -1688,6 +1734,7 @@ class MainActivity : AppCompatActivity() {
         checkCr.visibility = if (currentStr == "\r") View.VISIBLE else View.GONE
 
         fun applyEnding(ending: String) {
+            if (editorView.document !== doc || !editorView.canEdit) return
             doc.convertLineEndings(ending)
             editorView.onTextOrSelectionChanged()
             updateStatusUI()
@@ -2012,7 +2059,7 @@ class MainActivity : AppCompatActivity() {
         requestSearch(key, null)
     }
 
-    private fun requestSearch(key: SearchKey?, replacement: String?) {
+    private fun requestSearch(key: SearchKey?, replacement: String?, selectFirst: Boolean = true) {
         cancelSearch()
         currentMatches = emptyList()
         currentMatchIndex = -1
@@ -2060,7 +2107,7 @@ class MainActivity : AppCompatActivity() {
                     if (replacement != null) {
                         val message = when {
                             count == 0 -> "No matches found"
-                            !editorView.isEditable || tabManager.activeTab?.isReadOnly != false ||
+                            !editorView.canEdit ||
                                 !key.document.publishReplacement(key.revision, snapshot) -> "Document changed. Replace All cancelled."
                             else -> {
                                 // The former match offsets can now span unrelated text.
@@ -2075,8 +2122,8 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         currentMatches = matches
                         editorView.searchMatches = matches
-                        tvMatchCount.text = "0"
-                        if (matches.isNotEmpty()) findNext()
+                        tvMatchCount.text = if (matches.isEmpty()) "0" else "0/${matches.size}"
+                        if (selectFirst && matches.isNotEmpty()) findNext()
                     }
                 }
             }
@@ -2095,7 +2142,7 @@ class MainActivity : AppCompatActivity() {
     fun findPrev() {
         if (searchKey != currentSearch()) return executeSearch()
         if (currentMatches.isEmpty()) return
-        currentMatchIndex = (currentMatchIndex - 1 + currentMatches.size) % currentMatches.size
+        currentMatchIndex = if (currentMatchIndex <= 0) currentMatches.lastIndex else currentMatchIndex - 1
         tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
         editorView.activeSearchMatchIndex = currentMatchIndex
         editorView.scrollToMatch(currentMatches[currentMatchIndex])
@@ -2104,7 +2151,7 @@ class MainActivity : AppCompatActivity() {
     fun replaceActive() {
         if (searchKey != currentSearch()) return executeSearch()
         val currentTab = tabManager.activeTab ?: return
-        if (!editorView.isEditable || currentTab.isReadOnly || currentTab.document.isReadOnly()) {
+        if (!editorView.canEdit) {
             Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
             return
         }
@@ -2138,7 +2185,7 @@ class MainActivity : AppCompatActivity() {
 
     fun replaceAllMatches() {
         val currentTab = tabManager.activeTab ?: return
-        if (!editorView.isEditable || currentTab.isReadOnly || currentTab.document.isReadOnly()) {
+        if (!editorView.canEdit) {
             Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
             return
         }
@@ -2365,10 +2412,10 @@ class MainActivity : AppCompatActivity() {
         savedEditorState = SavedEditorState(
             tabId = currentTab.id,
             isEditable = editorView.isEditable,
-            cursorOffset = editorView.selectionManager.cursorOffset,
+            generation = currentTab.document.generation,
             selectionStart = editorView.selectionManager.start,
             selectionEnd = editorView.selectionManager.end,
-            hasSelection = editorView.selectionManager.hasSelection,
+            viewport = editorView.viewportAnchor(),
             scrollX = editorView.scrollXOffset,
             scrollY = editorView.scrollYOffset
         )
@@ -2547,39 +2594,14 @@ class MainActivity : AppCompatActivity() {
         savedEditorState = null
 
         if (state != null) {
-            val tab = tabManager.tabs.find { it.id == state.tabId }
-            if (tab != null && tabManager.activeTab?.id != tab.id) {
-                tabManager.selectTab(tab)
-            }
-
-            val targetTab = tabManager.activeTab
-            val docLen = targetTab?.document?.getUtf16Length() ?: 0
-
-            if (switchToEdit && targetTab?.isReadOnly != true) {
-                switchToEditMode()
-            } else {
-                if (state.isEditable && targetTab?.isReadOnly != true) {
-                    switchToEditMode()
-                } else {
-                    switchToViewMode()
-                }
-            }
-
-            if (state.hasSelection) {
-                editorView.selectionManager.setSelection(
-                    state.selectionStart.coerceIn(0, docLen),
-                    state.selectionEnd.coerceIn(0, docLen),
-                    docLen
-                )
-            } else {
-                editorView.selectionManager.setCursor(
-                    state.cursorOffset.coerceIn(0, docLen),
-                    docLen
-                )
-            }
-
-            editorView.setScrollOffsets(state.scrollX, state.scrollY)
-            editorView.invalidate()
+            val target = tabManager.tabs.find {
+                it.id == state.tabId && it.document.generation == state.generation
+            } ?: return
+            tabManager.selectTab(target)
+            if ((switchToEdit || state.isEditable) && !target.isReadOnly) switchToEditMode()
+            else switchToViewMode()
+            editorView.bindPosition(state.selectionStart, state.selectionEnd, state.viewport,
+                state.scrollX, state.scrollY)
         }
     }
 

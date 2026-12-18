@@ -123,8 +123,14 @@ class SyntaxPerformanceTest {
                     if (draws.isNotEmpty()) {
                         Log.i("SyntaxBench", "wrap=$wrap draws=${draws.size} median=${draws[draws.size/2]} p95=${draws[draws.size*95/100]}")
                     }
+                    if (large) {
+                        val misses = frames.withIndex().filter { it.value > 25000 }
+                        Log.i("SyntaxBench", "wrap=$wrap lateUs=" +
+                            misses.joinToString { "${it.index}=${it.value}" })
+                    }
                     frames.sort()
-                    Log.i("SyntaxBench", "wrap=$wrap frames=${frames.size} median=${frames[frames.size/2]} p95=${frames[frames.size*95/100]} over20=${frames.count { it > 20000 }}")
+                    Log.i("SyntaxBench", "wrap=$wrap frames=${frames.size} median=${frames[frames.size/2]} p95=${frames[frames.size*95/100]} " +
+                        "over20=${frames.count { it > 20000 }} over25=${frames.count { it > 25000 }} max=${frames.last()}")
                 }
                 scenario.onActivity {
                     val doc = it.editorView.document!!
