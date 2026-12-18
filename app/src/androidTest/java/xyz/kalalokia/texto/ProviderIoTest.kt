@@ -5,7 +5,15 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.ContextWrapper
 import android.net.Uri
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.provider.DocumentsContract.Document
+import android.content.pm.PackageManager
+import xyz.kalalokia.texto.core.inspectSource
 import android.os.ParcelFileDescriptor
+import android.view.View
+import android.view.inspector.WindowInspector
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,6 +23,7 @@ import xyz.kalalokia.texto.core.DocumentFiles
 import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.ui.MainActivity
+import xyz.kalalokia.texto.ui.SaveCoordinator
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.io.File
@@ -24,12 +33,16 @@ import java.io.IOException
 class ProviderIoTest {
     private val base = InstrumentationRegistry.getInstrumentation().targetContext
     private val uri = Uri.parse("content://texto.test/file")
-    private fun contextWith(open: (String) -> ParcelFileDescriptor): ContextWrapper {
+    private fun contextWith(
+        metadata: () -> Cursor? = { null },
+        writable: () -> Boolean = { false },
+        open: (String) -> ParcelFileDescriptor
+    ): ContextWrapper {
         val provider = object : ContentProvider() {
             override fun onCreate() = true
             override fun getType(uri: Uri) = "text/plain"
             override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
-                               selectionArgs: Array<out String>?, sortOrder: String?) = null
+                               selectionArgs: Array<out String>?, sortOrder: String?) = metadata()
             override fun insert(uri: Uri, values: ContentValues?) = null
             override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
             override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
@@ -38,7 +51,218 @@ class ProviderIoTest {
         val resolver = ContentResolver.wrap(provider)
         return object : ContextWrapper(base) {
             override fun getContentResolver() = resolver
+            override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int) =
+                if (writable()) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
         }
+    }
+
+    @Test fun emptyMetadataBeforeAndAfterReadableStreamIsUnknown() {
+        var queries = 0
+        val ctx = contextWith(metadata = {
+            queries++
+            MatrixCursor(arrayOf(Document.COLUMN_SIZE))
+        }) {
+            val pipe = ParcelFileDescriptor.createPipe()
+            ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { it.write("stream".toByteArray()) }
+            pipe[0]
+        }
+        val (doc, state) = DocumentFiles.openTracked(ctx, uri)
+        doc.use {
+            assertEquals(2, queries)
+            assertEquals("stream", it.getLine(0))
+            assertTrue(it.isReadOnly())
+            assertFalse(state.missing)
+            assertNull(state.version)
+        }
+    }
+
+    @Test fun losingWriteAccessDuringStagedReadAbandonsReplacement() {
+        var granted = true
+        var opens = 0
+        val ctx = contextWith(writable = { granted }) { mode ->
+            assertEquals("r", mode)
+            opens++
+            granted = false
+            val pipe = ParcelFileDescriptor.createPipe()
+            ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { it.write("new".toByteArray()) }
+            pipe[0]
+        }
+        try {
+            DocumentFiles.stageReload(ctx, uri, null, wasReadOnly = false).first.use {
+                fail("lost access must not replace writable edits")
+            }
+        } catch (_: SecurityException) { }
+        assertEquals(1, opens)
+        DocumentFiles.stageReload(ctx, uri, null, wasReadOnly = true).first.use {
+            assertTrue(it.isReadOnly())
+            assertEquals("new", it.getLine(0))
+        }
+    }
+
+    @Test fun providerChangesAtCommitAndGrantLossOnConfirmationPreventTruncation() {
+        DraftStore(base).clearAllDrafts()
+        var writes = 0
+        var observations = 0
+        var granted = true
+        val ctx = contextWith(metadata = {
+            assertNotSame(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
+            val version = if (++observations < 4) 100L else 200L
+            MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_SIZE,
+                Document.COLUMN_LAST_MODIFIED)).apply { addRow(arrayOf("stable", 4L, version)) }
+        }, writable = { granted }) {
+            writes++
+            throw IOException("unexpected provider write")
+        }
+        val original = inspectSource(ctx, uri).version
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            var confirm: (() -> Unit)? = null
+            var conflicts = 0
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab("base.txt", "base", uri)
+                tab.sourceVersion = original
+                tab.document.insert(0, "edit")
+                val saves = SaveCoordinator(ctx, a.tabManager, a.fileTasks, { false }, {}) {
+                    _, _, _ -> fail("unexpected completion")
+                }
+                saves.onConflict = { _, state, _, overwrite ->
+                    conflicts++
+                    assertEquals(conflicts == 2, state.protected)
+                    confirm = overwrite
+                }
+                saves.request(tab) { fail("closed on conflict") }
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity {
+                assertEquals(1, conflicts)
+                granted = false
+                confirm!!.invoke()
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                assertEquals(2, conflicts)
+                assertEquals(0, writes)
+                assertTrue(a.tabManager.activeTab!!.isModified)
+            }
+        }
+    }
+
+    @Test fun unsupportedProviderMetadataDoesNotManufactureVersionChanges() {
+        val ctx = contextWith(metadata = {
+            MatrixCursor(arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)).apply {
+                addRow(arrayOf(-1L, 0L))
+            }
+        }) { throw IOException("metadata must not open a descriptor") }
+        val version = inspectSource(ctx, uri).version!!
+        assertNull(version.size)
+        assertNull(version.modified)
+        assertFalse(version.differs(xyz.kalalokia.texto.core.SourceVersion("other", 5, "123")))
+    }
+
+    @Test fun failedProviderWritesNeverCloseOrChangeDestination() {
+        DraftStore(base).clearAllDrafts()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            var attempts = 0
+            var failures = 0
+            val ctx = contextWith {
+                when (++attempts) {
+                    1 -> throw IOException("ENOSPC: No space left on device")
+                    2 -> throw SecurityException("revoked")
+                    else -> ParcelFileDescriptor.createPipe().also { it[0].close() }[1]
+                }
+            }
+            scenario.onActivity { it.tabManager.activeTab!!.document.insert(0, "unsaved") }
+            repeat(3) { index ->
+                scenario.onActivity { a ->
+                    val saves = SaveCoordinator(ctx, a.tabManager, a.fileTasks, { false }, {}) {
+                        _, result, current ->
+                        assertTrue(result.isFailure)
+                        assertFalse(current)
+                        failures++
+                    }
+                    saves.onFailure = a.saves.onFailure
+                    saves.write(a.tabManager.activeTab!!, uri) { fail("closed after failed write") }
+                }
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    assertEquals(index + 1, attempts)
+                    assertEquals(attempts, failures)
+                    val panel = a.findViewById<View>(R.id.saveFeedback)
+                    assertTrue(panel.isShown)
+                    assertEquals(index != 1, panel.findViewById<View>(R.id.feedbackRetry).isShown)
+                    if (index == 0) {
+                        assertTrue(panel.findViewById<TextView>(R.id.feedbackText).text.contains("Storage full"))
+                        panel.findViewById<View>(R.id.feedbackDetails).performClick()
+                        val details = WindowInspector.getGlobalWindowViews().mapNotNull {
+                            it.findViewById<TextView>(android.R.id.message)
+                        }.single().text
+                        assertTrue(details.contains("Free space"))
+                        assertTrue(details.contains("Save as"))
+                        WindowInspector.getGlobalWindowViews().mapNotNull {
+                            it.findViewById<View>(android.R.id.button1)
+                        }.single().performClick()
+                    }
+                    panel.findViewById<View>(R.id.feedbackDismiss).performClick()
+                    assertFalse(panel.isShown)
+                    val tab = a.tabManager.activeTab!!
+                    assertNull(tab.uri)
+                    assertTrue(tab.isModified)
+                    assertEquals("unsaved", tab.document.getLine(0))
+                }
+            }
+        }
+    }
+
+    @Test fun stalledWriteRetainsNewEditsAndNeverSignalsAnEarlyClose() {
+        DraftStore(base).clearAllDrafts()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val file = File.createTempFile("slow-save", ".txt", base.cacheDir)
+        val ctx = contextWith { mode ->
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                var completions = 0
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    tab.document.insert(0, "snapshot")
+                    val saves = SaveCoordinator(ctx, a.tabManager, a.fileTasks, { false }, {}) {
+                        _, result, current ->
+                        result.getOrThrow()
+                        assertFalse(current)
+                        completions++
+                    }
+                    saves.onProgress = { a.updateHeaderUI() }
+                    saves.write(tab, uri) { fail("closed a newer revision") }
+                }
+                try {
+                    assertTrue(started.await(5, TimeUnit.SECONDS))
+                    android.os.SystemClock.sleep(450)
+                    scenario.onActivity { a ->
+                        assertEquals("Saving", a.dotModified.contentDescription)
+                        assertEquals(0, completions)
+                        val tab = a.tabManager.activeTab!!
+                        assertTrue(tab.isModified)
+                        assertNull(tab.uri)
+                        tab.document.insert(8, " newer")
+                        a.editorView.onTextOrSelectionChanged()
+                    }
+                } finally { release.countDown() }
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    assertEquals(1, completions)
+                    val tab = a.tabManager.activeTab!!
+                    assertTrue(tab.isModified)
+                    assertEquals("snapshot newer", tab.document.getLine(0))
+                }
+                assertArrayEquals("snapshot".toByteArray(), file.readBytes())
+            }
+        } finally { release.countDown(); file.delete() }
     }
 
     @Test fun slowReadOnlyProvider() {

@@ -1,6 +1,7 @@
 package xyz.kalalokia.texto.data
 
 import android.net.Uri
+import xyz.kalalokia.texto.core.SourceVersion
 import xyz.kalalokia.texto.core.DocumentWrapper
 
 /** Top visible logical line, UTF-16 column and fraction of a row scrolled away. */
@@ -19,6 +20,11 @@ data class Tab(
     var selectionAnchor: Int? = null,
     var viewport: ViewportAnchor? = null
 ) {
+    internal var sourceVersion: SourceVersion? = null
+    internal var saving = false
+    internal var saved = false
+    internal var sourceMissing = false
+
     val isModified: Boolean
         get() = document.isValid && document.isModified()
 

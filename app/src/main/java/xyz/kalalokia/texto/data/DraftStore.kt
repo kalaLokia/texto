@@ -6,8 +6,8 @@ import android.os.Looper
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import android.widget.Toast
 import org.json.JSONObject
+import xyz.kalalokia.texto.core.SourceVersion
 import xyz.kalalokia.texto.core.DocumentWrapper
 import java.io.File
 import java.io.FileOutputStream
@@ -32,12 +32,14 @@ internal data class DraftMetadata(
     val language: String?,
     val editable: Boolean,
     val selectionAnchor: Int,
-    val viewport: ViewportAnchor?
+    val viewport: ViewportAnchor?,
+    val sourceVersion: SourceVersion?
 ) {
-    fun encode(content: String) = JSONObject().apply {
+    fun encode(content: String, textPublishedAt: Long?) = JSONObject().apply {
         put("id", id)
         put("title", title)
         put("uri", uriString)
+        put("sourceVersion", sourceVersion?.encode())
         put("cursorOffset", cursorOffset)
         put("scrollY", scrollY.toDouble())
         put("scrollX", scrollX.toDouble())
@@ -57,6 +59,7 @@ internal data class DraftMetadata(
             put("rowFraction", it.rowFraction.toDouble())
         }
         put("content", content)
+        put("textPublishedAt", textPublishedAt)
         put("timestamp", System.currentTimeMillis())
     }.toString().toByteArray()
 
@@ -74,24 +77,29 @@ internal data class DraftMetadata(
             if (json.has("topLine")) ViewportAnchor(
                 json.optInt("topLine"), json.optDouble("topColumn", 0.0).toFloat(),
                 json.optDouble("rowFraction", 0.0).toFloat()
-            ) else null
+            ) else null,
+            json.optJSONObject("sourceVersion")?.let { SourceVersion.decode(it) }
         )
     }
 }
 
 class DraftStore internal constructor(
     context: Context,
-    private val beforePublish: () -> Unit = {}
+    @Volatile internal var beforePublish: () -> Unit = {}
 ) {
     private val app = context.applicationContext
     val draftsDir = File(app.filesDir, "drafts").apply { mkdirs() }
 
     private data class Version(val generation: Long, val revision: Long)
     private data class State(val version: Version, val meta: DraftMetadata)
-    private data class Published(val state: State, val file: File)
-    private class Request(val state: State, val copy: DocumentWrapper)
+    private data class Published(val state: State, val file: File, val time: Long?)
+    private class Request(val state: State, val copy: DocumentWrapper, var retry: Boolean)
     private class Slot {
         var published: Published? = null
+        var failure: String? = null
+        // Keep unsaved text available for activity recreation even when storage is full.
+        // The next pending request supersedes this snapshot.
+        var failed: Request? = null
         var running: Request? = null
         var pending: Request? = null
     }
@@ -102,6 +110,8 @@ class DraftStore internal constructor(
     companion object {
         private val writer = Executors.newSingleThreadExecutor()
         private val slots = mutableMapOf<String, Slot>()
+        private val main = Handler(Looper.getMainLooper())
+        private val observers = mutableSetOf<(String) -> Unit>()
         private var cleanupScheduled = false
     }
 
@@ -114,11 +124,28 @@ class DraftStore internal constructor(
         }
     }
 
+    // A write can finish after the activity that submitted it has gone away.
+    // Observers always read the current slot, never a queued, potentially stale result.
+    internal fun observe(observer: (String) -> Unit) { observers.add(observer) }
+    internal fun stopObserving(observer: (String) -> Unit) { observers.remove(observer) }
+    private fun changed(id: String) {
+        main.post { observers.toList().forEach { it(id) } }
+    }
+
+    internal data class Recovery(val time: Long?, val failure: String?)
+    internal fun recovery(id: String) = synchronized(slots) {
+        val slot = slots[id]
+        Recovery(slot?.published?.time, slot?.failure)
+    }
+
+    private fun warning(id: String) = File(draftsDir, "$id.failed")
     private fun manifest(id: String) = File(draftsDir, "$id.meta")
 
     private fun cleanupInterruptedWrites() {
         for (file in draftsDir.listFiles().orEmpty()) {
-            if (file.extension == "part") {
+            if (file.extension == "failed" && !manifest(file.nameWithoutExtension).exists()) {
+                file.delete()
+            } else if (file.extension == "part") {
                 file.delete()
             } else if (file.extension == "draft") {
                 val meta = manifest(file.name.substringBeforeLast('.').substringBeforeLast('.'))
@@ -133,7 +160,7 @@ class DraftStore internal constructor(
         }
     }
 
-    fun saveDraft(tab: Tab, orderIndex: Int = 0, active: Boolean = false) {
+    fun saveDraft(tab: Tab, orderIndex: Int = 0, active: Boolean = false, retry: Boolean = false) {
         val doc = tab.document
         if (!doc.isValid) return
         val ending = when (doc.getLineEnding()) {
@@ -144,14 +171,20 @@ class DraftStore internal constructor(
         val state = State(Version(doc.generation, doc.getRevision()), DraftMetadata(
             tab.id, tab.title, tab.uri?.toString(), tab.cursorOffset, tab.scrollY, tab.scrollX,
             tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, doc.getLanguage(),
-            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport
+            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport, tab.sourceVersion
         ))
         synchronized(slots) {
             val slot = slots.getOrPut(tab.id) { Slot() }
             val latest = slot.pending ?: slot.running
-            if ((latest?.state ?: slot.published?.state) == state) return
+            if (latest?.state == state) {
+                if (retry) latest.retry = true
+                return
+            }
+            if (latest == null && !retry && slot.published?.state == state) return
             val previous = slot.pending
-            slot.pending = Request(state, doc.forkDraft())
+            slot.pending = Request(state, doc.forkDraft(), retry || previous?.retry == true)
+            slot.failed?.copy?.close()
+            slot.failed = null
             if (previous != null) previous.copy.close()
             else writer.execute { writeNext(tab.id, slot) }
         }
@@ -174,12 +207,16 @@ class DraftStore internal constructor(
             var published = false
             try {
                 if (content != previous?.file) {
+                    // Leave evidence of an interrupted update even if the process dies
+                    // before the new manifest is ready. The prior pair stays readable.
+                    if (previous != null) runCatching { warning(id).createNewFile() }
                     // An immutable, uniquely named payload is invisible until the manifest points to it.
                     request.copy.writeDraft(content.absolutePath)
                     syncDirectory()
                 }
+                val time = if (content == previous?.file) previous.time else System.currentTimeMillis()
                 FileOutputStream(part).use {
-                    it.write(state.meta.encode(content.name))
+                    it.write(state.meta.encode(content.name, time))
                     it.fd.sync()
                 }
                 beforePublish()
@@ -187,9 +224,19 @@ class DraftStore internal constructor(
                     if (slots[id] !== slot) return
                     Os.rename(part.absolutePath, manifest(id).absolutePath)
                     published = true
-                    slot.published = Published(state, content)
+                    slot.published = Published(state, content, time)
                 }
                 syncDirectory()
+                // A metadata flush after restart cannot repair a missed text snapshot.
+                if (previous?.file != content || synchronized(slots) { request.retry }) {
+                    if (previous != null || synchronized(slots) { slot.failure != null }) warning(id).delete()
+                    val cleared = synchronized(slots) {
+                        val failed = slot.failure != null
+                        slot.failure = null
+                        failed
+                    }
+                    if (cleared) changed(id)
+                }
                 if (previous?.file != content) {
                     (previous?.file ?: File(draftsDir, "$id.txt")).delete()
                 }
@@ -198,15 +245,22 @@ class DraftStore internal constructor(
                 if (!published && content != previous?.file) content.delete()
             }
         } catch (error: Exception) {
-            if (synchronized(slots) { slots[id] === slot }) {
-                Log.e("DraftStore", "Draft write failed", error)
-                Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(app, "Could not update recovery draft. Save your work.", Toast.LENGTH_LONG).show()
-                }
+            synchronized(slots) {
+                if (slots[id] !== slot) return
+                slot.failure = error.message ?: "Private storage unavailable"
+                slot.running = null
+                if (slot.pending == null) slot.failed = request
             }
+            Log.e("DraftStore", "Draft write failed", error)
+            // Best effort even on a full disk. Never touch the last good manifest.
+            runCatching { warning(id).createNewFile() }
+            changed(id)
         } finally {
-            synchronized(slots) { slot.running = null }
-            request.copy.close()
+            val retained = synchronized(slots) {
+                slot.running = null
+                slot.failed === request
+            }
+            if (!retained) request.copy.close()
         }
     }
 
@@ -221,13 +275,14 @@ class DraftStore internal constructor(
         val meta: DraftMetadata,
         val pending: DocumentWrapper? = null,
         val file: File? = null,
-        val legacy: Boolean = false
+        val legacy: Boolean = false,
+        val time: Long? = null
     )
 
     internal fun restoreEach(cancelled: () -> Boolean = { false }, accept: (DraftMetadata, Tab) -> Unit) {
         val sources = synchronized(slots) {
             slots.mapNotNull { (_, slot) ->
-                val request = slot.pending ?: slot.running ?: return@mapNotNull null
+                val request = slot.pending ?: slot.running ?: slot.failed ?: return@mapNotNull null
                 Source(request.state.meta, pending = request.copy.forkDraft())
             }.toMutableList()
         }
@@ -242,7 +297,8 @@ class DraftStore internal constructor(
                 val name = json.optString("content", "${meta.id}.txt")
                 require('/' !in name && (name == "${meta.id}.txt" ||
                     (name.startsWith("${meta.id}.") && name.endsWith(".draft"))))
-                sources.add(Source(meta, file = File(draftsDir, name), legacy = !json.has("content")))
+                sources.add(Source(meta, file = File(draftsDir, name), legacy = !json.has("content"),
+                    time = json.optLong("textPublishedAt").takeIf { it > 0 }))
             } catch (error: Exception) {
                 Log.w("DraftStore", "Could not read draft metadata", error)
             }
@@ -268,15 +324,18 @@ class DraftStore internal constructor(
                 doc.setModified(meta.isModified)
                 doc.setReadOnly(meta.isReadOnly)
                 if (cancelled()) continue
-                if (source.file != null && !source.legacy) {
+                if (source.file != null) {
+                    val failed = warning(meta.id).exists()
                     synchronized(slots) {
                         val version = Version(doc.generation, doc.getRevision())
-                        slots.getOrPut(meta.id) { Slot() }.published = Published(State(version, meta), source.file)
+                        val slot = slots.getOrPut(meta.id) { Slot() }
+                        if (!source.legacy) slot.published = Published(State(version, meta), source.file, source.time)
+                        if (failed && slot.failure == null) slot.failure = "The last recovery update failed."
                     }
                 }
                 accept(meta, Tab(meta.id, doc, meta.title, meta.uriString?.let(android.net.Uri::parse),
                     meta.cursorOffset, meta.scrollY, meta.scrollX, meta.isReadOnly,
-                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport))
+                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport).also { it.sourceVersion = meta.sourceVersion })
                 owned = null
             } catch (error: Exception) {
                 Log.w("DraftStore", "Could not restore draft", error)
@@ -289,6 +348,7 @@ class DraftStore internal constructor(
     fun deleteDraft(id: String) {
         synchronized(slots) {
             val slot = slots.remove(id)
+            slot?.failed?.copy?.close()
             slot?.pending?.copy?.close()
             slot?.pending = null
             // Unlink the manifest before returning so immediate process death
@@ -299,7 +359,8 @@ class DraftStore internal constructor(
                 return
             }
             val payload = slot?.published?.file ?: File(draftsDir, "$id.txt")
-            writer.execute { payload.delete() }
+            writer.execute { payload.delete(); warning(id).delete() }
+            changed(id)
         }
     }
 
@@ -310,6 +371,7 @@ class DraftStore internal constructor(
     fun clearAllDrafts() {
         awaitIdle()
         synchronized(slots) {
+            slots.values.forEach { it.failed?.copy?.close() }
             slots.clear()
             draftsDir.listFiles()?.forEach { it.delete() }
         }

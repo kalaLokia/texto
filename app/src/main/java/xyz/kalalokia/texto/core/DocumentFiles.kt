@@ -101,7 +101,92 @@ internal object DocumentFiles {
         }
     }
 
-    fun save(context: Context, uri: Uri, snapshot: DocumentWrapper) {
+    fun openTracked(context: Context, uri: Uri, encoding: String? = null): Pair<DocumentWrapper, SourceState> {
+        val before = inspectSource(context, uri)
+        val doc = open(context, uri, encoding)
+        try {
+            val after = inspectSource(context, uri)
+            // Some stream providers never expose a metadata row. A successful read
+            // between two empty queries establishes readability, but no version.
+            if (before.emptyCursor && after.emptyCursor) return doc to SourceState()
+            if (after.missing || after.version?.let { before.version?.differs(it) } == true) {
+                throw IOException("File changed while opening. Please retry.")
+            }
+            if (after.protected) doc.setReadOnly(true)
+            return doc to after
+        } catch (error: Exception) {
+            doc.close()
+            throw error
+        }
+    }
+
+    /** A reload must not silently replace writable edits with a newly protected buffer. */
+    fun stageReload(
+        context: Context, uri: Uri, encoding: String?, wasReadOnly: Boolean
+    ): Pair<DocumentWrapper, SourceState> {
+        val staged = openTracked(context, uri, encoding)
+        val doc = staged.first
+        try {
+            if (wasReadOnly) {
+                doc.setReadOnly(true)
+            } else if (doc.isReadOnly() || !hasWriteAccess(context, uri)) {
+                throw SecurityException("Write access was lost.")
+            }
+            return staged
+        } catch (error: Exception) {
+            doc.close()
+            throw error
+        }
+    }
+
+    /** Check before encoding and again immediately before rename or opening a truncating stream.
+     * Providers have no general atomic compare-and-write operation.
+     */
+    fun saveTracked(
+        context: Context,
+        uri: Uri,
+        snapshot: DocumentWrapper,
+        original: Boolean,
+        expected: SourceVersion?,
+        reservedIdentities: Set<String>,
+        copySource: Uri?
+    ): SourceVersion? {
+        fun checkDestination(initial: SourceVersion? = null): SourceVersion? {
+            val state = inspectSource(context, uri)
+            val version = state.version
+            // The original may have been replaced since open. Also protect its current
+            // identity when a picker returns an alias (for example a symlink).
+            val identity = version?.identity
+            if (identity != null && (identity in reservedIdentities ||
+                (copySource != null && inspectSource(context, copySource).version?.identity == identity))) {
+                throw IOException("Choose a destination that is not already open")
+            }
+            val changed = version != null && initial?.differs(version) == true
+            if (original) {
+                if (state.missing) throw SourceConflict(state)
+                if (state.protected || !hasWriteAccess(context, uri)) {
+                    throw SourceConflict(state.copy(protected = true))
+                }
+                if (changed || (version != null && expected?.differs(version) == true)) {
+                    throw SourceConflict(state)
+                }
+            } else if (changed || state.protected || (initial != null && state.missing)) {
+                throw IOException("Destination changed or is unavailable. Choose a different location.")
+            }
+            return version
+        }
+
+        val initial = checkDestination()
+        try {
+            save(context, uri, snapshot) { checkDestination(initial) }
+        } catch (error: SecurityException) {
+            if (original) throw SourceConflict(SourceState(protected = true))
+            throw error
+        }
+        return inspectSource(context, uri).version
+    }
+
+    fun save(context: Context, uri: Uri, snapshot: DocumentWrapper, beforeCommit: () -> Unit = {}) {
         val target = if (uri.scheme == "file") File(requireNotNull(uri.path)).canonicalFile else null
         if (target != null && target.exists() && (!target.isFile || !target.canWrite())) {
             throw IOException("Destination is not a writable file")
@@ -111,6 +196,7 @@ internal object DocumentFiles {
         try {
             if (!snapshot.exportSnapshot(temp.path)) throw IOException("Could not encode file")
             FileOutputStream(temp, true).use { it.fd.sync() }
+            beforeCommit()
             if (target != null) {
                 if (target.exists()) Os.chmod(temp.path, Os.stat(target.path).st_mode and 0x1ff)
                 Os.rename(temp.path, target.path)

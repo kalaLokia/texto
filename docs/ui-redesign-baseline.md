@@ -146,3 +146,28 @@ done
 ```
 
 The original recovery probe sampled after launch returned, which can hide the difference between active and complete recovery. Repeat recovery separately with the draw probe in this branch. For a diagnostic trace, bracket an extra mixed syntax run with `adb shell atrace --async_start -b 32768 gfx view dalvik am` and `adb shell atrace --async_stop > trace.txt` using the verified ANDROID_SERIAL. Exclude that pass from the baseline.
+
+## Phase 2 save routing follow-up
+
+On 2026-12-18, the disposable Pixel 9a ran the optimized ARM64 FilePerformanceTest with largeFiles enabled. The first three Phase 2 passes were followed by two control passes from Phase 1 commit `1fb0aa5` and one more Phase 2 pass on the same emulator. Both builds used identical native libraries. Each pass excluded run 0 and verified all saved bytes.
+
+| 100 MB measurement | Phase 0 | Phase 1 control (10 samples) | Phase 2 (20 samples) |
+| --- | ---: | ---: | ---: |
+| Median first draw, ms | 41 | 46.5 | 50 |
+| Median save to clean, ms | 66 | 65.5 | 66 |
+
+Phase 2 first draw exceeded the original regression threshold. The Phase 1 control also exceeded it. The difference between these builds was 7.5%, below the 10% relative threshold. The cause of the drift from Phase 0 remains open. Repeat the control before advancing phases. Phase 2 save calls returned in 0–1 ms, with one save-to-clean sample of 99 ms. In four recovery checks the active note drew in 299–380 ms and both tabs in 387–529 ms. The active note drew first every time.
+
+### Source version checks
+
+With conflict detection enabled, three optimized Pixel 9a passes on 2026-12-18 produced 15 measured 100 MB samples after excluding run 0 from each pass. Median first draw was 48 ms (40–60) and median save to clean was 67 ms (49–73). The UI save call returned in 0–1 ms. Active recovery drew in 297, 311 and 369 ms, ahead of both tabs at 467, 498 and 471 ms. Save stayed within budget. The earlier first-draw difference from Phase 0 remains open.
+
+### Staged reload follow-up
+
+On 2026-12-18, three optimized Pixel 9a passes yielded 15 measured 100 MB samples excluding run 0. Median first draw was 47 ms (38–57) and save to clean was 54 ms (45–70). The active note drew in 502, 370 and 331 ms, with both tabs drawn in 622, 479 and 458 ms. The first recovery slowdown did not repeat. These measure the existing open, save and recovery paths. Reload itself was tested for correctness. First draw remains above the Phase 0 baseline.
+
+### Recovery and save feedback
+
+On 2026-12-18 the disposable Pixel 9a ran three optimized FilePerformanceTest passes and three additional active-first recovery checks. The packaged ARM64 library matched the stripped release library. Excluding run 0 from each file pass, 15 local 100 MB samples gave a median first draw of 45 ms (40–59) and save to clean of 67 ms (53–86). The UI save call returned in 0–1 ms. Both medians were within the regression budget against Phase 0 and the Phase 1 control. The earlier first-draw slowdown did not recur in this sample.
+
+Excluding one recovery warm-up, the active note drew in a median 319 ms (277–396) and both tabs in 395 ms (374–486). The active note drew first in all six runs. The recovery fixture uses a clean active note and a 100 MB inactive draft. A separate manual check with private storage made unwritable verified the warning with Gboard open and dismissed, Details, Retry after restoring access, and the unsaved notice after a cold restart.

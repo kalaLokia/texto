@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@color/surface_popup"
+    android:gravity="center_vertical"
+    android:paddingStart="12dp" android:paddingEnd="4dp" android:visibility="gone">
+    <TextView android:id="@+id/feedbackText"
+        android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:paddingVertical="6dp" android:textSize="13sp" android:maxLines="3"
+        android:ellipsize="end" android:accessibilityLiveRegion="polite" />
+    <TextView android:id="@+id/feedbackDetails" android:text="@string/feedback_details"
+        android:layout_width="wrap_content" android:layout_height="48dp"
+        android:gravity="center" android:paddingHorizontal="8dp" android:textColor="@color/accent" />
+    <TextView android:id="@+id/feedbackRetry" android:text="@string/feedback_retry"
+        android:layout_width="wrap_content" android:layout_height="48dp"
+        android:gravity="center" android:paddingHorizontal="8dp" android:textColor="@color/accent" />
+    <TextView android:id="@+id/feedbackDismiss" android:text="@string/feedback_close" android:contentDescription="@string/feedback_dismiss"
+        android:layout_width="48dp" android:layout_height="48dp" android:textSize="22sp"
+        android:gravity="center" android:textColor="@color/text_primary" />
+</LinearLayout>

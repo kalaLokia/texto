@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Texto</string>
+    <string name="feedback_details">Details</string>
+    <string name="feedback_retry">Retry</string>
+    <string name="feedback_dismiss">Dismiss</string>
+    <string name="feedback_close">×</string>
 </resources>

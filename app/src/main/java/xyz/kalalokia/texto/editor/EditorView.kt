@@ -624,6 +624,10 @@ class EditorView @JvmOverloads constructor(
         selectionManager.setSelection(start, end, validDocument?.getUtf16Length() ?: 0)
         if (anchor == null) restoreOffsets(x, y) else restoreViewport(anchor)
         notifySelectionChanged()
+        restartInputIfEditable()
+    }
+
+    internal fun restartInputIfEditable() {
         if (isFocused && canEdit) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
     }
 

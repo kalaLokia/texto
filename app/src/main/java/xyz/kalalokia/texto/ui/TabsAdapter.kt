@@ -52,7 +52,7 @@ class TabsAdapter(
 
         fun bind(tab: Tab, isActive: Boolean) {
             tvTitle.text = tab.title
-            tvModifiedDot.visibility = if (tab.isModified) View.VISIBLE else View.GONE
+            tvModifiedDot.showIndicator(tab)
 
             tvSubtitle.text = if (tab.uri != null) {
                 formatDisplayPath(itemView.context, tab.uri!!)
@@ -209,4 +209,18 @@ class TabsAdapter(
             }
         }
     }
+}
+
+internal fun TextView.showIndicator(tab: Tab) {
+    val modified = tab.isModified
+    if (modified) tab.saved = false
+    val label = when {
+        tab.saving -> (if (modified) "●…" else "…") to "Saving"
+        modified -> "●" to "Unsaved"
+        tab.saved -> "✓" to "Saved"
+        else -> null
+    }
+    visibility = if (label == null) View.GONE else View.VISIBLE
+    text = label?.first
+    contentDescription = label?.second
 }

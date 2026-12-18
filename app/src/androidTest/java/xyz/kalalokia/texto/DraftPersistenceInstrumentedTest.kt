@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import android.widget.TextView
 import android.view.View
 import android.view.inspector.WindowInspector
 import androidx.test.filters.SdkSuppress
@@ -42,6 +43,103 @@ class DraftPersistenceInstrumentedTest {
 
     private fun payloads() = dir.listFiles()!!.filter { it.extension == "draft" }.toSet()
 
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun failedDiscardAndReopenKeepsUndoAndRecoveryUntilRetrySucceeds() {
+        val file = File.createTempFile("discard", ".txt", context.cacheDir)
+        fun button(id: Int) = WindowInspector.getGlobalWindowViews().mapNotNull {
+            it.findViewById<android.widget.TextView>(id)
+        }.single()
+        try {
+            file.writeText("base")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { it.openUriInTab(Uri.fromFile(file), true) }
+                scenario.awaitFileTasks()
+                lateinit var tab: xyz.kalalokia.texto.data.Tab
+                scenario.onActivity { a ->
+                    tab = a.tabManager.activeTab!!
+                    tab.document.insert(0, "unsaved ")
+                    store.saveDraft(tab, 0, true)
+                    a.requestReload(tab)
+                }
+                store.awaitIdle()
+                val old = tab.document
+                val meta = File(dir, "${tab.id}.meta")
+                val payload = JSONObject(meta.readText()).getString("content")
+                assertTrue(file.delete())
+                scenario.onActivity {
+                    val discard = button(R.id.btnConfirmDiscard)
+                    assertEquals("Discard and reopen", discard.text.toString())
+                    discard.performClick()
+                }
+                scenario.awaitFileTasks()
+                store.awaitIdle()
+                assertEquals(payload, JSONObject(meta.readText()).getString("content"))
+                file.writeText("recovered source")
+                scenario.onActivity {
+                    assertSame(old, tab.document)
+                    assertTrue(tab.isModified)
+                    assertTrue(old.canUndo())
+                    assertEquals("unsaved base", old.getLine(0))
+                    val retry = button(R.id.btnConfirmPrimary)
+                    assertEquals("Retry", retry.text.toString())
+                    retry.performClick()
+                }
+                scenario.awaitFileTasks()
+                store.awaitIdle()
+                scenario.onActivity {
+                    assertFalse(old.isValid)
+                    assertFalse(tab.isModified)
+                    assertEquals("recovered source", tab.document.getLine(0))
+                }
+                assertNotEquals(payload, JSONObject(meta.readText()).getString("content"))
+            }
+            store.awaitIdle()
+            restored.restoreDrafts(store)
+            assertEquals("recovered source", restored.activeTab!!.document.getLine(0))
+            assertFalse(restored.activeTab!!.isModified)
+        } finally { file.delete() }
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun recoveredDraftUsesOriginalVersionAndCancelKeepsRecovery() {
+        val file = File.createTempFile("recovered", ".txt", context.cacheDir)
+        val uri = Uri.fromFile(file)
+        try {
+            file.writeText("base")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { it.openUriInTab(uri, true) }
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    tab.document.insert(0, "edit ")
+                    store.saveDraft(tab, 0, true)
+                }
+            }
+            store.awaitIdle()
+            file.writeText("external change")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    assertNotNull(a.tabManager.activeTab!!.sourceVersion)
+                    a.saveActiveTabOrSaveAs()
+                }
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    WindowInspector.getGlobalWindowViews().mapNotNull {
+                        it.findViewById<View>(R.id.btnConfirmCancel)
+                    }.single().performClick()
+                    val tab = a.tabManager.activeTab!!
+                    assertTrue(tab.isModified)
+                    assertEquals("edit base", tab.document.getLine(0))
+                    assertTrue(File(dir, "${tab.id}.meta").exists())
+                }
+                assertEquals("external change", file.readText())
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun lifecycleFlushesBeforeDebounceAndDoesNotRewriteOnStopOrDestroy() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
@@ -60,6 +158,44 @@ class DraftPersistenceInstrumentedTest {
         scenario.close()
         store.awaitIdle()
         assertEquals(paused, manifest.readText())
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun cancelClosePickerKeepsDraftAndDoesNotCloseOnNextSave() {
+        val file = File.createTempFile("cancel", ".txt", context.cacheDir)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                var launches = 0
+                scenario.onActivity { a ->
+                    a.saves.launchPicker = { launches++ }
+                    val tab = a.tabManager.activeTab!!
+                    tab.document.insert(0, "keep")
+                    store.saveDraft(tab, 0, true)
+                    a.requestCloseTab(tab)
+                }
+                store.awaitIdle()
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    WindowInspector.getGlobalWindowViews().mapNotNull {
+                        it.findViewById<View>(R.id.btnConfirmPrimary)
+                    }.single().performClick()
+                    assertEquals(1, launches)
+                    a.saves.picked(null)
+                    a.saves.picked(Uri.fromFile(file))
+                    assertEquals(0, a.fileTasks.pending)
+                    assertTrue(tab.isModified)
+                    assertTrue(File(dir, "${tab.id}.meta").isFile)
+                    assertEquals("keep", tab.document.getLine(0))
+                    a.saveActiveTabOrSaveAs()
+                    assertEquals(2, launches)
+                    a.saves.picked(Uri.fromFile(file))
+                }
+                scenario.awaitFileTasks()
+                assertEquals("keep", file.readText())
+                scenario.onActivity { assertEquals(Uri.fromFile(file), it.tabManager.activeTab!!.uri) }
+            }
+        } finally { file.delete() }
     }
 
     @SdkSuppress(minSdkVersion = 29)
@@ -158,6 +294,106 @@ class DraftPersistenceInstrumentedTest {
         }
     }
 
+    @Test fun privatePublicationTimeSurvivesMetadataUpdatesAndRestart() {
+        val tab = manager.createNewTab("clock", "one")
+        store.saveDraft(tab)
+        store.awaitIdle()
+        val payload = payloads().single()
+        val manifest = File(dir, "${tab.id}.meta")
+        val first = JSONObject(manifest.readText()).getLong("textPublishedAt")
+        tab.cursorOffset = 2
+        store.saveDraft(tab, active = true)
+        store.awaitIdle()
+        assertEquals(first, JSONObject(manifest.readText()).getLong("textPublishedAt"))
+        assertEquals(setOf(payload), payloads())
+        assertEquals(1, restored.restoreDrafts(store))
+        assertEquals(first, store.recovery(tab.id).time)
+        val reopened = restored.activeTab!!
+        reopened.document.insert(3, " two")
+        store.saveDraft(reopened)
+        store.awaitIdle()
+        assertTrue(store.recovery(tab.id).time!! > first)
+        assertEquals("one two", payloads().single().readText())
+    }
+
+    @Test fun privateRetryPublishesLatestTextWithoutSavingSource() {
+        val source = File.createTempFile("private", ".txt", context.cacheDir)
+        try {
+            source.writeText("original")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                lateinit var id: String
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.createNewTab("note", "safe", Uri.fromFile(source))
+                    id = tab.id
+                    a.retryRecovery(tab)
+                }
+                store.awaitIdle()
+                val time = store.recovery(id).time
+                scenario.onActivity { a ->
+                    a.draftStore.beforePublish = { throw IOException("ENOSPC") }
+                    val tab = a.tabManager.activeTab!!
+                    tab.document.insert(4, " edit")
+                    a.retryRecovery(tab)
+                }
+                store.awaitIdle()
+                assertEquals(time, store.recovery(id).time)
+                assertTrue(File(dir, "$id.failed").exists())
+                scenario.onActivity { a ->
+                    val panel = a.findViewById<View>(R.id.recoveryFeedback)
+                    assertTrue(panel.isShown)
+                    assertTrue(panel.findViewById<TextView>(R.id.feedbackText).text.contains("Last snapshot"))
+                    assertFalse(panel.findViewById<View>(R.id.feedbackDismiss).isShown)
+                    val tab = a.tabManager.activeTab!!
+                    a.tabManager.createNewTab()
+                    assertFalse(panel.isShown)
+                    a.tabManager.selectTab(tab)
+                    assertTrue(panel.isShown)
+                    tab.document.insert(9, " latest")
+                    a.draftStore.beforePublish = {}
+                    panel.findViewById<View>(R.id.feedbackRetry).performClick()
+                }
+                store.awaitIdle()
+                scenario.onActivity { a ->
+                    assertFalse(a.findViewById<View>(R.id.recoveryFeedback).isShown)
+                    assertTrue(a.tabManager.activeTab!!.isModified)
+                }
+                assertFalse(File(dir, "$id.failed").exists())
+                assertEquals("safe edit latest", payloads().single { it.name.startsWith(id) }.readText())
+                assertEquals("original", source.readText())
+            }
+        } finally { source.delete() }
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun interruptedUpdateShowsLastGoodDraftAndDetailsOnRestart() {
+        val tab = manager.createNewTab("recovered.txt", "safe")
+        tab.document.insert(4, " edit")
+        store.saveDraft(tab, active = true)
+        store.awaitIdle()
+        File(dir, "${tab.id}.failed").createNewFile()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val panel = a.findViewById<View>(R.id.saveFeedback)
+                val text = panel.findViewById<TextView>(R.id.feedbackText).text
+                assertTrue(panel.isShown)
+                assertTrue(text.contains("Draft restored · Unsaved"))
+                assertTrue(text.contains("recovered.txt · "))
+                assertTrue(a.tabManager.activeTab!!.isModified)
+                assertTrue(a.findViewById<View>(R.id.recoveryFeedback).isShown)
+                panel.findViewById<View>(R.id.feedbackDetails).performClick()
+                val message = WindowInspector.getGlobalWindowViews().mapNotNull {
+                    it.findViewById<TextView>(android.R.id.message)
+                }.single().text
+                assertTrue(message.contains("Later edits may be missing"))
+                assertTrue(message.contains("original file unchanged"))
+                panel.findViewById<View>(R.id.feedbackDismiss).performClick()
+                assertTrue(a.findViewById<View>(R.id.recoveryFeedback).isShown)
+            }
+        }
+    }
+
     @Test fun failedPublicationKeepsPreviousPairAndRetryWorks() {
         val tab = manager.createNewTab("note", "safe")
         store.saveDraft(tab)
@@ -166,11 +402,17 @@ class DraftPersistenceInstrumentedTest {
         val meta = File(dir, "${tab.id}.meta")
         val original = meta.readText()
         tab.document.insert(4, " newer")
-        DraftStore(context) { throw IOException("simulated full disk") }.saveDraft(tab)
+        DraftStore(context) {
+            check(File(dir, "${tab.id}.failed").exists())
+            throw IOException("simulated full disk")
+        }.saveDraft(tab)
         store.awaitIdle()
         assertEquals(original, meta.readText())
         assertEquals(setOf(previous), payloads())
         assertEquals("safe", previous.readText())
+        assertEquals(1, restored.restoreDrafts(store))
+        assertEquals("safe newer", restored.activeTab!!.document.getLine(0))
+        assertEquals("simulated full disk", store.recovery(tab.id).failure)
         store.saveDraft(tab)
         store.awaitIdle()
         assertEquals("safe newer", payloads().single().readText())
@@ -247,6 +489,7 @@ class DraftPersistenceInstrumentedTest {
         assertTrue(tab.editable)
         assertEquals(3, tab.selectionAnchor)
         assertNull(tab.viewport)
+        assertNull(store.recovery(tab.id).time)
         assertEquals("old text", tab.document.getLine(0))
         store.saveDraft(tab)
         store.awaitIdle()

@@ -79,7 +79,8 @@
 
                     <TextView
                         android:id="@+id/dotActiveModified"
-                        android:layout_width="wrap_content"
+                        android:layout_width="18dp"
+                        android:gravity="center"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         android:text="●"
@@ -138,7 +139,8 @@
 
                     <TextView
                         android:id="@+id/dotSecondModified"
-                        android:layout_width="wrap_content"
+                        android:layout_width="18dp"
+                        android:gravity="center"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         android:text="●"
@@ -341,6 +343,9 @@
         </FrameLayout>
 
     </FrameLayout>
+
+    <include android:id="@+id/recoveryFeedback" layout="@layout/feedback_row" />
+    <include android:id="@+id/saveFeedback" layout="@layout/feedback_row" />
 
     <!-- Status Bar (Spec Section 6: Ln/Col | UTF-8 | LF | Plain text - Right Aligned) -->
     <LinearLayout

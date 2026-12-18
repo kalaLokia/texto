@@ -258,7 +258,20 @@
                 android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- 11. Settings -->
+        <TextView
+            android:id="@+id/menuReload"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:text="Reload"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <!-- Settings -->
         <LinearLayout
             android:id="@+id/menuSettings"
             android:layout_width="match_parent"

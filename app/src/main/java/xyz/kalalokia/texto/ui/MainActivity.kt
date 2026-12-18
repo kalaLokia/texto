@@ -16,6 +16,8 @@ import android.os.Looper
 import java.io.File
 import xyz.kalalokia.texto.core.DocumentFiles
 import xyz.kalalokia.texto.core.FileTasks
+import xyz.kalalokia.texto.core.SourceState
+import xyz.kalalokia.texto.core.inspectSource
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
@@ -173,7 +175,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvDropdownTabs: RecyclerView
     private lateinit var dropdownTabsAdapter: TabsAdapter
 
-    private lateinit var draftStore: DraftStore
+    internal lateinit var draftStore: DraftStore
+    private lateinit var feedback: FileFeedback
     private lateinit var recentFilesStore: RecentFilesStore
     lateinit var tabManager: TabManager
     lateinit var settingsStore: SettingsStore
@@ -224,8 +227,6 @@ class MainActivity : AppCompatActivity() {
     private var startupTab: Tab? = null
     private val restoringOrder = mutableMapOf<String, Int>()
     private val launchIntents = mutableListOf<Intent>()
-    private var pendingSaveAsTab: Tab? = null
-    private var isPendingCloseAfterSave: Boolean = false
     private var isImeVisible: Boolean = false
     var currentBottomSheet: BottomSheetDialog? = null
 
@@ -268,11 +269,20 @@ class MainActivity : AppCompatActivity() {
 
     private val saveDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
-            uri?.let { handleSaveAsResult(it) } ?: run {
-                pendingSaveAsTab = null
-                isPendingCloseAfterSave = false
+            saves.picked(uri)
+        }
+
+    internal val saves: SaveCoordinator by lazy {
+        SaveCoordinator(applicationContext, tabManager, fileTasks, { it.id in checkingAccess },
+            { saveDocumentLauncher.launch(it) }, ::saveCompleted).also {
+            it.onConflict = ::showSourceConflict
+            it.onProgress = { updateTabsUI() }
+            it.onFailure = { tab, error, retry ->
+                if (tab.isReadOnly && retry == null) feedback.accessLost(tab)
+                else feedback.failed(tab, error.message ?: "Write failed", retry)
             }
         }
+    }
 
     private var onStoragePermissionGranted: (() -> Unit)? = null
 
@@ -332,6 +342,7 @@ class MainActivity : AppCompatActivity() {
         draftStore = DraftStore(this)
         recentFilesStore = RecentFilesStore(this)
         tabManager = TabManager(draftStore)
+        feedback = FileFeedback(this, draftStore)
         settingsStore = SettingsStore(this)
         settingsStore.onSettingsChangedListener = {
             runOnUiThread { applySettings() }
@@ -450,7 +461,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 EditorView.ShortcutAction.SAVE -> {
                     saveActiveTabOrSaveAs()
-                    Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
                     true
                 }
                 EditorView.ShortcutAction.FIND -> {
@@ -807,12 +817,14 @@ class MainActivity : AppCompatActivity() {
                 closeMarkdownReader()
             }
             bindActiveTab(newTab)
+            feedback.render()
             if (isFindBarOpen) {
                 requestSearch(currentSearch(), null, selectFirst = false)
             }
         }
 
         tabManager.onTabsChangedListener = {
+            feedback.render()
             tabLayoutChanged = true
             scheduleDebouncedDraftSave()
             readerScrollMemory.keys.retainAll(tabManager.tabs.map { it.id }.toSet())
@@ -840,7 +852,11 @@ class MainActivity : AppCompatActivity() {
         fileTasks.submit(work = {
             draftStore.restoreEach({ fileTasks.closed }) { meta, tab ->
                 val uri = tab.uri
-                if (uri != null && !tab.isReadOnly && !DocumentFiles.hasWriteAccess(app, uri)) lockTab(tab)
+                if (uri != null && !tab.isReadOnly) {
+                    val state = sourceAccess(app, uri)
+                    tab.sourceMissing = state.missing
+                    if (state.protected) lockTab(tab)
+                }
                 draftSaveHandler.post {
                     if (fileTasks.closed || tabManager.tabs.any { it.id == tab.id }) {
                         tab.close()
@@ -852,6 +868,8 @@ class MainActivity : AppCompatActivity() {
                         }
                         restoringOrder[tab.id] = meta.orderIndex
                         tabManager.insertRestored(tab, meta.orderIndex)
+                        if (savedInstanceState == null) feedback.restored(tab)
+                        if (!meta.isReadOnly && tab.isReadOnly) feedback.accessLost(tab)
                     }
                 }
             }
@@ -962,6 +980,17 @@ class MainActivity : AppCompatActivity() {
         tab.document.setReadOnly(true)
     }
 
+    private fun sourceAccess(context: Context, uri: Uri): SourceState {
+        val state = try {
+            inspectSource(context, uri)
+        } catch (_: Exception) {
+            // An inaccessible source must never prevent recovery of private text.
+            return SourceState(protected = true)
+        }
+        return if (state.missing || DocumentFiles.hasWriteAccess(context, uri)) state
+            else state.copy(protected = true)
+    }
+
     private fun recheckAccess(tabs: List<Tab>) {
         val targets = tabs.filter { !it.isReadOnly && it.uri != null }
             .map { Triple(it, it.document.generation, requireNotNull(it.uri)) }
@@ -970,19 +999,37 @@ class MainActivity : AppCompatActivity() {
         targets.forEach { checkingAccess[it.first.id] = request }
         val app = applicationContext
         fileTasks.submit(work = {
-            targets.map { (_, _, uri) -> DocumentFiles.hasWriteAccess(app, uri) }
+            targets.map { (_, _, uri) -> sourceAccess(app, uri) }
         }) { result ->
+            val states = result.getOrElse {
+                // Rejection is synchronous. Keep the edit gate closed and retry off
+                // this call stack, without superseding a newer check or document.
+                draftSaveHandler.postDelayed({
+                    if (!fileTasks.closed) recheckAccess(targets.mapNotNull { (tab, generation, uri) ->
+                        if (checkingAccess[tab.id] != request) return@mapNotNull null
+                        checkingAccess.remove(tab.id)
+                        tab.takeIf { tab.document.isValid && tab.document.generation == generation &&
+                            tab.uri == uri && tabManager.tabs.any { it === tab } }
+                    })
+                }, 200)
+                return@submit
+            }
             targets.forEachIndexed { index, (tab, generation, uri) ->
                 if (checkingAccess[tab.id] != request) return@forEachIndexed
                 checkingAccess.remove(tab.id)
                 if (!tab.document.isValid || tab.document.generation != generation || tab.uri != uri ||
                     tabManager.tabs.none { it === tab }) return@forEachIndexed
-                if (result.getOrNull()?.get(index) != true) {
+                val state = states[index]
+                tab.sourceMissing = state.missing
+                if (state.protected) {
                     lockTab(tab)
+                    feedback.accessLost(tab)
                     if (tab === tabManager.activeTab) editorView.isEditable = false
                     updateTabsUI()
                     tabLayoutChanged = true
                     scheduleDebouncedDraftSave()
+                } else if (tab === tabManager.activeTab && editorView.document === tab.document) {
+                    editorView.restartInputIfEditable()
                 }
             }
         }
@@ -1003,10 +1050,12 @@ class MainActivity : AppCompatActivity() {
         fileTasks.submit(discard = Tab::close, work = {
             DocumentFiles.persist(app, uri, flags)
             val title = DocumentFiles.title(app, uri)
-            val doc = DocumentWrapper.openUri(app, uri)
+            val (doc, state) = DocumentFiles.openTracked(app, uri)
             try {
                 doc.autoDetectLanguage(title)
-                Tab(document = doc, title = title, uri = uri, isReadOnly = doc.isReadOnly())
+                Tab(document = doc, title = title, uri = uri, isReadOnly = doc.isReadOnly()).also {
+                    it.sourceVersion = state.version
+                }
             } catch (e: Exception) {
                 doc.close()
                 throw e
@@ -1014,7 +1063,9 @@ class MainActivity : AppCompatActivity() {
         }) { result ->
             val external = opening.remove(uri) ?: fromExternal
             result.onSuccess { opened ->
-                val existing = tabManager.getTabForUri(uri)
+                val existing = tabManager.getTabForUri(uri) ?: opened.sourceVersion?.identity?.let { id ->
+                    tabManager.tabs.firstOrNull { it.sourceVersion?.identity == id }
+                }
                 val activate = epoch == focusEpoch && !isReaderOpen
                 applyingOpen = true
                 try {
@@ -1042,124 +1093,117 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal fun saveTabToUri(tab: Tab, uri: Uri, afterSave: (() -> Unit)? = null) {
-        if (tabManager.tabs.none { it === tab } || !tab.document.isValid) return
-        val doc = tab.document
-        if (tab.uri == uri && (tab.isReadOnly || doc.isReadOnly() || tab.id in checkingAccess)) {
-            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
-            return
+    private var sourceDialog: Dialog? = null
+
+    private fun showSourceConflict(tab: Tab, state: SourceState, copy: () -> Unit, overwrite: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        tab.sourceMissing = state.missing
+        if (state.protected) {
+            lockTab(tab)
+            feedback.accessLost(tab)
+            if (tab === tabManager.activeTab) editorView.isEditable = false
+            updateTabsUI()
         }
-        val version = doc.fileVersion()
-        val snapshot = doc.forkDraft()
-        val app = applicationContext
-        val queued = fileTasks.submit(durable = true, work = {
-            snapshot.use {
-                DocumentFiles.persist(app, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                val name = DocumentFiles.title(app, uri)
-                DocumentFiles.save(app, uri, it)
-                name
+        if (tab === tabManager.activeTab) captureEditorState(tab)
+        draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tab === tabManager.activeTab)
+        sourceDialog?.dismiss()
+        val dialog = Dialog(this)
+        sourceDialog = dialog
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.5f)
+        val title = view.findViewById<TextView>(R.id.tvConfirmTitle)
+        val message = view.findViewById<TextView>(R.id.tvConfirmMessage)
+        when {
+            state.missing -> {
+                title.text = "File not found"
+                message.text = "Choose a new location for ${tab.title}. Your edits are still here."
             }
-        }) { result ->
-            if (tab.document !== doc || !doc.isValid || tabManager.tabs.none { it === tab }) return@submit
-            result.onSuccess { title ->
-                if (tab.uri != uri) {
-                    tab.isReadOnly = false
-                    doc.setReadOnly(false)
-                }
-                tab.uri = uri
-                tab.title = title
-                recentFilesStore.addRecent(uri, title)
-                val current = doc.fileVersion() == version
-                if (current) {
-                    doc.setModified(false)
-                    if (tab === tabManager.activeTab) draftSaveHandler.removeCallbacks(draftSaveRunnable)
-                    draftStore.deleteDraft(tab.id)
-                } else {
-                    doc.setModified(true)
-                    if (tab === tabManager.activeTab) captureEditorState(tab)
-                    draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tab === tabManager.activeTab)
-                }
-                updateTabsUI()
-                updateStatusUI()
-                Toast.makeText(this, if (current) "Saved $title" else "Saved $title. Newer edits remain unsaved.", Toast.LENGTH_SHORT).show()
-                if (current) afterSave?.invoke()
-            }.onFailure {
-                if (tab === tabManager.activeTab) captureEditorState(tab)
-                draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tab === tabManager.activeTab)
-                fileError("save", it)
+            state.protected -> {
+                title.text = "Save a copy?"
+                message.text = "The original file ${tab.title} can’t be updated."
+            }
+            else -> {
+                title.text = "File changed elsewhere"
+                message.text = "Overwriting ${tab.title} will replace the external changes."
             }
         }
-        if (!queued) snapshot.close()
+        view.findViewById<Button>(R.id.btnConfirmPrimary).apply {
+            text = if (state.missing) "Save as" else "Save a copy"
+            setOnClickListener { dialog.dismiss(); copy() }
+        }
+        view.findViewById<Button>(R.id.btnConfirmDiscard).apply {
+            text = "Overwrite"
+            visibility = if (state.missing || state.protected || tab.isReadOnly) View.GONE else View.VISIBLE
+            setOnClickListener { dialog.dismiss(); overwrite() }
+        }
+        view.findViewById<Button>(R.id.btnConfirmCancel).setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener { if (sourceDialog === dialog) sourceDialog = null }
+        dialog.show()
     }
 
-    private fun closeSavedTab(tab: Tab) {
+    private fun saveCompleted(tab: Tab, result: Result<String>, current: Boolean) {
+        if (tab === tabManager.activeTab && !isReaderOpen && result.isSuccess) {
+            val editable = tab.editable && !tab.isReadOnly
+            if (editorView.isEditable != editable) editorView.isEditable = editable
+        }
+        if (current) {
+            if (tab === tabManager.activeTab && !tabLayoutChanged) draftSaveHandler.removeCallbacks(draftSaveRunnable)
+            draftStore.deleteDraft(tab.id)
+        } else {
+            if (tab === tabManager.activeTab) captureEditorState(tab)
+            draftStore.saveDraft(tab, restoringOrder[tab.id] ?: tabManager.tabs.indexOf(tab), tab === tabManager.activeTab)
+        }
+        result.onSuccess { title ->
+            feedback.saved(tab, current)
+            if (current) {
+                tab.saved = true
+                val document = tab.document
+                draftSaveHandler.postDelayed({
+                    if (!isDestroyed && tab.document === document && tab.saved) {
+                        tab.saved = false
+                        updateTabsUI()
+                    }
+                }, 1500)
+            }
+            recentFilesStore.addRecent(requireNotNull(tab.uri), title)
+            updateTabsUI()
+            updateStatusUI()
+        }
+    }
+
+    private fun closeTab(tab: Tab) {
         tabManager.forceCloseTab(tab)
         if (tabManager.tabs.isEmpty()) tabManager.createNewTab()
         updateDropdownUI()
-    }
-
-    private fun handleSaveAsResult(uri: Uri) {
-        val tab = pendingSaveAsTab ?: return
-        val close = isPendingCloseAfterSave
-        pendingSaveAsTab = null
-        isPendingCloseAfterSave = false
-        saveTabToUri(tab, uri) { if (close) closeSavedTab(tab) }
+        updateHeaderUI()
     }
 
     fun requestCloseTab(tab: Tab) {
-        when (tabManager.checkCloseAction(tab)) {
-            is CloseAction.CloseSilently -> {
-                tabManager.forceCloseTab(tab)
-                if (tabManager.tabs.isEmpty()) {
-                    tabManager.createNewTab()
-                }
-                updateDropdownUI()
-                updateHeaderUI()
-            }
-            is CloseAction.PromptSave -> {
-                showConfirmCloseDialog(
-                    tab = tab,
-                    onSave = {
-                        val uri = tab.uri ?: return@showConfirmCloseDialog
-                        saveTabToUri(tab, uri) { closeSavedTab(tab) }
-                    },
-                    onDiscard = {
-                        tabManager.forceCloseTab(tab)
-                        if (tabManager.tabs.isEmpty()) {
-                            tabManager.createNewTab()
-                        }
-                        updateDropdownUI()
-                        updateHeaderUI()
-                    }
-                )
-            }
-            is CloseAction.PromptSaveAs -> {
-                showConfirmCloseDialog(
-                    tab = tab,
-                    onSave = {
-                        pendingSaveAsTab = tab
-                        isPendingCloseAfterSave = true
-                        saveDocumentLauncher.launch("${tab.title}.txt")
-                    },
-                    onDiscard = {
-                        tabManager.forceCloseTab(tab)
-                        if (tabManager.tabs.isEmpty()) {
-                            tabManager.createNewTab()
-                        }
-                        updateDropdownUI()
-                        updateHeaderUI()
-                    }
-                )
-            }
+        if (tabManager.checkCloseAction(tab) is CloseAction.CloseSilently) {
+            closeTab(tab)
+            return
         }
+        showConfirmCloseDialog(tab,
+            onSave = { saves.request(tab, saveAs = tab.isReadOnly || tab.sourceMissing) { closeTab(tab) } },
+            onDiscard = { closeTab(tab) })
     }
 
     fun showConfirmCloseDialog(
         tab: Tab,
         onSave: () -> Unit,
         onDiscard: () -> Unit,
-        onCancel: (() -> Unit)? = null
+        onCancel: (() -> Unit)? = null,
+        reopening: Boolean = false
     ) {
+        val document = tab.document
+        val version = document.fileVersion()
+        val source = tab.uri
+        fun stillCurrent() = tab.document === document && document.isValid &&
+            tab.uri == source && document.fileVersion() == version && tabManager.tabs.any { it === tab }
+
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
@@ -1174,22 +1218,41 @@ class MainActivity : AppCompatActivity() {
         val btnCancel = view.findViewById<Button>(R.id.btnConfirmCancel)
 
         if (tab.uri == null) {
-            tvTitle.text = "Save this note?"
-            tvMsg.text = "It hasn't been saved to a file."
+            tvTitle.text = "Save this draft?"
+            tvMsg.text = "Choose a name and location for this draft."
             btnPrimary.text = "Save as"
+        } else if (tab.sourceMissing) {
+            tvTitle.text = "File not found"
+            tvMsg.text = "Choose a new location for ${tab.title}."
+            btnPrimary.text = "Save as"
+        } else if (tab.isReadOnly) {
+            tvTitle.text = "Save a copy?"
+            tvMsg.text = "The original file ${tab.title} can’t be updated."
+            btnPrimary.text = "Save a copy"
         } else {
             tvTitle.text = "Save changes?"
             tvMsg.text = "Your edits to ${tab.title} aren't saved yet."
             btnPrimary.text = "Save"
         }
 
+        if (reopening) {
+            tvTitle.text = "Reopen ${tab.title}?"
+            btnDiscard.text = "Discard and reopen"
+            if (!tab.isReadOnly && !tab.sourceMissing) {
+                btnPrimary.text = "Save and reopen"
+                tvMsg.text = "Save your edits first or discard them once the file loads."
+            } else {
+                tvMsg.text = "Save a separate copy to keep your edits, or discard them once the file loads."
+            }
+        }
+
         btnPrimary.setOnClickListener {
             dialog.dismiss()
-            onSave()
+            if (stillCurrent()) onSave()
         }
         btnDiscard.setOnClickListener {
             dialog.dismiss()
-            onDiscard()
+            if (stillCurrent()) onDiscard()
         }
         btnCancel.setOnClickListener {
             dialog.dismiss()
@@ -1288,6 +1351,12 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    internal fun retryRecovery(tab: Tab) {
+        if (tab !== tabManager.activeTab) return
+        captureEditorState(tab)
+        draftStore.saveDraft(tab, restoringOrder[tab.id] ?: tabManager.activeTabIndex, true, retry = true)
+    }
+
     private fun saveCurrentTabState() {
         draftSaveHandler.removeCallbacks(draftSaveRunnable)
         val current = tabManager.activeTab ?: return
@@ -1339,7 +1408,7 @@ class MainActivity : AppCompatActivity() {
 
         // 1. Active Pill
         tvActiveTitle.text = current.title
-        dotActiveModified.visibility = if (current.isModified) View.VISIBLE else View.GONE
+        dotActiveModified.showIndicator(current)
         iconActiveLock.visibility = if (current.isReadOnly) View.VISIBLE else View.GONE
         btnCloseActiveTab.visibility = View.VISIBLE
         btnCloseActiveTab.setOnClickListener {
@@ -1370,7 +1439,7 @@ class MainActivity : AppCompatActivity() {
         if (canShowSecondTab) {
             val second = secondTab!!
             tvSecondTitle.text = second.title
-            dotSecondModified.visibility = if (second.isModified) View.VISIBLE else View.GONE
+            dotSecondModified.showIndicator(second)
             iconSecondLock.visibility = if (second.isReadOnly) View.VISIBLE else View.GONE
             pillSecond.visibility = View.VISIBLE
 
@@ -1452,15 +1521,8 @@ class MainActivity : AppCompatActivity() {
         checkMarkdownHint()
     }
 
-    fun saveActiveTabOrSaveAs() {
-        val current = tabManager.activeTab ?: return
-        if (current.uri == null) {
-            pendingSaveAsTab = current
-            isPendingCloseAfterSave = false
-            saveDocumentLauncher.launch("${current.title}.txt")
-        } else {
-            saveTabToUri(current, current.uri!!)
-        }
+    fun saveActiveTabOrSaveAs(saveAs: Boolean = false) {
+        tabManager.activeTab?.let { saves.request(it, saveAs) }
     }
 
     private fun updateExtraKeyRowVisibility() {
@@ -1642,23 +1704,8 @@ class MainActivity : AppCompatActivity() {
         fun applyEncodingChoice(chosen: String) {
             if (activeTab.document !== doc || editorView.document !== doc) return
             if (isReopenMode) {
-                if (activeTab.isModified) {
-                    showConfirmCloseDialog(
-                        tab = activeTab,
-                        onSave = {
-                            val uri = activeTab.uri ?: return@showConfirmCloseDialog
-                            saveTabToUri(activeTab, uri) { reopenWithEncoding(activeTab, chosen) }
-                            dialog.dismiss()
-                        },
-                        onDiscard = {
-                            reopenWithEncoding(activeTab, chosen)
-                            dialog.dismiss()
-                        }
-                    )
-                } else {
-                    reopenWithEncoding(activeTab, chosen)
-                    dialog.dismiss()
-                }
+                dialog.dismiss()
+                requestReload(activeTab, chosen)
             } else {
                 if (!editorView.canEdit) return
                 doc.setEncoding(chosen)
@@ -1680,33 +1727,116 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun reopenWithEncoding(tab: Tab, encoding: String) {
+    private val reloading = mutableSetOf<String>()
+    private var reloadError: Dialog? = null
+
+    internal fun requestReload(tab: Tab, encoding: String? = null) {
+        if (tab.uri == null || !tab.document.isValid || tabManager.tabs.none { it === tab }) return
+        if (tab.id in reloading || saves.pendingFor(tab)) {
+            Toast.makeText(this, "A file operation is already in progress", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!tab.isModified) {
+            stageReload(tab, encoding)
+            return
+        }
+        showConfirmCloseDialog(tab,
+            onSave = {
+                if (tab.isReadOnly || tab.sourceMissing) {
+                    saves.request(tab, saveAs = true, requireCopy = true)
+                } else {
+                    saves.request(tab, reopen = true) { stageReload(tab, encoding) }
+                }
+            },
+            onDiscard = { stageReload(tab, encoding) },
+            reopening = true
+        )
+    }
+
+    private fun stageReload(tab: Tab, encoding: String?) {
         val uri = tab.uri ?: return
+        if (saves.pendingFor(tab) || !reloading.add(tab.id)) return
         val old = tab.document
         val version = old.fileVersion()
+        val source = tab.sourceVersion
+        val discarding = tab.isModified
+        val wasReadOnly = tab.isReadOnly || old.isReadOnly()
         val app = applicationContext
-        fileTasks.submit(discard = DocumentWrapper::close, work = {
-            DocumentWrapper.openUri(app, uri, encoding)
+        fun current() = tab.document === old && old.isValid && tab.uri == uri &&
+            tabManager.tabs.any { it === tab } && tab.sourceVersion == source &&
+            old.fileVersion() == version && !saves.pendingFor(tab)
+
+        fileTasks.submit(discard = { it.first.close() }, work = {
+            DocumentFiles.stageReload(app, uri, encoding, wasReadOnly)
         }) { result ->
-            result.onSuccess { replacement ->
-                if (tab.document !== old || !old.isValid || tab.uri != uri || old.fileVersion() != version) {
-                    replacement.close()
-                    return@onSuccess
+            reloading.remove(tab.id)
+            val active = tabManager.activeTab === tab
+            if (!current() || (active && isReaderOpen)) {
+                result.getOrNull()?.first?.close()
+                return@submit
+            }
+            val staged = result.getOrNull()
+            if (staged == null || (!wasReadOnly && (tab.isReadOnly || old.isReadOnly()))) {
+                staged?.first?.close()
+                val error = result.exceptionOrNull()
+                if (error is SecurityException) {
+                    lockTab(tab)
+                    feedback.accessLost(tab)
+                    if (active) editorView.isEditable = false
+                    updateTabsUI()
                 }
-                replacement.setLanguage(old.getLanguage().replace(" / ", "/"))
-                if (tabManager.activeTab === tab) captureEditorState(tab)
-                tab.document = replacement
-                tab.isReadOnly = replacement.isReadOnly()
-                old.close()
-                if (tabManager.activeTab === tab) {
-                    bindActiveTab(tab)
-                    captureEditorState(tab)
-                    updateStatusUI()
+                if (active) captureEditorState(tab)
+                draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), active)
+                showReloadError(tab, error?.message) {
+                    if (current()) stageReload(tab, encoding)
+                    else if (tab.document === old && old.isValid && tab.uri == uri) requestReload(tab, encoding)
                 }
-                draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), tabManager.activeTab === tab)
-                updateHeaderUI()
-            }.onFailure { fileError("reopen", it) }
+                return@submit
+            }
+
+            val (replacement, state) = staged
+            replacement.setLanguage(old.getLanguage().replace(" / ", "/"))
+            if (active) captureEditorState(tab)
+            tab.sourceVersion = state.version
+            tab.sourceMissing = false
+            feedback.clear(tab)
+            tab.saved = false
+            tab.document = replacement
+            tab.isReadOnly = replacement.isReadOnly()
+            tab.editable = tab.editable && !tab.isReadOnly
+            if (active) {
+                bindActiveTab(tab)
+                captureEditorState(tab)
+                if (isFindBarOpen) requestSearch(currentSearch(), null, selectFirst = false)
+            }
+            old.close()
+            // Invalidate any publication of the discarded generation before queuing its replacement.
+            if (discarding) draftStore.deleteDraft(tab.id)
+            draftStore.saveDraft(tab, tabManager.tabs.indexOf(tab), active)
+            updateTabsUI()
         }
+    }
+
+    private fun showReloadError(tab: Tab, reason: String?, retry: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        reloadError?.dismiss()
+        val dialog = Dialog(this)
+        reloadError = dialog
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        view.findViewById<TextView>(R.id.tvConfirmTitle).text = "Couldn’t reopen ${tab.title}"
+        view.findViewById<TextView>(R.id.tvConfirmMessage).text =
+            "${reason ?: "Access changed."} Your current text is still open."
+        view.findViewById<Button>(R.id.btnConfirmPrimary).apply {
+            text = "Retry"
+            setOnClickListener { dialog.dismiss(); retry() }
+        }
+        view.findViewById<Button>(R.id.btnConfirmDiscard).visibility = View.GONE
+        view.findViewById<Button>(R.id.btnConfirmCancel).setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener { if (reloadError === dialog) reloadError = null }
+        dialog.show()
     }
 
     fun showLineEndingDialog() {
@@ -1910,7 +2040,11 @@ class MainActivity : AppCompatActivity() {
         val tvMenuSaveTitle = popupView.findViewById<TextView>(R.id.tvMenuSaveTitle)
         val shortcutSave = popupView.findViewById<TextView>(R.id.shortcutSave)
 
-        if (isModified) {
+        if (currentTab?.isReadOnly == true) {
+            popupView.findViewById<TextView>(R.id.tvMenuSaveAsTitle).text = "Save a copy"
+        }
+        if (currentTab != null && !currentTab.isReadOnly && !currentTab.sourceMissing && currentTab.id !in checkingAccess &&
+            (isModified || (currentTab.uri == null && currentTab.document.getUtf16Length() > 0))) {
             menuSave.isEnabled = true
             tvMenuSaveTitle.alpha = 1.0f
             shortcutSave?.alpha = 1.0f
@@ -1928,10 +2062,7 @@ class MainActivity : AppCompatActivity() {
 
         popupView.findViewById<View>(R.id.menuSaveAs).setOnClickListener {
             dismissAnd {
-                val current = tabManager.activeTab ?: return@dismissAnd
-                pendingSaveAsTab = current
-                isPendingCloseAfterSave = false
-                saveDocumentLauncher.launch("${current.title}.txt")
+                saveActiveTabOrSaveAs(saveAs = true)
             }
         }
 
@@ -1967,6 +2098,13 @@ class MainActivity : AppCompatActivity() {
             menuReadMarkdown.visibility = View.GONE
             menuReadMarkdown.setOnClickListener(null)
             menuReadMarkdown.isClickable = false
+        }
+
+        if (currentTab != null && currentTab.uri != null) {
+            popupView.findViewById<View>(R.id.menuReload).apply {
+                visibility = View.VISIBLE
+                setOnClickListener { dismissAnd { requestReload(currentTab) } }
+            }
         }
 
         popupView.findViewById<View>(R.id.menuSettings).setOnClickListener {
@@ -2309,17 +2447,7 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_S -> {
-                        val current = tabManager.activeTab
-                        if (current != null) {
-                            if (current.uri != null) {
-                                saveTabToUri(current, current.uri!!)
-                                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-                            } else {
-                                pendingSaveAsTab = current
-                                isPendingCloseAfterSave = false
-                                saveDocumentLauncher.launch("${current.title}.txt")
-                            }
-                        }
+                        if (event.repeatCount == 0) saveActiveTabOrSaveAs(saveAs = event.isShiftPressed)
                         return true
                     }
                     KeyEvent.KEYCODE_TAB -> {
@@ -2349,6 +2477,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         cancelSearch()
         searchWorker.close()
+        sourceDialog?.dismiss()
+        reloadError?.dismiss()
         fileTasks.close()
         readerRequest++
         readerWorker.close()
@@ -2357,6 +2487,7 @@ class MainActivity : AppCompatActivity() {
         readerContentContainer.removeAllViews()
         tabManager.onActiveTabChangedListener = null
         tabManager.onTabsChangedListener = null
+        feedback.close()
         super.onDestroy()
         flushDrafts()
         editorView.document = null
