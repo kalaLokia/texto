@@ -227,6 +227,8 @@ class FileOperationsTest {
             old.insert(0, "é")
             a.showEncodingSheet()
             a.currentBottomSheet!!.findViewById<View>(R.id.rowEncLatin1)!!.performClick()
+            assertSame(old, a.tabManager.activeTab!!.document)
+            a.currentBottomSheet!!.findViewById<View>(R.id.btnApplyEncoding)!!.performClick()
         }
         scenario.onActivity {
             val primary = WindowInspector.getGlobalWindowViews().mapNotNull {

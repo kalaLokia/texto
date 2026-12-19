@@ -51,4 +51,11 @@
     <string name="remember_positions">Remember reading position</string>
     <string name="remember_history">Remember recent files</string>
     <string name="clear_history">Clear history</string>
+    <item type="id" name="rowDefaultEncoding" />
+    <item type="id" name="rowDefaultEnding" />
+    <item type="id" name="defaultEncodingValue" />
+    <item type="id" name="defaultEndingValue" />
+    <string name="new_documents">New documents</string>
+    <string name="default_encoding">Encoding</string>
+    <string name="default_ending">Line endings</string>
 </resources>

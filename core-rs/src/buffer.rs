@@ -5,6 +5,101 @@ use ropey::Rope;
 pub struct BufferUtils;
 
 impl BufferUtils {
+    /// Count on a detached snapshot. Keep word state across chunks, including
+    /// marks in Indic scripts, without treating standalone joiners as words.
+    pub fn statistics(rope: &Rope) -> (usize, usize) {
+        let mut words = 0;
+        let mut inside = false;
+        for chunk in rope.chunks() {
+            for c in chunk.chars() {
+                let word = c == '_'
+                    || c.is_alphanumeric()
+                    || (inside && !c.is_ascii() && regex_syntax::is_word_character(c));
+                words += (word && !inside) as usize;
+                inside = word;
+            }
+        }
+        (words, Self::clusters(rope.slice(..), usize::MAX).0)
+    }
+
+    // Zero-based logical position for a caret, or touched lines and clusters
+    // for a half-open selection. Android and layout offsets stay in UTF-16.
+    pub fn display_range(rope: &Rope, a: usize, b: usize) -> (usize, usize) {
+        let idx = |n: usize| rope.utf16_cu_to_char(n.min(rope.len_utf16_cu()));
+        let start = idx(a.min(b));
+        let end = idx(a.max(b));
+        let line = rope.char_to_line(start);
+        if a == b {
+            let mut stop = start;
+            if stop > rope.line_to_char(line) && rope.char(stop - 1) == '\r' {
+                stop -= 1;
+            }
+            (
+                line,
+                Self::clusters(rope.slice(rope.line_to_char(line)..stop), usize::MAX).0,
+            )
+        } else {
+            let last = rope.char_to_line(end.saturating_sub(1).max(start));
+            (
+                last - line + 1,
+                Self::clusters(rope.slice(start..end), usize::MAX).0,
+            )
+        }
+    }
+
+    pub fn display_offset(rope: &Rope, line: usize, column: usize) -> Option<usize> {
+        let row = rope.get_line(line)?;
+        let content = row.slice(..Self::content_len(row));
+        let (count, bytes) = Self::clusters(content, column);
+        (count == column)
+            .then(|| rope.char_to_utf16_cu(rope.line_to_char(line) + content.byte_to_char(bytes)))
+    }
+
+    // Stop at the requested insertion boundary. Supply context from adjacent
+    // rope chunks without flattening a long line or a whole selection.
+    fn clusters(text: ropey::RopeSlice<'_>, limit: usize) -> (usize, usize) {
+        use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
+        // Rope metadata makes an ASCII line constant-time even across chunks.
+        if text.len_bytes() == text.len_chars() {
+            if text.len_lines() == 1 {
+                let n = limit.min(text.len_bytes());
+                return (n, n);
+            }
+            if limit == usize::MAX {
+                // Ropey never splits CRLF between chunks.
+                let pairs = text
+                    .chunks()
+                    .map(|s| s.matches("\r\n").count())
+                    .sum::<usize>();
+                return (text.len_bytes() - pairs, text.len_bytes());
+            }
+        }
+        let mut cursor = GraphemeCursor::new(0, text.len_bytes(), true);
+        let mut count = 0;
+        for (chunk, start) in text.chunks().scan(0, |offset, chunk| {
+            let start = *offset;
+            *offset += chunk.len();
+            Some((chunk, start))
+        }) {
+            while count < limit {
+                match cursor.next_boundary(chunk, start) {
+                    Ok(Some(_)) => count += 1,
+                    Ok(None) => return (count, cursor.cur_cursor()),
+                    Err(GraphemeIncomplete::NextChunk) => break,
+                    Err(GraphemeIncomplete::PreContext(end)) => {
+                        let (prev, base, ..) = text.chunk_at_byte(end - 1);
+                        cursor.provide_context(&prev[..end - base], base);
+                    }
+                    Err(_) => unreachable!("forward traversal with contiguous chunks"),
+                }
+            }
+            if count == limit {
+                break;
+            }
+        }
+        (count, cursor.cur_cursor())
+    }
+
     /// Convert a UTF-16 code unit offset to a char index in the rope.
     pub fn utf16_offset_to_char_idx(rope: &Rope, utf16_offset: usize) -> usize {
         rope.utf16_cu_to_char(utf16_offset)
@@ -41,17 +136,8 @@ impl BufferUtils {
         let line_slice = rope.line(clamped_line);
         let line_utf16_len = line_slice.len_utf16_cu();
 
-        // If line ends with newline, don't allow cursor past the newline character
-        let mut max_col = line_utf16_len;
-        if clamped_line < total_lines - 1 {
-            let s = line_slice.to_string();
-            if s.ends_with("\r\n") {
-                max_col = max_col.saturating_sub(2);
-            } else if s.ends_with('\n') || s.ends_with('\r') {
-                max_col = max_col.saturating_sub(1);
-            }
-        }
-
+        // Read only the delimiter, even when restoring a selection on a very long line.
+        let max_col = line_utf16_len - (line_slice.len_chars() - Self::content_len(line_slice));
         line_start_utf16 + col_utf16.min(max_col)
     }
 
@@ -150,13 +236,18 @@ impl BufferUtils {
             .collect()
     }
 
-    pub(crate) fn wrapped_rows(line: ropey::RopeSlice<'_>, cols: usize) -> i32 {
+    fn content_len(line: ropey::RopeSlice<'_>) -> usize {
         let n = line.len_chars();
         let trim = match n.checked_sub(1).map(|last| line.char(last)) {
             Some('\n') if n >= 2 && line.char(n - 2) == '\r' => 2,
             Some('\n' | '\r') => 1,
             _ => 0,
         };
+        n - trim
+    }
+
+    pub(crate) fn wrapped_rows(line: ropey::RopeSlice<'_>, cols: usize) -> i32 {
+        let trim = line.len_chars() - Self::content_len(line);
         (line.len_utf16_cu() - trim).div_ceil(cols).max(1) as i32
     }
 }
@@ -164,6 +255,65 @@ impl BufferUtils {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_across_chunks() {
+        for (text, words, characters) in [
+            ("", 0, 0),
+            ("a\r\nb\rc\n", 3, 6),
+            ("e\u{301}\t👩🏽‍💻 क्ष ക്ഷ אב", 4, 10),
+            ("one_two,3", 2, 9),
+        ] {
+            assert_eq!(
+                BufferUtils::statistics(&Rope::from_str(text)),
+                (words, characters),
+                "{text:?}"
+            );
+        }
+        let text = "a".repeat(5000) + &"👩🏽‍💻e\u{301}\r\n".repeat(300);
+        assert_eq!(BufferUtils::statistics(&Rope::from_str(&text)), (301, 5900));
+    }
+
+    #[test]
+    fn logical_positions_and_selections() {
+        for text in ["", "a\n", "a\r", "a\r\n"] {
+            let rope = Rope::from_str(text);
+            let end = rope.len_utf16_cu();
+            assert_eq!(
+                BufferUtils::display_range(&rope, end, end),
+                (rope.len_lines() - 1, 0)
+            );
+            assert_eq!(
+                BufferUtils::display_offset(&rope, rope.len_lines() - 1, 0),
+                Some(end)
+            );
+            assert_eq!(
+                BufferUtils::display_offset(&rope, rope.len_lines() - 1, 1),
+                None
+            );
+            assert_eq!(
+                BufferUtils::display_offset(&rope, rope.len_lines(), 0),
+                None
+            );
+            if end > 0 {
+                assert_eq!(BufferUtils::display_range(&rope, end, 0), (1, 2));
+                assert_eq!(BufferUtils::display_offset(&rope, 0, 2), None);
+            }
+        }
+    }
+
+    #[test]
+    fn clusters_across_chunks() {
+        let unit = "👩🏽‍💻e\u{301}क्षക്ഷא\t";
+        let text = unit.repeat(400);
+        let rope = Rope::from_str(&text);
+        assert!(rope.chunks().count() > 1);
+        let end = rope.len_utf16_cu();
+        assert_eq!(BufferUtils::display_range(&rope, end, end), (0, 2400));
+        assert_eq!(BufferUtils::display_range(&rope, 0, end), (1, 2400));
+        assert_eq!(BufferUtils::display_offset(&rope, 0, 2400), Some(end));
+        assert_eq!(BufferUtils::display_offset(&rope, 0, 1), Some(7));
+    }
 
     #[test]
     fn wrap_counts_match_slices_at_chunk_and_line_boundaries() {

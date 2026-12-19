@@ -22,7 +22,7 @@
         android:layout_height="wrap_content"
         android:paddingHorizontal="16dp"
         android:paddingBottom="8dp"
-        android:text="Document"
+        android:text="@string/menu_document_format"
         android:textColor="@color/text_primary"
         android:textSize="16sp"
         android:textStyle="bold" />

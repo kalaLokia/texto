@@ -1,6 +1,10 @@
 package xyz.kalalokia.texto.editor
 
+import android.text.TextUtils
 import android.view.KeyEvent
+import android.view.inputmethod.SurroundingText
+import android.view.inputmethod.TextSnapshot
+import androidx.annotation.RequiresApi
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
@@ -51,7 +55,8 @@ class InputConnectionImpl(
         val composing = composingStart >= 0 && composingEnd >= composingStart
         val start = if (composing) composingStart else selectionManager.minOffset
         val end = if (composing) composingEnd else selectionManager.maxOffset
-        return commitRange(doc, start, end, text, newCursorPosition)
+        val input = if (text.length == 1 && text[0] == '\n') doc.getLineEnding() else text
+        return commitRange(doc, start, end, input, newCursorPosition)
     }
 
     // Android 14+ IMEs can replace just a suffix without setting a composing span.
@@ -217,82 +222,65 @@ class InputConnectionImpl(
         }
 
         val cursor = selectionManager.cursorOffset
-        val totalLen = doc.getUtf16Length()
-        var newCursor = cursor
-
-        // Convert code points before cursor to UTF-16 code units
-        if (beforeLength > 0 && cursor > 0) {
-            val textBefore = doc.getTextSlice(0, cursor)
-            var codePointsCount = 0
-            var charIndex = textBefore.length
-            while (charIndex > 0 && codePointsCount < beforeLength) {
-                val codePoint = Character.codePointBefore(textBefore, charIndex)
-                charIndex -= Character.charCount(codePoint)
-                codePointsCount++
-            }
-            val deleteStart = charIndex
-            val deleteLen = cursor - deleteStart
-            if (deleteLen > 0) {
-                doc.delete(deleteStart, deleteLen)
-                newCursor = deleteStart
-            }
-        }
-
-        // Convert code points after cursor to UTF-16 code units
-        if (afterLength > 0 && newCursor < totalLen) {
-            val textAfter = doc.getTextSlice(newCursor, totalLen - newCursor)
-            var codePointsCount = 0
-            var charIndex = 0
-            while (charIndex < textAfter.length && codePointsCount < afterLength) {
-                val codePoint = Character.codePointAt(textAfter, charIndex)
-                charIndex += Character.charCount(codePoint)
-                codePointsCount++
-            }
-            val deleteLen = charIndex
-            if (deleteLen > 0) {
-                doc.delete(newCursor, deleteLen)
-            }
-        }
-
-        selectionManager.setCursor(newCursor, doc.getUtf16Length())
+        val start = doc.offsetByCodePoints(cursor, -beforeLength.coerceAtLeast(0))
+        val end = doc.offsetByCodePoints(cursor, afterLength.coerceAtLeast(0))
+        if (start < 0 || end < start) return false
+        if (end > start) doc.delete(start, end - start)
+        selectionManager.setCursor(start, doc.getUtf16Length())
         editorView.onTextOrSelectionChanged()
         return true
     }
 
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
         val doc = document ?: return ""
-        val cursor = if (selectionManager.hasSelection) selectionManager.minOffset else selectionManager.cursorOffset
-        if (cursor <= 0 || n <= 0) return ""
-        val start = max(0, cursor - n)
-        val len = cursor - start
-        return doc.getTextSlice(start, len)
+        val cursor = selectionManager.minOffset
+        return TextWindow.read(doc, cursor, cursor, before = n, after = 0)?.text.orEmpty()
     }
 
     override fun getTextAfterCursor(n: Int, flags: Int): CharSequence {
         val doc = document ?: return ""
-        val cursor = if (selectionManager.hasSelection) selectionManager.maxOffset else selectionManager.cursorOffset
-        val total = doc.getUtf16Length()
-        if (cursor >= total || n <= 0) return ""
-        val len = min(n, total - cursor)
-        return doc.getTextSlice(cursor, len)
+        val cursor = selectionManager.maxOffset
+        return TextWindow.read(doc, cursor, cursor, before = 0, after = n)?.text.orEmpty()
     }
 
-    override fun getSelectedText(flags: Int): CharSequence {
-        val doc = document ?: return ""
-        if (!selectionManager.hasSelection) return ""
-        return doc.getTextSlice(selectionManager.minOffset, selectionManager.length)
+    override fun getSelectedText(flags: Int): CharSequence? {
+        val doc = document ?: return null
+        if (!selectionManager.hasSelection) return null
+        return TextWindow.read(doc, selectionManager.start, selectionManager.end, 0, 0)?.text
     }
 
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
         val doc = document ?: return null
-        val total = doc.getUtf16Length()
+        val limit = request?.hintMaxChars?.takeIf { it > 0 } ?: TextWindow.LIMIT
+        val window = TextWindow.read(doc, selectionManager.start, selectionManager.end, limit = limit)
+            ?: return null
         return ExtractedText().apply {
-            text = doc.getTextSlice(0, total)
-            startOffset = 0
-            selectionStart = selectionManager.start
-            selectionEnd = selectionManager.end
-            this.flags = 0
+            text = window.text
+            startOffset = window.offset
+            partialStartOffset = -1
+            partialEndOffset = -1
+            selectionStart = window.start
+            selectionEnd = window.end
         }
+    }
+
+    @RequiresApi(31)
+    override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
+        val doc = document ?: return null
+        val window = TextWindow.read(
+            doc, selectionManager.start, selectionManager.end, beforeLength, afterLength
+        ) ?: return null
+        return SurroundingText(window.text, window.start, window.end, window.offset)
+    }
+
+    @RequiresApi(33)
+    override fun takeSnapshot(): TextSnapshot? {
+        val context = getSurroundingText(TextWindow.LIMIT, TextWindow.LIMIT, 0) ?: return null
+        val caps = TextUtils.getCapsMode(
+            context.text, min(context.selectionStart, context.selectionEnd),
+            TextUtils.CAP_MODE_CHARACTERS or TextUtils.CAP_MODE_WORDS or TextUtils.CAP_MODE_SENTENCES
+        )
+        return TextSnapshot(context, composingStart, composingEnd, caps)
     }
 
     override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {

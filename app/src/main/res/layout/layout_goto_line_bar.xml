@@ -4,65 +4,69 @@
     android:id="@+id/gotoLineBar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/surface"
-    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
     android:padding="8dp"
     android:visibility="gone">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+    <EditText
+        android:id="@+id/etGotoLine"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_search_input"
+        android:fontFamily="monospace"
+        android:hint="@string/goto_hint"
+        android:importantForAutofill="no"
+        android:imeOptions="actionGo"
+        android:inputType="textNoSuggestions"
+        android:saveEnabled="false"
+        android:paddingHorizontal="10dp"
+        android:singleLine="true"
+        android:textColor="@color/text_primary"
+        android:textColorHint="@color/text_muted"
+        android:textSize="13sp" />
 
-        <EditText
-            android:id="@+id/etGotoLine"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/bg_search_input"
-            android:digits="0123456789:"
-            android:fontFamily="monospace"
-            android:hint="Line, or line:col"
-            android:imeOptions="actionGo"
-            android:inputType="number"
-            android:paddingHorizontal="10dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnGotoGo"
-            style="@style/Widget.Material3.Button"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:backgroundTint="@color/accent"
-            android:text="Go"
-            android:textColor="@color/on_accent"
-            android:textStyle="bold" />
-
-        <ImageView
-            android:id="@+id/btnGotoClose"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="4dp"
-            android:scaleType="centerInside"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_close"
-            android:contentDescription="Close"
-            app:tint="@color/text_primary" />
-
-    </LinearLayout>
+    <TextView
+        android:id="@+id/btnGotoColon"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:gravity="center"
+        android:contentDescription="@string/goto_insert_colon"
+        android:text="@string/goto_colon"
+        android:textColor="@color/text_primary"
+        android:textSize="20sp" />
 
     <TextView
         android:id="@+id/tvGotoHelper"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingTop="4dp"
+        android:accessibilityLiveRegion="polite"
+        android:gravity="center"
         android:textColor="@color/text_muted"
-        android:textSize="12sp"
-        android:text="File has 1 line" />
+        android:textSize="12sp" />
 
+    <Button
+        android:id="@+id/btnGotoGo"
+        style="@style/Widget.Material3.Button"
+        android:layout_width="60dp"
+        android:paddingHorizontal="0dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="8dp"
+        android:backgroundTint="@color/accent"
+        android:text="@string/goto_go"
+        android:textColor="@color/on_accent"
+        android:textStyle="bold" />
+
+    <ImageView
+        android:id="@+id/btnGotoClose"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:scaleType="centerInside"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_close"
+        android:contentDescription="@string/goto_cancel"
+        app:tint="@color/text_primary" />
 </LinearLayout>

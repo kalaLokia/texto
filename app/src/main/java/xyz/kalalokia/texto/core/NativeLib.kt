@@ -13,6 +13,8 @@ object NativeLib {
     external fun openDocument(path: String): Long
     external fun openDocumentWithEncoding(path: String, encoding: String?): Long
     external fun saveDocument(handle: Long, path: String?): Boolean
+    external fun textStatistics(handle: Long): IntArray // words, grapheme clusters
+    external fun endingSummary(handle: Long): IntArray // LF, CRLF, CR, final newline
     external fun fileStyle(handle: Long): Int
     external fun restoreFileStyle(handle: Long, style: Int)
     external fun forkDraft(handle: Long): Long
@@ -35,6 +37,7 @@ object NativeLib {
 
     // Lines & Metadata
     external fun getLineCount(handle: Long): Int
+    external fun offsetByCodePoints(handle: Long, cursor: Int, delta: Int): Int
     external fun getUtf16Length(handle: Long): Int
     external fun getLine(handle: Long, lineIndex: Int, trimNewline: Boolean): String?
     external fun getLines(handle: Long, startLine: Int, endLine: Int, trimNewline: Boolean): Array<String>
@@ -48,6 +51,9 @@ object NativeLib {
     external fun getLineEnding(handle: Long): String
 
     // Position mapping & text slicing
+    // Caret returns zero-based line and grapheme column. Selection returns line and grapheme counts.
+    external fun displayRange(handle: Long, start: Int, end: Int): IntArray
+    external fun displayOffset(handle: Long, line: Int, column: Int): Int // -1 if invalid
     external fun offsetToLineCol(handle: Long, utf16Offset: Int): IntArray
     external fun lineColToOffset(handle: Long, lineIndex: Int, colUtf16: Int): Int
     external fun getTextSlice(handle: Long, utf16Offset: Int, lengthUtf16: Int): String
@@ -90,6 +96,7 @@ object NativeLib {
     external fun documentGetVisibleTokens(handle: Long, startLine: Int, endLine: Int, epoch: Long): IntArray
 
     // Encoding & Line ending configuration
+    external fun fitsWindows1252(handle: Long): Boolean
     external fun documentSetEncoding(handle: Long, encodingName: String): Boolean
     external fun documentSetLineEnding(handle: Long, lineEndingName: String): Boolean
     external fun documentConvertLineEndings(handle: Long, lineEndingName: String): Boolean

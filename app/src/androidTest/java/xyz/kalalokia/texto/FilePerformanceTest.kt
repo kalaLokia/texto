@@ -18,6 +18,98 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class FilePerformanceTest {
+    @Test fun cachedFileInfoFirstDraw() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        DraftStore(instrumentation.targetContext).clearAllDrafts()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab(initialText = "two words")
+                val doc = tab.document
+                assertTrue(doc.cacheStatistics(doc.getRevision(), doc.textStatistics()))
+                a.showFileInfo(tab)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { it.currentBottomSheet!!.dismiss() }
+            instrumentation.waitForIdleSync()
+            val drawn = CountDownLatch(1)
+            scenario.onActivity { a ->
+                val start = SystemClock.elapsedRealtime()
+                a.showFileInfo(a.tabManager.activeTab!!)
+                val sheet = a.currentBottomSheet!!
+                val words = sheet.findViewById<android.widget.TextView>(R.id.infoWords)!!
+                assertEquals("2", words.text.toString())
+                sheet.window!!.decorView.viewTreeObserver.addOnDrawListener {
+                    if (drawn.count > 0) {
+                        Log.i("TextoBench", "cached File info draw=${SystemClock.elapsedRealtime() - start}ms")
+                        drawn.countDown()
+                    }
+                }
+            }
+            assertTrue(drawn.await(5, TimeUnit.SECONDS))
+            scenario.onActivity { it.currentBottomSheet!!.dismiss() }
+        }
+    }
+
+    @Test fun detachedStatisticsRejectConcurrentEdits() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val size = if (InstrumentationRegistry.getArguments().getString("largeFiles") == "true") 100 else 1
+        val block = ("x".repeat(999) + "\n").repeat(1000).toByteArray()
+        val file = File.createTempFile("statistics", ".txt", context.cacheDir)
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            file.outputStream().use { out -> repeat(size) { out.write(block) } }
+            xyz.kalalokia.texto.core.DocumentWrapper.openFile(file.path).use { doc ->
+                val revision = doc.getRevision()
+                doc.forkDraft().use { snapshot ->
+                    val started = SystemClock.elapsedRealtime()
+                    val result = worker.submit(java.util.concurrent.Callable { snapshot.textStatistics() })
+                    doc.insert(0, "new ")
+                    val counts = result.get(60, TimeUnit.SECONDS)
+                    assertEquals(size * 1000, counts.words)
+                    assertEquals(size * 1000000, counts.characters)
+                    assertFalse(doc.cacheStatistics(revision, counts))
+                    assertNull(doc.cachedStatistics())
+                    Log.i("TextoBench", "statistics ${size}MB elapsed=${SystemClock.elapsedRealtime() - started}ms")
+                }
+            }
+        } finally {
+            worker.shutdown()
+            file.delete()
+        }
+    }
+
+    @Test fun detachedConversionKeepsLiveEditsAndSource() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val size = if (InstrumentationRegistry.getArguments().getString("largeFiles") == "true") 100 else 1
+        val block = ("x".repeat(999) + "\n").repeat(1000).toByteArray()
+        val file = File.createTempFile("normalize", ".txt", context.cacheDir)
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            file.outputStream().use { out -> repeat(size) { out.write(block) } }
+            xyz.kalalokia.texto.core.DocumentWrapper.openFile(file.path).use { doc ->
+                val rev = doc.getRevision()
+                doc.forkDraft().use { copy ->
+                    val started = SystemClock.elapsedRealtime()
+                    val result = worker.submit<Boolean> { copy.convertLineEndings("CRLF") }
+                    val edit = SystemClock.elapsedRealtime()
+                    doc.insert(0, "!")
+                    val editMs = SystemClock.elapsedRealtime() - edit
+                    assertTrue(result.get(60, TimeUnit.SECONDS))
+                    assertEquals(size * 1001000, copy.getUtf16Length())
+                    assertFalse(doc.publishReplacement(rev, copy))
+                    assertEquals("!", doc.getTextSlice(0, 1))
+                    assertEquals("LF", doc.endingLabel)
+                    Log.i("TextoBench", "normalize ${size}MB elapsed=${SystemClock.elapsedRealtime() - started}ms edit=${editMs}ms")
+                }
+                assertEquals(size * 1000000L, file.length())
+            }
+        } finally {
+            worker.shutdown()
+            file.delete()
+        }
+    }
+
     @Test fun startupPrioritizesActiveDraft() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val large = InstrumentationRegistry.getArguments().getString("largeFiles") == "true"

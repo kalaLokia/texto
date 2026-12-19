@@ -1,0 +1,21 @@
+<resources>
+    <string name="file_info">File info</string>
+    <string name="info_show">Show details</string>
+    <string name="info_hide">Hide details</string>
+    <string name="info_draft">Not saved to a file yet</string>
+    <item type="id" name="infoToggle" />
+    <item type="id" name="infoName" />
+    <item type="id" name="infoLocation" />
+    <item type="id" name="infoCopyName" />
+    <item type="id" name="infoCopyLocation" />
+    <item type="id" name="infoSummary" />
+    <item type="id" name="infoRecovery" />
+    <item type="id" name="infoLines" />
+    <item type="id" name="infoWords" />
+    <item type="id" name="infoCharacters" />
+    <item type="id" name="infoModified" />
+    <item type="id" name="infoSize" />
+    <item type="id" name="infoEndings" />
+    <item type="id" name="infoFinalNewline" />
+    <item type="id" name="infoBom" />
+</resources>

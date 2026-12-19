@@ -64,6 +64,11 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         return NativeLib.getLineCount(handle)
     }
 
+    internal fun offsetByCodePoints(cursor: Int, delta: Int): Int {
+        checkValid()
+        return NativeLib.offsetByCodePoints(handle, cursor, delta)
+    }
+
     fun getUtf16Length(): Int {
         checkValid()
         return NativeLib.getUtf16Length(handle)
@@ -132,6 +137,17 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     fun getByteLength(): Long {
         checkValid()
         return NativeLib.documentGetByteLength(handle)
+    }
+
+    internal fun displayRange(start: Int, end: Int): Pair<Int, Int> {
+        checkValid()
+        val (lines, characters) = NativeLib.displayRange(handle, start, end)
+        return lines to characters
+    }
+
+    internal fun displayOffset(line: Int, column: Int): Int? {
+        checkValid()
+        return NativeLib.displayOffset(handle, line, column).takeIf { it >= 0 }
     }
 
     fun offsetToLineCol(utf16Offset: Int): Pair<Int, Int> {
@@ -246,13 +262,18 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         return NativeLib.documentGetLanguage(handle)
     }
 
+    internal var manualLanguage = false
+        private set
+
     fun setLanguage(langName: String) {
         checkValid()
         NativeLib.documentSetLanguage(handle, langName)
+        manualLanguage = true
     }
 
     fun autoDetectLanguage(fileName: String): String {
         checkValid()
+        manualLanguage = false
         return NativeLib.documentAutoDetectLanguage(handle, fileName)
     }
 
@@ -325,6 +346,43 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     fun exportSnapshot(path: String): Boolean {
         checkValid()
         return NativeLib.exportSnapshot(handle, path)
+    }
+
+    internal fun fitsWindows1252(): Boolean {
+        checkValid()
+        return NativeLib.fitsWindows1252(handle)
+    }
+
+    internal data class Statistics(val words: Int, val characters: Int)
+    internal data class EndingSummary(val lf: Int, val crlf: Int, val cr: Int, val finalNewline: Boolean)
+
+    internal fun endingSummary(): EndingSummary {
+        checkValid()
+        val (lf, crlf, cr, finalNewline) = NativeLib.endingSummary(handle)
+        return EndingSummary(lf, crlf, cr, finalNewline != 0)
+    }
+
+    // Worker only. Native code releases the document lock before scanning.
+    internal fun textStatistics(): Statistics {
+        checkValid()
+        val (words, characters) = NativeLib.textStatistics(handle)
+        return Statistics(words, characters)
+    }
+
+    private var statisticsCache: Pair<Long, Statistics>? = null
+    internal fun cachedStatistics() = statisticsCache?.takeIf { it.first == getRevision() }?.second
+    internal fun cacheStatistics(revision: Long, counts: Statistics): Boolean {
+        if (!isValid || getRevision() != revision) return false
+        statisticsCache = revision to counts
+        return true
+    }
+
+    internal val mixedEndings get() = fileStyle and 2 != 0
+    internal val endingLabel get() = when {
+        mixedEndings -> "Mixed"
+        getLineEnding() == "\r\n" -> "CRLF"
+        getLineEnding() == "\r" -> "CR"
+        else -> "LF"
     }
 
     internal val fileStyle: Int get() = NativeLib.fileStyle(handle)

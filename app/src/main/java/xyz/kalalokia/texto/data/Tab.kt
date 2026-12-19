@@ -24,6 +24,7 @@ data class Tab(
     internal var sourceVersion: SourceVersion? = null
     internal var saving = false
     internal var saved = false
+    internal var restoredUnsaved = false
     internal var sourceMissing = false
 
     val isModified: Boolean

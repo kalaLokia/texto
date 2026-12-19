@@ -1,13 +1,9 @@
 package xyz.kalalokia.texto
 
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.RootMatchers.isDialog
-import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.editor.EditorView
@@ -28,6 +24,75 @@ class EditorSyntaxInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val draftStore = DraftStore(context)
         draftStore.clearAllDrafts()
+    }
+
+    @Test
+    fun fileInfoRecountsWhenRevisionChangesBeforeDelivery() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.showFileInfo(a.tabManager.createNewTab(initialText = "old"))
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                val sheet = a.currentBottomSheet!!
+                val doc = a.tabManager.activeTab!!.document
+                // Run after the sheet requests statistics, before UI delivery.
+                sheet.behavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
+                    override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+                    override fun onStateChanged(bottomSheet: View, newState: Int) {
+                        if (newState != BottomSheetBehavior.STATE_EXPANDED) return
+                        sheet.behavior.removeBottomSheetCallback(this)
+                        doc.insert(0, "new ")
+                    }
+                })
+                sheet.findViewById<View>(R.id.infoToggle)!!.performClick()
+            }
+            val deadline = android.os.SystemClock.uptimeMillis() + 5000
+            var counts: DocumentWrapper.Statistics? = null
+            do {
+                Thread.sleep(25)
+                scenario.onActivity { counts = it.tabManager.activeTab!!.document.cachedStatistics() }
+            } while (counts == null && android.os.SystemClock.uptimeMillis() < deadline)
+            assertEquals(DocumentWrapper.Statistics(2, 7), counts)
+            scenario.onActivity { a ->
+                val sheet = a.currentBottomSheet!!
+                assertEquals("2", sheet.findViewById<TextView>(R.id.infoWords)!!.text.toString())
+                sheet.dismiss()
+            }
+        }
+    }
+
+    @Test
+    fun longUnicodeSelectionUsesLogicalCountsAndRespectsNewerCaret() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { activity ->
+                val editor = activity.editorView
+                val doc = activity.tabManager.activeTab!!.document
+                doc.insert(0, "e\u0301".repeat(2000) + "\r\nnext")
+                editor.selectionManager.setSelection(0, 4002, doc.getUtf16Length())
+                editor.onTextOrSelectionChanged()
+            }
+            val deadline = android.os.SystemClock.uptimeMillis() + 5000
+            var label = ""
+            do {
+                scenario.onActivity { label = it.findViewById<TextView>(R.id.tvStatusPos).text.toString() }
+                if (label != "…") break
+                android.os.SystemClock.sleep(20)
+            } while (android.os.SystemClock.uptimeMillis() < deadline)
+            assertEquals("2001 chars · 1 line", label)
+            scenario.onActivity { activity ->
+                val editor = activity.editorView
+                editor.selectionManager.setCursor(4000, 4006)
+                editor.onTextOrSelectionChanged()
+                editor.selectionManager.setCursor(2, 4006)
+                editor.onTextOrSelectionChanged()
+            }
+            scenario.onActivity {
+                assertEquals("Ln 1, Col 2", it.findViewById<TextView>(R.id.tvStatusPos).text.toString())
+            }
+        }
     }
 
     @Test
@@ -146,5 +211,101 @@ class EditorSyntaxInstrumentedTest {
         }
 
         scenario.close()
+    }
+    @Test fun mixedRequiresConfirmationAndUndoRestoresFormat() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val original = "a\r\nb\nc\r"
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab(initialText = original)
+                val label = a.findViewById<TextView>(R.id.tvStatusLineEnding)
+                assertEquals("Mixed", label.text.toString())
+                a.editorView.selectionManager.setSelection(5, 3, original.length)
+                fun choose() {
+                    label.performClick()
+                    a.endingPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCrlf).performClick()
+                }
+                choose()
+                a.normalizeDialog!!.cancel()
+                assertFalse(tab.isModified)
+                assertEquals(original, tab.document.getTextSlice(0, original.length))
+                choose()
+                a.normalizeDialog!!.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.editorView.validDocument!!
+                assertEquals("a\r\nb\r\nc\r\n", doc.getTextSlice(0, doc.getUtf16Length()))
+                assertEquals(6, a.editorView.selectionManager.start)
+                assertEquals(3, a.editorView.selectionManager.end)
+                assertTrue(doc.isModified())
+                assertEquals("CRLF", doc.endingLabel)
+                assertTrue(a.editorView.undo())
+                assertEquals(original, doc.getTextSlice(0, original.length))
+                assertEquals("Mixed", a.findViewById<TextView>(R.id.tvStatusLineEnding).text.toString())
+                assertTrue(a.editorView.redo())
+                assertEquals("CRLF", doc.endingLabel)
+            }
+        }
+    }
+
+    @Test fun uniformConversionRejectsLaterTypingAndViewMode() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab(initialText = "a\nb")
+                a.showLineEndingSheet()
+                a.endingPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCr).performClick()
+                a.editorView.insertTextAtCursor("x")
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.editorView.validDocument!!
+                assertEquals("xa\nb", doc.getTextSlice(0, 4))
+                a.editorView.isEditable = false
+                a.showLineEndingSheet()
+                val row = a.endingPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCrlf)
+                assertFalse(row.isEnabled)
+                row.performClick()
+                assertEquals("LF", doc.endingLabel)
+                a.showEncodingSheet()
+                assertFalse(a.currentBottomSheet!!.findViewById<View>(R.id.btnSegConvert)!!.isEnabled)
+            }
+        }
+    }
+
+    @Test fun syntaxSearchAndManualPlainTextLeaveBufferClean() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("demo.kt", "val x = 1")
+                a.showSyntaxSheet()
+                val sheet = a.currentBottomSheet!!
+                val field = sheet.findViewById<android.widget.EditText>(R.id.syntaxSearch)!!
+                assertFalse(field.hasFocus())
+                field.setText(".txt")
+                assertEquals(1, sheet.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvSyntaxList)!!.adapter!!.itemCount)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                val list = a.currentBottomSheet!!.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvSyntaxList)!!
+                list.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.AT_MOST))
+                list.layout(0, 0, list.measuredWidth, list.measuredHeight)
+                val row = list.findViewHolderForAdapterPosition(0)!!.itemView
+                assertTrue(row.findViewById<TextView>(R.id.tvOptionTitle).text.startsWith("Plain Text"))
+                row.performClick()
+            }
+            scenario.onActivity { a ->
+                val doc = a.editorView.validDocument!!
+                assertTrue(doc.manualLanguage)
+                assertEquals("Plain Text", doc.getLanguage())
+                a.showSyntaxSheet()
+                a.currentBottomSheet!!.findViewById<View>(R.id.syntaxAuto)!!.performClick()
+                assertFalse(doc.manualLanguage)
+                assertEquals("Kotlin / Java", doc.getLanguage())
+                assertFalse(doc.isModified())
+            }
+        }
     }
 }

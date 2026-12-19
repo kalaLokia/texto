@@ -15,6 +15,18 @@ import java.io.IOException
 
 /** Only compare fields that both observations actually supplied. */
 internal data class SourceVersion(val identity: String?, val size: Long?, val modified: String?) {
+    // Files use a stat fingerprint (mtime seconds:nanos:ctime seconds:nanos).
+    // Provider timestamps and pre-27 file timestamps are already milliseconds.
+    val modifiedMillis: Long? get() {
+        val stamp = modified ?: return null
+        if (!stamp.contains(':')) return stamp.toLongOrNull()?.takeIf { it > 0 }
+        val parts = stamp.split(':')
+        if (parts.size != 4) return null
+        val seconds = parts[0].toLongOrNull() ?: return null
+        val nanos = parts[1].toLongOrNull() ?: return null
+        return seconds * 1000 + nanos / 1_000_000
+    }
+
     fun differs(other: SourceVersion) =
         (identity != null && other.identity != null && identity != other.identity) ||
         (size != null && other.size != null && size != other.size) ||

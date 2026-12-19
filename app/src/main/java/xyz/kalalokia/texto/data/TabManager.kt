@@ -4,7 +4,8 @@ import android.net.Uri
 import xyz.kalalokia.texto.core.DocumentWrapper
 
 class TabManager(
-    private val draftStore: DraftStore? = null
+    private val draftStore: DraftStore? = null,
+    private val defaults: SettingsStore? = null
 ) {
     private val _tabs = mutableListOf<Tab>()
     val tabs: List<Tab> get() = _tabs
@@ -43,6 +44,12 @@ class TabManager(
         } else {
             DocumentWrapper.createEmpty()
         }
+        if (initialText == null && uri == null && !isReadOnly && defaults != null) {
+            doc.setEncoding(defaults.defaultEncoding)
+            doc.setLineEnding(defaults.defaultLineEnding)
+            doc.setModified(false)
+        }
+        doc.autoDetectLanguage(title)
         if (isReadOnly) {
             doc.setReadOnly(true)
         }

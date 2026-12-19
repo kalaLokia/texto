@@ -148,6 +148,12 @@ class SettingsActivity : AppCompatActivity() {
                             .setNegativeButton("Cancel", null).show()
                     }
                 }
+                group(R.string.new_documents) {
+                    choice(R.id.rowDefaultEncoding, R.string.default_encoding, R.id.defaultEncodingValue,
+                        settingsStore.defaultEncoding) { chooseDefaultEncoding() }
+                    choice(R.id.rowDefaultEnding, R.string.default_ending, R.id.defaultEndingValue,
+                        settingsStore.defaultLineEnding) { chooseDefaultEnding() }
+                }
                 heading(R.string.private_drafts)
                 note(R.string.draft_explanation)
             }
@@ -377,6 +383,42 @@ Installation:
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun chooseDefaultEncoding() {
+        val dialog = BottomSheetDialog(this)
+        val content = layoutInflater.inflate(R.layout.sheet_encoding, null)
+        dialog.setContentView(content)
+        content.findViewById<View>(R.id.segEncodingMode).visibility = View.GONE
+        content.findViewById<View>(R.id.btnApplyEncoding).visibility = View.GONE
+        content.findViewById<TextView>(R.id.tvEncodingHelper).setText(R.string.new_documents)
+        for ((name, row, check) in encodingOptions) {
+            content.findViewById<View>(check).visibility =
+                if (name == settingsStore.defaultEncoding) View.VISIBLE else View.GONE
+            content.findViewById<View>(row).setOnClickListener {
+                settingsStore.defaultEncoding = name
+                dialog.dismiss()
+                render()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun chooseDefaultEnding() {
+        val content = layoutInflater.inflate(R.layout.sheet_line_ending, null)
+        val popup = android.widget.PopupWindow(content, dp(252), android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        popup.isOutsideTouchable = true
+        for ((name, row, check) in endingOptions) {
+            content.findViewById<View>(check).visibility =
+                if (name == settingsStore.defaultLineEnding) View.VISIBLE else View.GONE
+            content.findViewById<View>(row).setOnClickListener {
+                settingsStore.defaultLineEnding = name
+                popup.dismiss()
+                render()
+            }
+        }
+        popup.showAsDropDown(findViewById(R.id.rowDefaultEnding), 0, 0, Gravity.END)
     }
 
     private fun showFontFamilyDialog() {

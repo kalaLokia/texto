@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -24,6 +25,9 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -363,6 +367,7 @@ class EditorView @JvmOverloads constructor(
     var document: DocumentWrapper? = null
         set(value) {
             invalidateInputSession()
+            publishedWindow = null
             scroller.forceFinished(true)
             pendingViewport = null
             maxContentWidth = 0f
@@ -526,6 +531,8 @@ class EditorView @JvmOverloads constructor(
         style = Paint.Style.STROKE
     }
 
+    private val jumpHighlight = Paint()
+
     private val selectionPaint = Paint().apply {
         color = theme.selectionColor
         style = Paint.Style.FILL
@@ -664,23 +671,35 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun gotoLine(targetLine1Based: Int, targetCol1Based: Int = 1) {
-        currentInputConnection?.finishComposingText()
-        val doc = document ?: return
-        val totalLines = doc.getLineCount()
-        if (totalLines == 0) return
+        if (targetLine1Based < 1 || targetCol1Based < 1) return
+        val offset = validDocument?.displayOffset(targetLine1Based - 1, targetCol1Based - 1) ?: return
+        commitJump(offset)
+    }
 
-        val targetLine0Based = (targetLine1Based - 1).coerceIn(0, totalLines - 1)
-        val targetCol0Based = (targetCol1Based - 1).coerceAtLeast(0)
+    internal var jumpPreview: Int? = null
+        private set
 
-        val targetOffset = doc.lineColToOffset(targetLine0Based, targetCol0Based)
-        selectionManager.setCursor(targetOffset, doc.getUtf16Length())
-        notifySelectionChanged()
-
-        val (_, lineY) = getCoordinatesForOffset(targetOffset)
-        scrollYOffset = (lineY - (height / 2) + (lineHeight / 2)).coerceIn(0f, getMaxScrollY())
-        scrollXOffset = 0f
-        clampScroll()
+    internal fun previewJump(offset: Int?) {
+        jumpPreview = offset
+        if (offset != null) centerJump(offset)
         invalidate()
+    }
+
+    private fun centerJump(offset: Int) {
+        scroller.forceFinished(true)
+        val (x, y) = getCoordinatesForOffset(offset)
+        val area = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
+        if (!wordWrap) maxContentWidth = max(maxContentWidth, x + charWidth)
+        setScrollOffsets(if (wordWrap) 0f else x - area / 2, y - (height - lineHeight) / 2)
+    }
+
+    internal fun commitJump(offset: Int) {
+        val doc = validDocument ?: return
+        currentInputConnection?.finishComposingText()
+        selectionManager.setCursor(offset, doc.getUtf16Length())
+        centerJump(offset)
+        notifySelectionChanged()
+        restartInputIfEditable()
     }
 
     private var maxContentWidth: Float = 0f
@@ -897,6 +916,7 @@ class EditorView @JvmOverloads constructor(
         val anchor = pendingViewport ?: if (oldw > 0 && w != oldw) viewportAnchor() else null
         if (wordWrap && w != oldw) recomputeWrapLayout()
         if (anchor != null) restoreViewport(anchor) else clampScroll()
+        jumpPreview?.let(::centerJump)
         // Keep a visible caret above a newly opened keyboard, but never jump to an offscreen caret.
         if (oldw == w && h < oldh && isFocused && canEdit) {
             val y = getCoordinatesForOffset(selectionManager.cursorOffset).second - scrollYOffset
@@ -1122,6 +1142,73 @@ class EditorView @JvmOverloads constructor(
         return handled || super.onTouchEvent(event)
     }
 
+    // Accessibility action indices refer to the last published node, not the
+    // full document. Reject actions after edits, tab changes or caret moves.
+    private data class PublishedWindow(
+        val generation: Long, val revision: Long, val anchor: Int, val caret: Int,
+        val window: TextWindow
+    )
+
+    private var publishedWindow: PublishedWindow? = null
+
+    private fun accessibilityWindow(doc: DocumentWrapper): TextWindow? {
+        val selection = selectionManager
+        // A huge selection cannot be represented in one node. Show its active
+        // end and retain the full absolute selection in the node extras.
+        val start = if (selection.length > TextWindow.LIMIT) selection.end else selection.start
+        return TextWindow.read(doc, start, selection.end)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        publishedWindow = null
+        val doc = validDocument ?: return
+        val window = accessibilityWindow(doc) ?: return
+        info.className = if (canEdit) "android.widget.EditText" else "android.widget.TextView"
+        info.isEditable = canEdit
+        info.isMultiLine = true
+        info.text = window.text
+        info.setTextSelection(window.start, window.end)
+        info.extras.putInt("xyz.kalalokia.texto.windowOffset", window.offset)
+        info.extras.putInt("xyz.kalalokia.texto.selectionStart", selectionManager.start)
+        info.extras.putInt("xyz.kalalokia.texto.selectionEnd", selectionManager.end)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION)
+        publishedWindow = PublishedWindow(
+            doc.generation, doc.getRevision(), selectionManager.start, selectionManager.end, window
+        )
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action != AccessibilityNodeInfo.ACTION_SET_SELECTION) {
+            return super.performAccessibilityAction(action, arguments)
+        }
+        val doc = validDocument ?: return false
+        val published = publishedWindow ?: return false
+        if (doc.generation != published.generation || doc.getRevision() != published.revision ||
+            selectionManager.start != published.anchor || selectionManager.end != published.caret
+        ) return false
+        val window = published.window
+        val start = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, -1) ?: -1
+        val end = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1) ?: -1
+        fun valid(index: Int) = index in 0..window.text.length &&
+            window.text.getOrNull(index)?.isLowSurrogate() != true
+        if (!valid(start) || !valid(end)) return false
+        selectionManager.setSelection(window.offset + start, window.offset + end, doc.getUtf16Length())
+        onTextOrSelectionChanged()
+        return true
+    }
+
+    override fun onInitializeAccessibilityEvent(event: AccessibilityEvent) {
+        super.onInitializeAccessibilityEvent(event)
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) return
+        val doc = validDocument ?: return
+        val window = accessibilityWindow(doc) ?: return
+        event.fromIndex = window.start
+        event.toIndex = window.end
+        event.itemCount = window.text.length
+        event.text.add(window.text)
+    }
+
     override fun onCheckIsTextEditor(): Boolean = canEdit
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
@@ -1134,6 +1221,13 @@ class EditorView @JvmOverloads constructor(
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_ACTION_NONE
 
+        if (Build.VERSION.SDK_INT >= 30) {
+            validDocument?.let { doc ->
+                TextWindow.read(doc, selectionManager.start, selectionManager.end)?.let {
+                    outAttrs.setInitialSurroundingSubText(it.text, it.offset)
+                }
+            }
+        }
         val ic = InputConnectionImpl(this, selectionManager)
         currentInputConnection = ic
         return ic
@@ -1149,6 +1243,13 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
         val builder = CursorAnchorInfo.Builder()
+        builder.setSelectionRange(selectionManager.start, selectionManager.end)
+        currentInputConnection?.takeIf { it.hasComposingText }?.let { ic ->
+            val length = ic.composingEnd - ic.composingStart
+            if (length <= TextWindow.LIMIT && ic.composingEnd <= doc.getUtf16Length()) {
+                builder.setComposingText(ic.composingStart, doc.getTextSlice(ic.composingStart, length))
+            }
+        }
         val cursorOffset = selectionManager.cursorOffset
         val (cursorXRel, cursorYRel) = getCoordinatesForOffset(cursorOffset)
         val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
@@ -1168,6 +1269,15 @@ class EditorView @JvmOverloads constructor(
             CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION
         )
         imm.updateCursorAnchorInfo(this, builder.build())
+    }
+
+    internal fun onEndingsConverted(previousRevision: Long) {
+        // Only delimiters changed. Visible content and visual rows are identical.
+        if (wrapRevision == previousRevision && wrapLayout != null) {
+            wrapRevision = validDocument?.getRevision() ?: -1L
+        }
+        onTextOrSelectionChanged()
+        restartInputIfEditable()
     }
 
     fun onTextOrSelectionChanged() {
@@ -1207,6 +1317,9 @@ class EditorView @JvmOverloads constructor(
         val candStart = currentInputConnection?.composingStart ?: -1
         val candEnd = currentInputConnection?.composingEnd ?: -1
         imm?.updateSelection(this, selStart, selEnd, candStart, candEnd)
+        if (context.getSystemService(AccessibilityManager::class.java)?.isEnabled == true) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED)
+        }
     }
 
     private fun findWordBoundaries(
@@ -1296,18 +1409,9 @@ class EditorView @JvmOverloads constructor(
         } else {
             val minOff = selectionManager.minOffset
             val maxOff = selectionManager.maxOffset
-            val (sLine, sCol) = doc.offsetToLineCol(minOff)
-            val (eLine, eCol) = doc.offsetToLineCol(maxOff)
-
-            val targetEndLine = if (eCol > 0 || eLine == sLine) {
-                eLine
-            } else {
-                if (sCol == 0 && maxOff == doc.lineColToOffset(eLine, 0)) {
-                    eLine
-                } else {
-                    eLine - 1
-                }
-            }.coerceIn(0, totalLines - 1)
+            val sLine = doc.offsetToLineCol(minOff).first
+            // A selection ends just before its exclusive upper bound.
+            val targetEndLine = doc.offsetToLineCol(maxOff - 1).first
 
             val start = doc.lineColToOffset(sLine.coerceIn(0, totalLines - 1), 0)
             val end = if (targetEndLine < totalLines - 1) {
@@ -2047,6 +2151,20 @@ class EditorView @JvmOverloads constructor(
                 }
             }
 
+            canvas.restore()
+        }
+        jumpPreview?.let { offset ->
+            val (x, y) = getCoordinatesForOffset(offset)
+            val left = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
+            val top = y - scrollYOffset
+            val marker = left + x - scrollXOffset
+            canvas.save()
+            canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
+            // Draw over both wrapped and unwrapped text without hiding the glyphs.
+            jumpHighlight.color = theme.accent
+            jumpHighlight.alpha = 40
+            canvas.drawRect(gutterRenderer.gutterWidth, top, width.toFloat(), top + lineHeight, jumpHighlight)
+            canvas.drawLine(marker, top, marker, top + lineHeight, cursorPaint)
             canvas.restore()
         }
     }

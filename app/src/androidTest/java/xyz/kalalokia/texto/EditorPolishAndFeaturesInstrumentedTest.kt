@@ -252,6 +252,12 @@ class EditorPolishAndFeaturesInstrumentedTest {
             val multiText = doc.getTextSlice(editorView.selectionManager.minOffset, editorView.selectionManager.length)
             assertEquals("line one\nline two\n", multiText)
 
+            // Selecting the same range backwards must not add the next line.
+            editorView.selectionManager.setSelection(line3Start, line1Start, doc.getUtf16Length())
+            editorView.selectLine()
+            assertEquals(line1Start, editorView.selectionManager.minOffset)
+            assertEquals(line3Start, editorView.selectionManager.maxOffset)
+
             // 3. Last line (line 3, no trailing newline)
             editorView.selectionManager.setCursor(doc.lineColToOffset(3, 2), doc.getUtf16Length())
             editorView.selectLine()

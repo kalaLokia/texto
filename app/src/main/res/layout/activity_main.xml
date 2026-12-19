@@ -169,10 +169,11 @@
     <include android:id="@+id/saveFeedback" layout="@layout/feedback_row" />
 
     <!-- Status Bar (Spec Section 6: Ln/Col | UTF-8 | LF | Plain text - Right Aligned) -->
-    <LinearLayout
+    <xyz.kalalokia.texto.ui.DocumentStatusBar
         android:id="@+id/statusBar"
         android:layout_width="match_parent"
-        android:layout_height="28dp"
+        android:layout_height="wrap_content"
+        android:minHeight="28dp"
         android:background="@color/surface"
         android:gravity="center_vertical|end"
         android:orientation="horizontal"
@@ -182,6 +183,8 @@
             android:id="@+id/tvStatusPos"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:gravity="center_vertical"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
@@ -201,6 +204,8 @@
             android:id="@+id/tvStatusEncoding"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:gravity="center_vertical"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
@@ -219,6 +224,8 @@
             android:id="@+id/tvStatusLineEnding"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:gravity="center_vertical"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
@@ -237,6 +244,8 @@
             android:id="@+id/tvStatusLanguage"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:gravity="center_vertical"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
@@ -244,7 +253,16 @@
             android:paddingHorizontal="6dp"
             android:text="Plain text" />
 
-    </LinearLayout>
+        <TextView
+            android:id="@+id/tvStatusFormat"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:paddingHorizontal="6dp"
+            android:gravity="center_vertical"
+            android:contentDescription="@string/menu_document_format"
+            android:visibility="gone"
+            android:textSize="11sp" />
+    </xyz.kalalokia.texto.ui.DocumentStatusBar>
 
     <View
         android:layout_width="match_parent"

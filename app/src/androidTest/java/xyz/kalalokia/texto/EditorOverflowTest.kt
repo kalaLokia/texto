@@ -27,6 +27,27 @@ class EditorOverflowTest {
         return checkNotNull(lastOverflowPopupView)
     }
 
+    @Test fun hiddenStatusUsesSameFormatPickers() {
+        val original = settings.showStatusBar
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.settingsStore.showStatusBar = false
+                    a.menu().findViewById<View>(R.id.menuDocumentFormat).performClick()
+                    a.currentBottomSheet!!.findViewById<View>(R.id.rowDocLineEnding)!!.performClick()
+                    assertTrue(a.endingPopup!!.isShowing)
+                    a.endingPopup!!.dismiss()
+                    a.showDocumentSheet()
+                    a.currentBottomSheet!!.findViewById<View>(R.id.rowDocEncoding)!!.performClick()
+                    assertNotNull(a.currentBottomSheet!!.findViewById<View>(R.id.btnApplyEncoding))
+                }
+            }
+        } finally {
+            settings.showStatusBar = original
+        }
+    }
+
     @Test fun displaySwitchesKeepMenuAndBackwardSelection() {
         val wrap = settings.wordWrap
         val numbers = settings.showLineNumbers

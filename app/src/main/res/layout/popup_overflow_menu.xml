@@ -108,6 +108,13 @@
         </LinearLayout>
         <View style="@style/OverflowDivider" />
 
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuFileInfo">
+            <TextView style="@style/OverflowLabel"
+                android:id="@+id/tvMenuFileInfoTitle"
+                app:drawableStartCompat="@drawable/ic_file_info"
+                android:text="@string/file_info" />
+        </LinearLayout>
+
         <LinearLayout style="@style/OverflowRow" android:id="@+id/menuReload">
             <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuReloadTitle"

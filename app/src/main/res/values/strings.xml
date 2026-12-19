@@ -29,4 +29,17 @@
     <string name="menu_document_format">Document format</string>
     <string name="menu_reload">Reload</string>
     <string name="menu_settings">Settings</string>
+    <string name="goto_hint">Line:col</string>
+    <string name="goto_insert_colon">Insert colon</string>
+    <string name="goto_colon">:</string>
+    <string name="goto_go">Go</string>
+    <string name="goto_cancel">Cancel jump</string>
+    <string name="goto_format">Use line:col</string>
+    <string name="goto_invalid_line">Invalid line</string>
+    <string name="goto_invalid_column">Invalid column</string>
+    <plurals name="goto_lines">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
+    <string name="syntax_search">Search language or extension</string>
 </resources>

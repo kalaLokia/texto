@@ -1,6 +1,6 @@
 use crate::buffer::BufferUtils;
 use crate::highlight::{Checkpoints, SyntaxJob};
-use crate::io::{DetectedEncoding, FileIO, FileStyle, LineEnding};
+use crate::io::{DetectedEncoding, Endings, FileIO, FileStyle, LineEnding};
 use crate::syntax::{Language, TokenSpan};
 use crate::undo::UndoManager;
 use ropey::Rope;
@@ -54,7 +54,6 @@ pub struct Document {
     undo_mgr: UndoManager,
     path: Option<String>,
     encoding: DetectedEncoding,
-    line_ending: LineEnding,
     pub(crate) style: FileStyle,
     is_modified: bool,
     is_read_only: bool,
@@ -77,7 +76,6 @@ impl Document {
             undo_mgr: UndoManager::default(),
             path: None,
             encoding: DetectedEncoding::Utf8,
-            line_ending: LineEnding::LF,
             style: FileStyle::default(),
             is_modified: false,
             is_read_only: false,
@@ -89,15 +87,17 @@ impl Document {
     }
 
     pub fn from_text(text: &str) -> Self {
-        let line_ending = LineEnding::detect(text);
+        let endings = Endings::from_text(text);
         let rope = Rope::from_str(text);
         Self {
             rope,
-            undo_mgr: UndoManager::default(),
+            undo_mgr: UndoManager::with_endings(endings),
             path: None,
             encoding: DetectedEncoding::Utf8,
-            line_ending,
-            style: FileStyle::default(),
+            style: FileStyle {
+                mixed: endings.mixed(),
+                ..FileStyle::default()
+            },
             is_modified: false,
             is_read_only: false,
             language: Language::PlainText,
@@ -121,14 +121,13 @@ impl Document {
             Err(_) => false,
         };
 
-        let (rope, encoding, line_ending, style) = FileIO::load_document(&path, forced_encoding)?;
+        let (rope, encoding, endings, style) = FileIO::load_document(&path, forced_encoding)?;
         let language = Language::from_file_name_or_ext(&path_str);
         Ok(Self {
             rope,
-            undo_mgr: UndoManager::default(),
+            undo_mgr: UndoManager::with_endings(endings),
             path: Some(path_str),
             encoding,
-            line_ending,
             style,
             is_modified: false,
             is_read_only,
@@ -145,15 +144,22 @@ impl Document {
         Self {
             rope: self.rope.clone(),
             encoding: self.encoding,
-            line_ending: self.line_ending,
+            undo_mgr: UndoManager::with_endings(self.undo_mgr.endings),
             style: self.style,
             ..Self::new_empty()
         }
     }
 
     pub(crate) fn open_draft(path: &Path) -> io::Result<Self> {
+        let rope = Rope::from_reader(std::fs::File::open(path)?)?;
+        let endings = Endings::from_rope(&rope, LineEnding::LF);
         Ok(Self {
-            rope: Rope::from_reader(std::fs::File::open(path)?)?,
+            rope,
+            undo_mgr: UndoManager::with_endings(endings),
+            style: FileStyle {
+                mixed: endings.mixed(),
+                ..FileStyle::default()
+            },
             ..Self::new_empty()
         })
     }
@@ -163,7 +169,7 @@ impl Document {
             rope: self.rope.clone(),
             revision: self.revision,
             encoding: self.encoding,
-            line_ending: self.line_ending,
+            line_ending: self.undo_mgr.endings.preferred,
             style: self.style,
             path: self.path.clone(),
         }
@@ -173,7 +179,7 @@ impl Document {
         if self.revision != snapshot.revision
             || self.style != snapshot.style
             || self.encoding != snapshot.encoding
-            || self.line_ending != snapshot.line_ending
+            || self.undo_mgr.endings.preferred != snapshot.line_ending
         {
             return false;
         }
@@ -198,9 +204,13 @@ impl Document {
         let char_idx = BufferUtils::utf16_offset_to_char_idx(&self.rope, utf16_offset);
         let line_idx = self.rope.char_to_line(char_idx);
         let lines = self.len_lines();
+        self.undo_mgr.push_insert(char_idx, text);
+        self.undo_mgr
+            .endings
+            .edit(&self.rope, char_idx, char_idx, text);
+        self.style.mixed = self.undo_mgr.endings.mixed();
         self.rope.insert(char_idx, text);
         self.record_edit(line_idx, text, lines);
-        self.undo_mgr.push_insert(char_idx, text);
         self.is_modified = true;
         self.revision += 1;
 
@@ -226,9 +236,13 @@ impl Document {
             let deleted_text = deleted_slice.to_string();
 
             let lines = self.len_lines();
+            self.undo_mgr.push_delete(start_char, &deleted_text);
+            self.undo_mgr
+                .endings
+                .edit(&self.rope, start_char, actual_end, &deleted_text);
+            self.style.mixed = self.undo_mgr.endings.mixed();
             self.rope.remove(start_char..actual_end);
             self.record_edit(line_idx, &deleted_text, lines);
-            self.undo_mgr.push_delete(start_char, &deleted_text);
             self.is_modified = true;
             self.revision += 1;
         }
@@ -242,6 +256,7 @@ impl Document {
             return None;
         }
         let char_cursor = self.undo_mgr.undo(&mut self.rope)?;
+        self.style.mixed = self.undo_mgr.endings.mixed();
         self.is_modified = true;
         self.revision += 1;
         self.syntax = Checkpoints::default();
@@ -258,6 +273,7 @@ impl Document {
             return None;
         }
         let char_cursor = self.undo_mgr.redo(&mut self.rope)?;
+        self.style.mixed = self.undo_mgr.endings.mixed();
         self.is_modified = true;
         self.revision += 1;
         self.syntax = Checkpoints::default();
@@ -271,11 +287,22 @@ impl Document {
     // Publish a prepared result as a single undo entry. Keep file metadata,
     // save state and existing history on the original document.
     pub(crate) fn publish_replacement(&mut self, expected: u64, next: Rope) -> bool {
+        let endings = Endings::from_rope(&next, self.undo_mgr.endings.preferred);
+        self.publish_buffer(expected, next, endings)
+    }
+
+    pub(crate) fn prepared_buffer(&self) -> (Rope, Endings) {
+        (self.rope.clone(), self.undo_mgr.endings)
+    }
+
+    pub(crate) fn publish_buffer(&mut self, expected: u64, next: Rope, endings: Endings) -> bool {
         if self.revision != expected || self.is_read_only || self.undo_mgr.grouping() {
             return false;
         }
         self.undo_mgr
             .push_swap(std::mem::replace(&mut self.rope, next));
+        self.undo_mgr.endings = endings;
+        self.style.mixed = endings.mixed();
         self.syntax = Checkpoints::default();
         self.changed_line = None;
         self.is_modified = true;
@@ -384,8 +411,19 @@ impl Document {
         self.encoding.name()
     }
 
+    /// LF, CRLF, CR and final newline. No scan on sheet open.
+    pub(crate) fn ending_summary(&self) -> [usize; 4] {
+        let [lf, crlf, cr] = self.undo_mgr.endings.counts();
+        let last = self
+            .rope
+            .len_chars()
+            .checked_sub(1)
+            .map(|i| self.rope.char(i));
+        [lf, crlf, cr, matches!(last, Some('\n' | '\r')) as usize]
+    }
+
     pub fn line_ending_str(&self) -> &'static str {
-        self.line_ending.as_str()
+        self.undo_mgr.endings.preferred.as_str()
     }
 
     pub fn is_empty_or_whitespace(&self) -> bool {
@@ -478,42 +516,42 @@ impl Document {
     }
 
     pub fn set_encoding(&mut self, encoding: DetectedEncoding) {
-        if self.encoding != encoding {
-            self.style.bom = matches!(
-                encoding,
-                DetectedEncoding::Utf16Le | DetectedEncoding::Utf16Be
-            );
+        if self.is_read_only || self.encoding == encoding {
+            return;
         }
+        self.style.bom = matches!(
+            encoding,
+            DetectedEncoding::Utf16Le | DetectedEncoding::Utf16Be
+        );
         self.encoding = encoding;
         self.is_modified = true;
     }
 
     pub fn set_line_ending(&mut self, line_ending: LineEnding) {
-        if self.line_ending != line_ending {
-            self.line_ending = line_ending;
+        if !self.is_read_only && self.undo_mgr.endings.preferred != line_ending {
+            self.undo_mgr.endings.preferred = line_ending;
             self.is_modified = true;
         }
     }
 
     pub fn convert_line_endings(&mut self, new_ending: LineEnding) {
-        if self.line_ending == new_ending && !self.style.mixed {
+        if self.is_read_only || (self.undo_mgr.endings.preferred == new_ending && !self.style.mixed)
+        {
             return;
         }
-        self.begin_undo_group();
-        let current_text = self.rope.to_string();
-        let converted = match new_ending {
-            LineEnding::LF => current_text.replace("\r\n", "\n").replace('\r', "\n"),
-            LineEnding::CRLF => {
-                let temp = current_text.replace("\r\n", "\n").replace('\r', "\n");
-                temp.replace('\n', "\r\n")
+        let mut builder = ropey::RopeBuilder::new();
+        // Ropey keeps CRLF together. Only materialize one chunk at a time.
+        for chunk in self.rope.chunks() {
+            let normalized = chunk.replace("\r\n", "\n").replace('\r', "\n");
+            if new_ending == LineEnding::LF {
+                builder.append(&normalized);
+            } else {
+                builder.append(&normalized.replace('\n', new_ending.as_str()));
             }
-            LineEnding::CR => current_text.replace("\r\n", "\r").replace('\n', "\r"),
-        };
-        let total_utf16 = self.len_utf16();
-        self.replace_utf16(0, total_utf16, &converted);
-        self.line_ending = new_ending;
-        self.style.mixed = false;
-        self.end_undo_group();
+        }
+        let next = builder.finish();
+        let endings = Endings::from_rope(&next, new_ending);
+        self.publish_buffer(self.revision, next, endings);
     }
 }
 
@@ -647,6 +685,28 @@ mod tests {
     }
 
     #[test]
+    fn mixed_edits_and_conversion_history() {
+        let mut doc = Document::from_text("a\r\nb\nc\r");
+        assert!(doc.style.mixed);
+        doc.convert_line_endings(LineEnding::CRLF);
+        assert!(!doc.style.mixed);
+        assert_eq!(doc.to_string(), "a\r\nb\r\nc\r\n");
+        doc.undo();
+        assert!(doc.style.mixed);
+        assert_eq!(doc.to_string(), "a\r\nb\nc\r");
+        doc.redo();
+        assert!(!doc.style.mixed);
+        doc.insert_utf16(2, "x");
+        assert!(doc.style.mixed);
+        doc.delete_utf16(2, 1);
+        assert!(!doc.style.mixed);
+        doc.undo();
+        assert!(doc.style.mixed);
+        doc.redo();
+        assert!(!doc.style.mixed);
+    }
+
+    #[test]
     fn test_document_convert_line_endings() {
         let mut doc = Document::from_text("line1\r\nline2\r\nline3");
         assert_eq!(doc.line_ending_str(), "\r\n");
@@ -657,6 +717,7 @@ mod tests {
 
         // Undo reverts line ending conversion
         doc.undo();
+        assert_eq!(doc.line_ending_str(), "\r\n");
         assert_eq!(doc.to_string(), "line1\r\nline2\r\nline3");
     }
 }

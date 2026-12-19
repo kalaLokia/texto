@@ -251,11 +251,7 @@ internal class TabPage(
         PopupMenu(host, anchor).apply {
             action(if (tab.pinned) "Unpin tab" else "Pin tab") { model.setPinned(setOf(tab.id), !tab.pinned) }
             action("Select tabs") { select(tab) }
-            action("File info") {
-                AlertDialog.Builder(host).setTitle(tab.title)
-                    .setMessage(listOfNotNull(tab.uri?.toString(), tab.document.getEncoding(), tab.document.getLineEnding()).joinToString("\n"))
-                    .setPositiveButton("OK", null).show()
-            }
+            action(host.getString(R.string.file_info)) { host.showFileInfo(tab) }
             val others = model.tabs.filter { it !== tab && !it.pinned }
             action("Close others", others.isNotEmpty()) { batch(others, excludePins = true) }
             show()
@@ -303,15 +299,9 @@ internal class TabPage(
             action("Copy path") {
                 host.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Location", path))
             }
-            val uri = Uri.parse(item.uriString)
-            if (uri.authority == "com.android.externalstorage.documents" && path.startsWith("/")) {
-                val id = android.provider.DocumentsContract.getDocumentId(uri).substringBeforeLast('/', "primary:")
-                val folder = android.provider.DocumentsContract.buildDocumentUri(uri.authority!!, id)
-                val intent = Intent(Intent.ACTION_VIEW).setDataAndType(folder, "vnd.android.document/directory")
+            folderIntent(Uri.parse(item.uriString))?.let { intent ->
                 if (intent.resolveActivity(host.packageManager) != null) action("Open folder") {
-                    runCatching { host.startActivity(intent) }.onFailure {
-                        Toast.makeText(host, "Folder unavailable", Toast.LENGTH_SHORT).show()
-                    }
+                    host.openSourceFolder(intent)
                 }
             }
             action("Remove from Recents") { remove(item) }

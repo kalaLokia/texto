@@ -172,7 +172,7 @@ class DraftStore internal constructor(
         }
         val state = State(Version(doc.generation, doc.getRevision()), DraftMetadata(
             tab.id, tab.title, tab.uri?.toString(), tab.cursorOffset, tab.scrollY, tab.scrollX,
-            tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, doc.getLanguage(),
+            tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, if (doc.manualLanguage) doc.getLanguage() else null,
             tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport, tab.sourceVersion, tab.pinned
         ))
         synchronized(slots) {
@@ -237,7 +237,7 @@ class DraftStore internal constructor(
                         slot.failure = null
                         failed
                     }
-                    if (cleared) changed(id)
+                    if (cleared || previous?.file != content) changed(id)
                 }
                 if (previous?.file != content) {
                     (previous?.file ?: File(draftsDir, "$id.txt")).delete()
@@ -337,7 +337,11 @@ class DraftStore internal constructor(
                 }
                 accept(meta, Tab(meta.id, doc, meta.title, meta.uriString?.let(android.net.Uri::parse),
                     meta.cursorOffset, meta.scrollY, meta.scrollX, meta.isReadOnly,
-                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport).also { it.sourceVersion = meta.sourceVersion; it.pinned = meta.pinned })
+                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport).also {
+                        it.sourceVersion = meta.sourceVersion
+                        it.pinned = meta.pinned
+                        it.restoredUnsaved = meta.isModified || (it.uri == null && doc.getUtf16Length() > 0)
+                    })
                 owned = null
             } catch (error: Exception) {
                 Log.w("DraftStore", "Could not restore draft", error)

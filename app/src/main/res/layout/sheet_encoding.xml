@@ -180,7 +180,7 @@
             android:layout_height="1dp"
             android:background="@color/outline" />
 
-        <!-- Latin-1 (Windows-1252) -->
+        <!-- Windows-1252 -->
         <LinearLayout
             android:id="@+id/rowEncLatin1"
             android:layout_width="match_parent"
@@ -196,7 +196,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Latin-1 (Windows-1252)"
+                android:text="Windows-1252"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 
@@ -211,4 +211,9 @@
 
     </LinearLayout>
 
+    <Button
+        android:id="@+id/btnApplyEncoding"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp" />
 </LinearLayout>

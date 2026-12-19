@@ -151,7 +151,15 @@ class ReleaseReadinessTest {
                 assertEquals("Ln 2, Col 4", pos.text.toString())
                 v.selectionManager.setSelection(2, 5, 5)
                 v.onTextOrSelectionChanged()
-                assertEquals("3 chars selected", pos.text.toString())
+                assertEquals("3 chars · 1 line", pos.text.toString())
+                val text = "👩🏽‍💻e\u0301\r\n"
+                tab.document.insert(0, text)
+                v.selectionManager.setCursor(text.length - 2, tab.document.getUtf16Length())
+                v.onTextOrSelectionChanged()
+                assertEquals("Ln 1, Col 3", pos.text.toString())
+                v.selectionManager.setSelection(text.length, 0, tab.document.getUtf16Length())
+                v.onTextOrSelectionChanged()
+                assertEquals("3 chars · 1 line", pos.text.toString())
             }
         }
     }
@@ -181,6 +189,200 @@ class ReleaseReadinessTest {
                     doc.undo()
                     assertEquals("developer notes", doc.getLine(0))
                 }
+            }
+        }
+    }
+    @Test fun draftConversionIsExplicitAndRejectsLossyEncoding() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.tabManager.createNewTab(initialText = "😀").document
+                a.showEncodingSheet()
+                val sheet = a.currentBottomSheet!!
+                assertEquals(android.view.View.GONE, sheet.findViewById<android.view.View>(R.id.btnSegReopen)!!.visibility)
+                sheet.findViewById<android.view.View>(R.id.rowEncLatin1)!!.performClick()
+                assertFalse(doc.isModified())
+                sheet.findViewById<android.view.View>(R.id.btnApplyEncoding)!!.performClick()
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.editorView.validDocument!!
+                assertFalse(doc.isModified())
+                assertEquals("UTF-8", doc.getEncoding())
+                a.showEncodingSheet()
+                val sheet = a.currentBottomSheet!!
+                sheet.findViewById<android.view.View>(R.id.rowEncUtf16Le)!!.performClick()
+                assertEquals("UTF-8", doc.getEncoding())
+                sheet.findViewById<android.view.View>(R.id.btnApplyEncoding)!!.performClick()
+                assertEquals("UTF-16LE", doc.getEncoding())
+                assertTrue(doc.isModified())
+                assertEquals("😀", doc.getTextSlice(0, 2))
+                assertEquals(1, doc.fileStyle and 1)
+            }
+        }
+    }
+
+    @Test fun formatDefaultsOnlyAffectNewDocumentsAndTypedEnter() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val settings = a.settingsStore
+                val oldEncoding = settings.defaultEncoding
+                val oldEnding = settings.defaultLineEnding
+                try {
+                    val existing = a.tabManager.createNewTab(initialText = "one\ntwo").document
+                    settings.defaultEncoding = "UTF-16BE"
+                    settings.defaultLineEnding = "CRLF"
+                    val fresh = a.tabManager.createNewTab().document
+                    assertFalse(fresh.isModified())
+                    assertEquals("UTF-16BE", fresh.getEncoding())
+                    assertEquals("CRLF", fresh.endingLabel)
+                    a.editorView.onCreateInputConnection(android.view.inputmethod.EditorInfo())!!.commitText("\n", 1)
+                    assertEquals("\r\n", fresh.getTextSlice(0, 2))
+                    assertEquals("UTF-8", existing.getEncoding())
+                    assertEquals("LF", existing.endingLabel)
+                    assertEquals("CR", a.tabManager.createNewTab(initialText = "a\rb").document.endingLabel)
+                } finally {
+                    settings.defaultEncoding = oldEncoding
+                    settings.defaultLineEnding = oldEnding
+                }
+            }
+        }
+    }
+
+    @Test fun compactStatusRetainsMixedAndOpensDocumentFormat() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab(initialText = "a\nb\rc")
+                val bar = a.findViewById<android.view.View>(R.id.statusBar)
+                bar.measure(android.view.View.MeasureSpec.makeMeasureSpec((200 * a.resources.displayMetrics.density).toInt(), android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+                val format = a.findViewById<TextView>(R.id.tvStatusFormat)
+                assertEquals(android.view.View.VISIBLE, format.visibility)
+                assertTrue(format.text.contains("Mixed"))
+                format.performClick()
+                assertEquals("Mixed", a.currentBottomSheet!!.findViewById<TextView>(R.id.tvDocLineEndingValue)!!.text.toString())
+            }
+        }
+    }
+
+    @Test fun fileInfoCountsOnlyOnExpansionAndPreservesSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab(initialText = "a\r\nb\rc\n")
+                a.editorView.selectionManager.setSelection(6, 1, 7)
+                a.findViewById<android.view.View>(R.id.btnMore).performClick()
+                a.lastOverflowPopupView!!.findViewById<android.view.View>(R.id.menuFileInfo).performClick()
+                assertNull(tab.document.cachedStatistics())
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                val sheet = a.currentBottomSheet!!
+                assertNull(a.editorView.validDocument!!.cachedStatistics())
+                assertEquals("4", sheet.findViewById<TextView>(R.id.infoLines)!!.text.toString())
+                assertEquals("…", sheet.findViewById<TextView>(R.id.infoWords)!!.text.toString())
+                assertNull(sheet.findViewById<TextView>(R.id.infoLocation))
+                assertFalse(sheet.findViewById<TextView>(R.id.infoSize)!!.isShown)
+                sheet.findViewById<TextView>(R.id.infoToggle)!!.performClick()
+            }
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            var ready = false
+            while (!ready && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity { ready = it.editorView.validDocument!!.cachedStatistics() != null }
+                if (!ready) SystemClock.sleep(25)
+            }
+            scenario.onActivity { a ->
+                val sheet = a.currentBottomSheet!!
+                assertEquals("3", sheet.findViewById<TextView>(R.id.infoWords)!!.text.toString())
+                assertEquals("6", sheet.findViewById<TextView>(R.id.infoCharacters)!!.text.toString())
+                assertEquals("LF 1 · CRLF 1 · CR 1", sheet.findViewById<TextView>(R.id.infoEndings)!!.text.toString())
+                assertEquals("Yes", sheet.findViewById<TextView>(R.id.infoFinalNewline)!!.text.toString())
+                assertFalse(sheet.findViewById<TextView>(R.id.infoModified)!!.isShown)
+                sheet.findViewById<TextView>(R.id.infoToggle)!!.performClick()
+                sheet.dismiss()
+            }
+            scenario.onActivity { a ->
+                assertEquals(6, a.editorView.selectionManager.start)
+                assertEquals(1, a.editorView.selectionManager.end)
+                assertFalse(a.tabManager.activeTab!!.isModified)
+            }
+        }
+    }
+
+    @Test fun fileInfoUsesStoredBytesAndLastConfirmedPrivateTextTime() {
+        val file = java.io.File.createTempFile("info", ".txt", context.cacheDir)
+        try {
+            file.writeText("abc")
+            assertTrue(file.setLastModified(1600000000000L))
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                lateinit var id: String
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.createNewTab("example", "abc", android.net.Uri.fromFile(file))
+                    tab.document.insert(3, " longer")
+                    id = tab.id
+                    a.retryRecovery(tab)
+                }
+                store.awaitIdle()
+                val confirmed = requireNotNull(store.recovery(id).time)
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    tab.cursorOffset = 1
+                    a.draftStore.saveDraft(tab)
+                }
+                store.awaitIdle()
+                assertEquals(confirmed, store.recovery(id).time)
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    a.showFileInfo(tab)
+                    a.draftStore.beforePublish = { throw java.io.IOException("Full") }
+                    tab.document.insert(0, "!")
+                    a.retryRecovery(tab)
+                }
+                store.awaitIdle()
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.draftStore.beforePublish = {}
+                    val sheet = a.currentBottomSheet!!
+                    fun value(id: Int) = sheet.findViewById<TextView>(id)!!.text.toString()
+                    val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM)
+                    assertEquals("3 bytes", value(R.id.infoSize))
+                    assertEquals(dates.format(java.util.Date(file.lastModified())), value(R.id.infoModified))
+                    assertTrue(value(R.id.infoRecovery).contains("Recovery failed"))
+                    assertTrue(value(R.id.infoRecovery).contains(dates.format(java.util.Date(confirmed))))
+                    assertTrue(value(R.id.infoSummary).contains("Unsaved"))
+                    assertEquals(file.path, value(R.id.infoLocation))
+                    assertEquals("abc", file.readText())
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun inactiveTabFileInfoKeepsOpaqueUriAndDoesNotSwitchTabs() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val uri = android.net.Uri.parse("content://xyz.kalalokia.unknown/document/opaque%2F123")
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab("locked.txt", "read only", uri, isReadOnly = true)
+                a.tabManager.createNewTab("active")
+                a.showTabSwitcher()
+                a.showFileInfo(tab)
+            }
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val sheet = a.currentBottomSheet!!
+                val path = sheet.findViewById<TextView>(R.id.infoLocation)!!
+                assertEquals(uri.toString(), path.text.toString())
+                path.performClick()
+                assertTrue(path.maxLines > 1)
+                assertTrue(sheet.findViewById<TextView>(R.id.infoSize)!!.text.isNullOrEmpty())
+                assertTrue(sheet.findViewById<TextView>(R.id.infoModified)!!.text.isNullOrEmpty())
+                assertEquals("active", a.tabManager.activeTab!!.title)
+                sheet.dismiss()
             }
         }
     }

@@ -1,3 +1,4 @@
+use crate::io::Endings;
 use ropey::Rope;
 use std::time::{Duration, Instant};
 
@@ -10,13 +11,15 @@ pub enum Edit {
 
 #[derive(Debug, Clone)]
 pub struct EditGroup {
+    endings: Endings,
     pub edits: Vec<Edit>,
     pub timestamp: Instant,
 }
 
 impl EditGroup {
-    pub fn new(edit: Edit) -> Self {
+    fn new(endings: Endings, edit: Edit) -> Self {
         Self {
+            endings,
             edits: vec![edit],
             timestamp: Instant::now(),
         }
@@ -24,6 +27,7 @@ impl EditGroup {
 }
 
 pub struct UndoManager {
+    pub(crate) endings: Endings,
     undo_stack: Vec<EditGroup>,
     redo_stack: Vec<EditGroup>,
     grouping_threshold: Duration,
@@ -41,6 +45,7 @@ impl Default for UndoManager {
 impl UndoManager {
     pub fn new(grouping_threshold: Duration, max_history: usize) -> Self {
         Self {
+            endings: Endings::default(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             grouping_threshold,
@@ -50,9 +55,17 @@ impl UndoManager {
         }
     }
 
+    pub(crate) fn with_endings(endings: Endings) -> Self {
+        Self {
+            endings,
+            ..Self::default()
+        }
+    }
+
     pub fn begin_group(&mut self) {
         if self.group_depth == 0 && self.current_group.is_none() {
             self.current_group = Some(EditGroup {
+                endings: self.endings,
                 edits: Vec::new(),
                 timestamp: Instant::now(),
             });
@@ -89,7 +102,8 @@ impl UndoManager {
 
     pub fn push_swap(&mut self, previous: Rope) {
         self.redo_stack.clear();
-        self.undo_stack.push(EditGroup::new(Edit::Swap(previous)));
+        self.undo_stack
+            .push(EditGroup::new(self.endings, Edit::Swap(previous)));
         self.trim_history();
     }
 
@@ -132,10 +146,13 @@ impl UndoManager {
             }
         }
 
-        let group = EditGroup::new(Edit::Insert {
-            char_offset,
-            text: text.to_string(),
-        });
+        let group = EditGroup::new(
+            self.endings,
+            Edit::Insert {
+                char_offset,
+                text: text.to_string(),
+            },
+        );
         self.undo_stack.push(group);
         self.trim_history();
     }
@@ -175,10 +192,13 @@ impl UndoManager {
             }
         }
 
-        let group = EditGroup::new(Edit::Delete {
-            char_offset,
-            text: deleted_text.to_string(),
-        });
+        let group = EditGroup::new(
+            self.endings,
+            Edit::Delete {
+                char_offset,
+                text: deleted_text.to_string(),
+            },
+        );
         self.undo_stack.push(group);
         self.trim_history();
     }
@@ -213,6 +233,7 @@ impl UndoManager {
         }
 
         self.redo_stack.push(EditGroup {
+            endings: std::mem::replace(&mut self.endings, group.endings),
             edits: redo_edits,
             timestamp: Instant::now(),
         });
@@ -249,6 +270,7 @@ impl UndoManager {
         }
 
         self.undo_stack.push(EditGroup {
+            endings: std::mem::replace(&mut self.endings, group.endings),
             edits: undo_edits,
             timestamp: Instant::now(),
         });

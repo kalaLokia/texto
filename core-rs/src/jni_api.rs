@@ -642,13 +642,100 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_offsetToLineCol(
         Ok(doc.offset_to_line_col(utf16_offset.max(0) as usize))
     });
 
-    let output = [line as jint, col as jint];
+    int_array(&mut env, &[line as jint, col as jint])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_offsetByCodePoints(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    cursor: jint,
+    delta: jint,
+) -> jint {
+    with_doc_read(&mut env, handle, -1, |doc| {
+        let rope = doc.rope();
+        let offset = cursor as usize;
+        if offset > rope.len_utf16_cu() {
+            return Ok(-1);
+        }
+        let index = rope.utf16_cu_to_char(offset);
+        if rope.char_to_utf16_cu(index) != offset {
+            return Ok(-1); // The cursor bisects a surrogate pair.
+        }
+        let target = index
+            .saturating_add_signed(delta as isize)
+            .min(rope.len_chars());
+        Ok(rope.char_to_utf16_cu(target) as jint)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_displayRange(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    start: jint,
+    end: jint,
+) -> jintArray {
+    let range = with_snapshot(&mut env, handle, (0, 0), |doc| {
+        Ok(crate::buffer::BufferUtils::display_range(
+            &doc.rope,
+            start.max(0) as usize,
+            end.max(0) as usize,
+        ))
+    });
+    int_array(&mut env, &[range.0 as jint, range.1 as jint])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_displayOffset(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    line: jint,
+    column: jint,
+) -> jint {
+    if line < 0 || column < 0 {
+        return -1;
+    }
+    with_snapshot(&mut env, handle, -1, |doc| {
+        Ok(
+            crate::buffer::BufferUtils::display_offset(&doc.rope, line as usize, column as usize)
+                .map_or(-1, |offset| offset as jint),
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_textStatistics(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jintArray {
+    let (words, characters) = with_snapshot(&mut env, handle, (0, 0), |snapshot| {
+        Ok(crate::buffer::BufferUtils::statistics(&snapshot.rope))
+    });
+    int_array(&mut env, &[words as jint, characters as jint])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_endingSummary(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jintArray {
+    let counts = with_doc_read(&mut env, handle, [0; 4], |doc| Ok(doc.ending_summary()));
+    int_array(&mut env, &counts.map(|n| n as jint))
+}
+
+fn int_array(env: &mut JNIEnv, output: &[jint]) -> jintArray {
     if env.exception_check().unwrap_or(true) {
         return std::ptr::null_mut();
     }
-    let result = env.new_int_array(2);
+    let result = env.new_int_array(output.len() as jint);
     if let Ok(arr) = result {
-        let _ = env.set_int_array_region(&arr, 0, &output);
+        let _ = env.set_int_array_region(&arr, 0, output);
         arr.into_raw()
     } else {
         std::ptr::null_mut()
@@ -788,12 +875,13 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_publishReplacemen
     revision: jlong,
     prepared: jlong,
 ) -> jboolean {
-    let Some(next) = with_doc_read(&mut env, prepared, None, |doc| Ok(Some(doc.rope().clone())))
-    else {
+    let Some((next, endings)) = with_doc_read(&mut env, prepared, None, |doc| {
+        Ok(Some(doc.prepared_buffer()))
+    }) else {
         return JNI_FALSE;
     };
     with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
-        Ok(doc.publish_replacement(revision as u64, next) as jboolean)
+        Ok(doc.publish_buffer(revision as u64, next, endings) as jboolean)
     })
 }
 
@@ -1098,6 +1186,20 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentGetVisibl
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_fitsWindows1252(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jboolean {
+    with_snapshot(&mut env, handle, JNI_FALSE, |snapshot| {
+        Ok(snapshot
+            .rope
+            .chunks()
+            .all(|chunk| !encoding_rs::WINDOWS_1252.encode(chunk).2) as jboolean)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentSetEncoding(
     mut env: JNIEnv,
     _class: JClass,
@@ -1118,6 +1220,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentSetEncodi
     };
 
     with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        if doc.is_read_only() {
+            return Ok(JNI_FALSE);
+        }
         doc.set_encoding(enc);
         Ok(JNI_TRUE)
     })
@@ -1144,6 +1249,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentSetLineEn
     };
 
     with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        if doc.is_read_only() {
+            return Ok(JNI_FALSE);
+        }
         doc.set_line_ending(le);
         Ok(JNI_TRUE)
     })
@@ -1170,6 +1278,9 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_documentConvertLi
     };
 
     with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
+        if doc.is_read_only() {
+            return Ok(JNI_FALSE);
+        }
         doc.convert_line_endings(le);
         Ok(JNI_TRUE)
     })
@@ -1239,7 +1350,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_restoreFileStyle(
 ) {
     with_doc_write(&mut env, handle, (), |doc| {
         doc.style.bom = flags & 1 != 0;
-        doc.style.mixed = flags & 2 != 0;
+        // Mixed is derived from the recovered text, including legacy drafts.
         Ok(())
     })
 }

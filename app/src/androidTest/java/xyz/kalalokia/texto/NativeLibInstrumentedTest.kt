@@ -12,6 +12,76 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class NativeLibInstrumentedTest {
 
+    @Test fun statisticsAreRevisionBoundAndEndingCountsMatchUndo() {
+        DocumentWrapper.fromText("e\u0301 👩🏽‍💻\r\na\rb\n").use { doc ->
+            val rev = doc.getRevision()
+            val old = doc.textStatistics()
+            assertEquals(DocumentWrapper.Statistics(3, 8), old)
+            assertEquals(DocumentWrapper.EndingSummary(1, 1, 1, true), doc.endingSummary())
+            assertTrue(doc.cacheStatistics(rev, old))
+            doc.insert(doc.getUtf16Length(), "אב")
+            assertNull(doc.cachedStatistics())
+            assertFalse(doc.cacheStatistics(rev, old))
+            assertEquals(DocumentWrapper.Statistics(4, 10), doc.textStatistics())
+            assertFalse(doc.endingSummary().finalNewline)
+            doc.convertLineEndings("CRLF")
+            assertEquals(DocumentWrapper.EndingSummary(0, 3, 0, false), doc.endingSummary())
+            doc.undo()
+            assertEquals(DocumentWrapper.EndingSummary(1, 1, 1, false), doc.endingSummary())
+        }
+    }
+
+    @Test fun mixedPasteAndDetachedNormalizationPreserveBytesAndHistory() {
+        val file = File.createTempFile("format", ".txt", InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+        try {
+            val original = "\uFEFF😀\r\nline\rfinal\n"
+            file.writeBytes(original.toByteArray())
+            DocumentWrapper.openFile(file.path).use { doc ->
+                assertEquals(3, doc.fileStyle)
+                assertFalse(doc.setEncoding("unsupported"))
+                assertFalse(doc.isModified())
+                val rev = doc.getRevision()
+                doc.forkDraft().use { copy ->
+                    assertTrue(copy.convertLineEndings("CRLF"))
+                    assertTrue(doc.publishReplacement(rev, copy))
+                }
+                assertEquals(1, doc.fileStyle)
+                assertArrayEquals(original.toByteArray(), file.readBytes())
+                doc.undo()
+                assertEquals(3, doc.fileStyle)
+                doc.exportSnapshot(file.path)
+                assertArrayEquals(original.toByteArray(), file.readBytes())
+                doc.redo()
+                assertEquals("CRLF", doc.endingLabel)
+                doc.insert(0, "new\n")
+                assertEquals("Mixed", doc.endingLabel)
+                doc.undo()
+                assertEquals("CRLF", doc.endingLabel)
+                doc.setReadOnly(true)
+                assertFalse(doc.convertLineEndings("LF"))
+                assertFalse(doc.setEncoding("UTF-16BE"))
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun displayPositionsKeepAndroidOffsetsAndRejectInvalidColumns() {
+        val handle = NativeLib.createDocument("👩🏽‍💻e\u0301\r\nא")
+        try {
+            assertArrayEquals(intArrayOf(0, 2), NativeLib.displayRange(handle, 9, 9))
+            assertArrayEquals(intArrayOf(1, 3), NativeLib.displayRange(handle, 11, 0))
+            assertEquals(7, NativeLib.displayOffset(handle, 0, 1))
+            assertEquals(11, NativeLib.displayOffset(handle, 1, 0))
+            assertEquals(-1, NativeLib.displayOffset(handle, 0, 3))
+            assertEquals(-1, NativeLib.displayOffset(handle, -1, 0))
+            assertArrayEquals(intArrayOf(0, 9), NativeLib.offsetToLineCol(handle, 9))
+        } finally {
+            NativeLib.destroyDocument(handle)
+        }
+    }
+
     @Test
     fun closedNativeHandleCannotReachReplacementDocument() {
         val old = NativeLib.createDocument("previous")

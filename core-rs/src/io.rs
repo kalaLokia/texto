@@ -36,7 +36,7 @@ impl LineEnding {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        match name.trim().to_uppercase().as_str() {
+        match name.trim_matches([' ', '\t']).to_uppercase().as_str() {
             "LF" | "\n" => Some(LineEnding::LF),
             "CRLF" | "\r\n" => Some(LineEnding::CRLF),
             "CR" | "\r" => Some(LineEnding::CR),
@@ -45,47 +45,106 @@ impl LineEnding {
     }
 
     pub fn detect(text: &str) -> Self {
-        Self::inspect(text).0
+        Endings::from_text(text).preferred
+    }
+}
+
+/// Raw CR and LF counts include both halves of CRLF. An edit can also
+/// join or split a pair at either edge of the affected range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Endings {
+    cr: usize,
+    lf: usize,
+    pairs: usize,
+    pub preferred: LineEnding,
+}
+
+impl Default for Endings {
+    fn default() -> Self {
+        Self {
+            cr: 0,
+            lf: 0,
+            pairs: 0,
+            preferred: LineEnding::LF,
+        }
+    }
+}
+
+impl Endings {
+    fn add(&mut self, text: &str) {
+        let bytes = text.as_bytes();
+        self.lf += memchr::memchr_iter(b'\n', bytes).count();
+        for index in memchr::memchr_iter(b'\r', bytes) {
+            self.cr += 1;
+            self.pairs += (bytes.get(index + 1) == Some(&b'\n')) as usize;
+        }
     }
 
-    fn inspect(text: &str) -> (Self, bool) {
-        if !text.contains('\r') {
-            return (LineEnding::LF, false);
-        }
-        let mut lf_count = 0usize;
-        let mut crlf_count = 0usize;
-        let mut cr_count = 0usize;
+    pub fn from_text(text: &str) -> Self {
+        let mut counts = Self::default();
+        counts.add(text);
+        counts.update_preference();
+        counts
+    }
 
-        let bytes = text.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'\r' {
-                if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
-                    crlf_count += 1;
-                    i += 2;
-                    continue;
-                } else {
-                    cr_count += 1;
-                }
-            } else if bytes[i] == b'\n' {
-                lf_count += 1;
-            }
-            i += 1;
+    pub fn from_rope(rope: &Rope, preferred: LineEnding) -> Self {
+        let mut counts = Self {
+            preferred,
+            ..Self::default()
+        };
+        // Ropey never splits CRLF across chunks.
+        for chunk in rope.chunks() {
+            counts.add(chunk);
         }
+        counts.update_preference();
+        counts
+    }
 
-        let ending = if crlf_count >= lf_count && crlf_count >= cr_count && crlf_count > 0 {
+    pub fn counts(self) -> [usize; 3] {
+        [self.lf - self.pairs, self.pairs, self.cr - self.pairs]
+    }
+
+    pub fn mixed(self) -> bool {
+        [self.lf > self.pairs, self.cr > self.pairs, self.pairs > 0]
+            .into_iter()
+            .filter(|x| *x)
+            .count()
+            > 1
+    }
+
+    fn update_preference(&mut self) {
+        let cr = self.cr - self.pairs;
+        let lf = self.lf - self.pairs;
+        if self.cr + self.lf == 0 {
+            return;
+        }
+        self.preferred = if self.pairs >= lf && self.pairs >= cr {
             LineEnding::CRLF
-        } else if cr_count > lf_count && cr_count > crlf_count {
+        } else if cr > lf {
             LineEnding::CR
         } else {
             LineEnding::LF
         };
-        let mixed = [lf_count, cr_count, crlf_count]
-            .iter()
-            .filter(|&&n| n != 0)
-            .count()
-            > 1;
-        (ending, mixed)
+    }
+
+    pub fn edit(&mut self, rope: &Rope, start: usize, end: usize, text: &str) {
+        let left = start > 0 && rope.char(start - 1) == '\r';
+        let right = end < rope.len_chars() && rope.char(end) == '\n';
+        let mut delta = Self::default();
+        delta.add(text);
+        delta.pairs +=
+            (left && text.starts_with('\n')) as usize + (right && text.ends_with('\r')) as usize;
+        let joined = (left && right) as usize;
+        if start == end {
+            self.cr += delta.cr;
+            self.lf += delta.lf;
+            self.pairs = self.pairs + delta.pairs - joined;
+        } else {
+            self.cr -= delta.cr;
+            self.lf -= delta.lf;
+            self.pairs = self.pairs + joined - delta.pairs;
+        }
+        self.update_preference();
     }
 }
 
@@ -204,14 +263,20 @@ impl FileIO {
         forced_encoding: Option<&str>,
     ) -> io::Result<(Rope, DetectedEncoding, LineEnding)> {
         let (rope, encoding, ending, _) = Self::load_document(path, forced_encoding)?;
-        Ok((rope, encoding, ending))
+        Ok((rope, encoding, ending.preferred))
     }
 
     pub(crate) fn load_document<P: AsRef<Path>>(
         path: P,
         forced_encoding: Option<&str>,
-    ) -> io::Result<(Rope, DetectedEncoding, LineEnding, FileStyle)> {
-        let forced = forced_encoding.and_then(DetectedEncoding::from_name);
+    ) -> io::Result<(Rope, DetectedEncoding, Endings, FileStyle)> {
+        let forced = forced_encoding
+            .map(|name| {
+                DetectedEncoding::from_name(name).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Unsupported encoding")
+                })
+            })
+            .transpose()?;
         let file = File::open(path)?;
         let len = file.metadata()?.len();
         let mmap;
@@ -230,10 +295,10 @@ impl FileIO {
         if forced.is_none() || forced == Some(DetectedEncoding::Utf8) {
             let payload = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
             if let Ok(text) = std::str::from_utf8(payload) {
-                let (ending, mixed) = LineEnding::inspect(text);
+                let ending = Endings::from_text(text);
                 let style = FileStyle {
                     bom: payload.len() != bytes.len(),
-                    mixed,
+                    mixed: ending.mixed(),
                 };
                 return Ok((Rope::from_str(text), DetectedEncoding::Utf8, ending, style));
             }
@@ -248,14 +313,14 @@ impl FileIO {
                 "Invalid text for selected encoding",
             ));
         }
-        let (ending, mixed) = LineEnding::inspect(&text);
+        let ending = Endings::from_text(&text);
         Ok((
             Rope::from_str(&text),
             encoding,
             ending,
             FileStyle {
                 bom: offset != 0,
-                mixed,
+                mixed: ending.mixed(),
             },
         ))
     }
@@ -327,6 +392,39 @@ impl FileIO {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn mixed_round_trips_and_unsupported_decoders_fail() {
+        let path = std::env::temp_dir().join(format!("texto-mixed-{}", std::process::id()));
+        for encoding in [
+            DetectedEncoding::Utf8,
+            DetectedEncoding::Utf16Le,
+            DetectedEncoding::Utf16Be,
+        ] {
+            let text = "a\rb\nc\r\n😀".repeat(500);
+            let style = FileStyle {
+                bom: true,
+                mixed: true,
+            };
+            FileIO::write_encoded(
+                &path,
+                &Rope::from_str(&text),
+                encoding,
+                LineEnding::CRLF,
+                style,
+            )
+            .unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let (rope, enc, ends, loaded) = FileIO::load_document(&path, None).unwrap();
+            assert_eq!(rope, text);
+            assert_eq!(encoding, enc);
+            assert_eq!(style, loaded);
+            FileIO::write_encoded(&path, &rope, enc, ends.preferred, loaded).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        assert!(FileIO::load_document(&path, Some("unsupported")).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn test_line_ending_detection() {
