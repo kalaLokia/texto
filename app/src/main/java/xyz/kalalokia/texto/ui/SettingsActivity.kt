@@ -24,6 +24,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 import kotlin.reflect.KMutableProperty0
 import xyz.kalalokia.texto.R
+import xyz.kalalokia.texto.data.WrappedLines
 import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.theme.EditorTheme
 
@@ -130,6 +131,33 @@ class SettingsActivity : AppCompatActivity() {
                 group {
                     toggle(R.id.switchTabStrip, R.string.show_tab_strip, settingsStore::tabStripEnabled)
                     toggle(R.id.switchGrid, R.string.grid_tabs, settingsStore::gridTabs)
+                    toggle(R.id.switchEdgeScrubber, R.string.edge_scrubber, settingsStore::edgeScrubber)
+                    val sides = resources.getStringArray(R.array.scrubber_sides)
+                    val side = if (settingsStore.scrubberLeft) 1 else 0
+                    choice(R.id.rowScrubberSide, R.string.scrubber_side, R.id.scrubberSideValue, sides[side]) {
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle(R.string.scrubber_side)
+                            .setSingleChoiceItems(sides, side) { dialog, which ->
+                                settingsStore.scrubberLeft = which == 1
+                                dialog.dismiss()
+                                render()
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
+                    val labels = resources.getStringArray(R.array.wrapped_line_choices)
+                    val selected = settingsStore.wrappedLines.ordinal
+                    choice(R.id.rowWrappedLines, R.string.wrapped_lines, R.id.wrappedLinesValue, labels[selected]) {
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle(R.string.wrapped_lines)
+                            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                                settingsStore.wrappedLines = WrappedLines.entries[which]
+                                dialog.dismiss()
+                                render()
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
                 }
                 note(R.string.swipe_tip)
             }
@@ -200,6 +228,8 @@ class SettingsActivity : AppCompatActivity() {
             toggle(R.id.switchWordWrap, R.string.menu_word_wrap, settingsStore::wordWrap)
             toggle(R.id.switchHighlightCurrentLine, R.string.highlight_line, settingsStore::highlightCurrentLine)
             toggle(R.id.switchShowWhitespace, R.string.whitespace, settingsStore::showWhitespace)
+            toggle(R.id.switchTrailingSpaces, R.string.highlight_trailing_spaces, settingsStore::highlightTrailingSpaces)
+            toggle(R.id.switchIndentGuides, R.string.indent_guides, settingsStore::indentGuides)
             toggle(R.id.switchStatusBar, R.string.status_bar, settingsStore::showStatusBar)
         }
         group(R.string.indentation) {

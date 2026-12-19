@@ -5,6 +5,9 @@ use ropey::Rope;
 use std::sync::Arc;
 
 const STEP: usize = 128;
+// The tokenizer needs a contiguous line. Treat oversized records as plain
+// text and resume at the next line with a fresh lexer state.
+const MAX_LEXER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct Checkpoints {
@@ -123,19 +126,26 @@ impl SyntaxJob {
                 return false;
             }
             let slice = lines.next().unwrap();
-            let text = slice.as_str().unwrap_or_else(|| {
-                buf.clear();
-                for chunk in slice.chunks() {
-                    buf.push_str(chunk);
+            if slice.len_bytes() > MAX_LEXER_BYTES {
+                if line >= start {
+                    emit(line, Vec::new());
                 }
-                &buf
-            });
-            if line < start {
-                state = self.propagate(text, state);
+                state = LexerState::Normal;
             } else {
-                let (tokens, next) = Tokenizer::tokenize_line(text, self.language, state);
-                emit(line, tokens);
-                state = next;
+                let text = slice.as_str().unwrap_or_else(|| {
+                    buf.clear();
+                    for chunk in slice.chunks() {
+                        buf.push_str(chunk);
+                    }
+                    &buf
+                });
+                if line < start {
+                    state = self.propagate(text, state);
+                } else {
+                    let (tokens, next) = Tokenizer::tokenize_line(text, self.language, state);
+                    emit(line, tokens);
+                    state = next;
+                }
             }
             line += 1;
             if !independent && line.is_multiple_of(STEP) {

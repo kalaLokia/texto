@@ -59,6 +59,41 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         return NativeLib.canRedo(handle)
     }
 
+    private var markRevision = -1L
+    private var marks = emptyList<Int>()
+
+    // Immutable sorted page shared by the gutter, bookmark list and draft metadata.
+    internal fun bookmarks(): List<Int> {
+        val revision = getRevision()
+        if (markRevision != revision) {
+            val updated = NativeLib.bookmarks(handle)
+            if (updated.size != marks.size || updated.indices.any { updated[it] != marks[it] }) {
+                marks = updated.toList()
+            }
+            markRevision = revision
+        }
+        return marks
+    }
+
+    internal fun bookmarkExcerpts(lines: List<Int>): Array<String> {
+        checkValid()
+        return NativeLib.bookmarkExcerpts(handle, lines.toIntArray())
+    }
+
+    internal fun toggleBookmark(line: Int) {
+        checkValid()
+        NativeLib.toggleBookmark(handle, line)
+        markRevision = -1L
+    }
+
+    internal fun restoreBookmarks(lines: List<Int>) {
+        checkValid()
+        NativeLib.restoreBookmarks(handle, lines.toIntArray())
+        markRevision = -1L
+    }
+
+    internal fun sameText(other: DocumentWrapper): Boolean = NativeLib.sameText(handle, other.handle)
+
     fun getLineCount(): Int {
         checkValid()
         return NativeLib.getLineCount(handle)
@@ -77,6 +112,17 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     fun getLine(lineIndex: Int, trimNewline: Boolean = false): String? {
         checkValid()
         return NativeLib.getLine(handle, lineIndex, trimNewline)
+    }
+
+    internal class LineWindows(val text: Array<String>, private val metrics: IntArray) {
+        fun origin(index: Int) = metrics[index * 2]
+        fun length(index: Int) = metrics[index * 2 + 1]
+    }
+
+    internal fun lineWindows(first: Int, count: Int, column: Int, width: Int): LineWindows {
+        checkValid()
+        val metrics = IntArray(count * 2)
+        return LineWindows(NativeLib.lineWindows(handle, first, column, width, metrics), metrics)
     }
 
     fun getLines(startLine: Int, endLine: Int, trimNewline: Boolean = false): Array<String> {
@@ -363,6 +409,11 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     }
 
     // Worker only. Native code releases the document lock before scanning.
+    internal fun bracketPair(caret: Int): IntArray {
+        checkValid()
+        return NativeLib.bracketPair(handle, caret)
+    }
+
     internal fun textStatistics(): Statistics {
         checkValid()
         val (words, characters) = NativeLib.textStatistics(handle)

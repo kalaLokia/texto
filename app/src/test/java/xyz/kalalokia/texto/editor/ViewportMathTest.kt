@@ -6,6 +6,41 @@ import org.junit.Test
 class ViewportMathTest {
 
     @Test
+    fun scrubberRespectsBackInsetsAndGutterOnBothEdges() {
+        fun hit(x: Float, left: Boolean) = ViewportMath.scrubHit(x, 400, left, 24, 40f, 48f)
+        assertEquals(false, hit(399f, false))
+        assertEquals(true, hit(366f, false))
+        assertEquals(false, hit(15f, true))
+        assertEquals(false, hit(39f, true))
+        assertEquals(true, hit(55f, true))
+        assertEquals(false, hit(110f, true))
+        assertEquals(false, ViewportMath.scrubHit(20f, 400, true, 24, 0f, 48f))
+    }
+
+    @Test
+    fun scrubFractionPreservesGrabPointAndReachesBothEnds() {
+        assertEquals(0f, ViewportMath.scrubFraction(-20f, 15f, 100f, 20f))
+        assertEquals(0.5f, ViewportMath.scrubFraction(55f, 15f, 100f, 20f))
+        assertEquals(1f, ViewportMath.scrubFraction(100f, 15f, 100f, 20f))
+        assertEquals(0f, ViewportMath.scrubFraction(8f, 2f, 10f, 10f))
+        assertEquals(499999, ViewportMath.scrubRow(1f, 500000))
+        assertEquals(0, ViewportMath.scrubRow(1f, 1))
+    }
+
+    @Test
+    fun horizontalReadsStayBoundedFarFromTheStart() {
+        assertEquals(0..14, ViewportMath.visibleColumns(0f, 100, 10f))
+        assertEquals(999998..1000012, ViewportMath.visibleColumns(10000000f, 100, 10f))
+    }
+
+    @Test
+    fun giantLineHighlightVisitsOnlyVisibleRows() {
+        assertEquals(500000..500030, ViewportMath.visibleRows(10, 1000000, 500000, 500030))
+        assertEquals(20..21, ViewportMath.visibleRows(20, 2, 10, 30))
+        assertEquals(true, ViewportMath.visibleRows(0, 10, 20, 30).isEmpty())
+    }
+
+    @Test
     fun testComputeFirstVisibleLine() {
         val lineHeight = 40f
         assertEquals(0, ViewportMath.computeFirstVisibleLine(0f, lineHeight))

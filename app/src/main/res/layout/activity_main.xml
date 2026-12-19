@@ -163,6 +163,30 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <TextView
+            android:id="@+id/editorZoomReset"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="12dp"
+            android:minHeight="48dp"
+            android:paddingHorizontal="18dp"
+            android:elevation="4dp"
+            android:gravity="center"
+            android:focusable="true"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/returnToPosition"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:minHeight="48dp"
+            android:paddingHorizontal="18dp"
+            android:textAllCaps="false"
+            android:visibility="gone" />
+
     </FrameLayout>
 
     <include android:id="@+id/recoveryFeedback" layout="@layout/feedback_row" />

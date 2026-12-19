@@ -112,7 +112,7 @@ impl Endings {
             > 1
     }
 
-    fn update_preference(&mut self) {
+    pub(crate) fn update_preference(&mut self) {
         let cr = self.cr - self.pairs;
         let lf = self.lf - self.pairs;
         if self.cr + self.lf == 0 {

@@ -291,6 +291,7 @@ impl SearchEngine {
             return Ok(0);
         }
         let rope = doc.rope();
+        let mut mapping = crate::bookmarks::ReplacementMap::default();
         let mut result = Rope::new();
         let mut output = ropey::RopeBuilder::new();
         let mut count = 0;
@@ -321,8 +322,10 @@ impl SearchEngine {
                     re.captures_at(text, start)
                         .ok_or("Missing capture")?
                         .expand(replacement, &mut expanded);
+                    mapping.replace(a, b, expanded.len())?;
                     output.append(&expanded);
                 } else {
+                    mapping.replace(a, b, replacement.len())?;
                     output.append(replacement);
                 }
                 cursor = b;
@@ -335,7 +338,16 @@ impl SearchEngine {
         }
         result.append(output.finish());
         result.append(Rope::from(rope.byte_slice(cursor..)));
-        if cancelled() || !doc.publish_replacement(doc.revision(), result) {
+        // Nonempty literal substitutions without CR or LF cannot join
+        // or split a CRLF pair. Regex matches and deletions can do both.
+        let preserves_endings = !options.is_regex
+            && !query.is_empty()
+            && !replacement.is_empty()
+            && !query.contains(['\r', '\n'])
+            && !replacement.contains(['\r', '\n']);
+        if cancelled()
+            || !doc.publish_replacement(doc.revision(), result, mapping.into(), preserves_endings)
+        {
             return Ok(0);
         }
         Ok(count)
@@ -440,6 +452,40 @@ mod tests {
     }
 
     #[test]
+    fn replacement_endings_match_a_full_recount_through_undo_and_redo() {
+        for (input, query, replacement, is_regex) in [
+            ("😀\r\nA\ra\n", "a", "longer", false),
+            ("a\rX\nb", "X", "", false),
+            ("a\r\nb", "\r", "X", false),
+            ("a\rb", "b", "\nb", false),
+            ("a\r\nb", r"\r?\n", "x", true),
+            ("a\r\nb", r"\n", "$0$0", true),
+        ] {
+            let mut doc = Document::from_text(input);
+            doc.set_line_ending(crate::io::LineEnding::CR);
+            let original = doc.ending_summary();
+            let options = SearchOptions {
+                is_regex,
+                ..Default::default()
+            };
+            assert!(
+                SearchEngine::replace_all(&mut doc, query, replacement, &options, None).unwrap()
+                    > 0
+            );
+            let expected = Document::from_text(&doc.to_string());
+            assert_eq!(doc.ending_summary(), expected.ending_summary());
+            if expected.ending_summary()[..3] != [0; 3] {
+                assert_eq!(doc.line_ending_str(), expected.line_ending_str());
+            }
+            doc.undo();
+            assert_eq!(doc.ending_summary(), original);
+            assert_eq!(doc.line_ending_str(), "\r");
+            doc.redo();
+            assert_eq!(doc.ending_summary(), expected.ending_summary());
+        }
+    }
+
+    #[test]
     fn test_replace_all_with_atomic_undo() {
         let mut doc = Document::from_text("foo bar foo baz foo");
         let options = SearchOptions {
@@ -539,7 +585,7 @@ mod tests {
         assert!(!doc.can_undo());
         let rev = doc.revision();
         doc.insert_utf16(3, "!");
-        assert!(!doc.publish_replacement(rev, Rope::from_str("xyz")));
+        assert!(!doc.publish_replacement(rev, Rope::from_str("xyz"), Default::default(), false));
         assert_eq!(doc.to_string(), "abc!");
         doc.undo();
         assert_eq!(doc.to_string(), "abc");

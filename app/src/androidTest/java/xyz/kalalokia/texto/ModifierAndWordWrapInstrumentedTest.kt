@@ -33,6 +33,185 @@ class ModifierAndWordWrapInstrumentedTest {
         DraftStore(context).clearAllDrafts()
     }
 
+    @Test fun horizontalDragNearScrubberPansWithoutJumping() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            DocumentWrapper.fromText(("x".repeat(200) + "\n").repeat(80)).use { doc ->
+                val view = EditorView(context)
+                view.layout(0, 0, 720, 900)
+                view.document = doc
+                view.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(720, 900,
+                    android.graphics.Bitmap.Config.ARGB_8888)))
+                val now = android.os.SystemClock.uptimeMillis()
+                fun send(action: Int, x: Float, time: Long) {
+                    val e = android.view.MotionEvent.obtain(now, time, action, x, 40f, 0)
+                    view.dispatchTouchEvent(e)
+                    e.recycle()
+                }
+                send(android.view.MotionEvent.ACTION_DOWN, 704f, now)
+                send(android.view.MotionEvent.ACTION_MOVE, 370f, now + 40)
+                send(android.view.MotionEvent.ACTION_UP, 370f, now + 80)
+                assertTrue(view.scrollXOffset > 0)
+                assertEquals(0f, view.scrollYOffset, 0f)
+                assertEquals(-1, view.navigation.targetLine)
+            }
+        }
+    }
+
+    @Test
+    fun unwrappedColumnsKeepFullLengthsAndAbsoluteUtf16Origins() {
+        val text = "x".repeat(999999) + "😀end\r\nshort\n"
+        DocumentWrapper.fromText(text).use { doc ->
+            val page = doc.lineWindows(0, 3, 1000000, 3)
+            assertArrayEquals(arrayOf("😀en", "", ""), page.text)
+            assertEquals(999999, page.origin(0))
+            assertEquals(1000004, page.length(0))
+            assertEquals(5, page.length(1))
+            assertEquals(0, page.length(2))
+            assertEquals(60, doc.lineWindows(0, 1, 500000, 60).text.single().length)
+        }
+    }
+
+    @Test
+    fun narrowGlyphsStillFillTheRightEdgeAfterHorizontalScroll() {
+        DocumentWrapper.fromText("i".repeat(10000)).use { doc ->
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = EditorView(context)
+                view.layout(0, 0, 720, 900)
+                view.document = doc
+                view.fontFamily = "Sans-Serif"
+                view.highlightCurrentLine = false
+                val bitmap = android.graphics.Bitmap.createBitmap(720, 900, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                view.draw(canvas)
+                view.setScrollOffsets(view.charWidth * 5000, 0f)
+                view.draw(canvas)
+                val background = bitmap.getPixel(600, 800)
+                assertTrue((600..700).any { x -> (0..120).any { y -> bitmap.getPixel(x, y) != background } })
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun horizontalDrawKeepsScrollExtentAndSelectionAcrossWindows() {
+        val text = " ".repeat(5000) + "a".repeat(3000) + " end\nlast"
+        DocumentWrapper.fromText(text).use { doc ->
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = EditorView(context)
+                view.layout(0, 0, 720, 900)
+                view.document = doc
+                val bitmap = android.graphics.Bitmap.createBitmap(720, 900, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                view.draw(canvas)
+                view.setScrollOffsets(view.charWidth * 6500, 0f)
+                view.selectWordAt(6500)
+                assertEquals(5000, view.selectionManager.minOffset)
+                assertEquals(8000, view.selectionManager.maxOffset)
+                view.selectionManager.setSelection(text.length, 0, text.length)
+                view.draw(canvas)
+                assertEquals(6500f, view.scrollXOffset / view.charWidth, 0.1f)
+                assertEquals(text.length, view.selectionManager.start)
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun resizeDuringEditUsesLatestWidthAndRevision() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        DocumentWrapper.fromText(("a".repeat(99) + "\n").repeat(11000)).use { doc ->
+            lateinit var view: EditorView
+            var old = 0
+            instrumentation.runOnMainSync {
+                view = EditorView(context)
+                view.layout(0, 0, 1080, 1920)
+                view.document = doc
+                view.wordWrap = true
+                old = view.wrapLayout!!.maxCols
+                view.layout(0, 0, 1920, 1080)
+                doc.insert(0, "new\n" + "b".repeat(500))
+                view.onTextOrSelectionChanged()
+                view.layout(0, 0, 720, 1080)
+                assertEquals(old, view.wrapLayout!!.maxCols)
+                assertEquals(doc.getLineCount(), view.wrapLayout!!.lineRowCounts.size)
+                view.restoreViewport(xyz.kalalokia.texto.data.ViewportAnchor(1234, 0f, 0.5f))
+            }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+            var ready = false
+            while (!ready && android.os.SystemClock.elapsedRealtime() < deadline) {
+                instrumentation.runOnMainSync { ready = view.wrapLayout!!.maxCols < old }
+                if (!ready) Thread.sleep(5)
+            }
+            assertTrue(ready)
+            instrumentation.runOnMainSync {
+                val layout = view.wrapLayout!!
+                assertArrayEquals(doc.getWrappedLineCounts(layout.maxCols), layout.lineRowCounts)
+                assertEquals(1234, view.viewportAnchor()!!.line)
+                assertEquals(0, view.selectionManager.cursorOffset)
+            }
+        }
+    }
+
+    @Test
+    fun profileFullWrapOnResize() {
+        val large = InstrumentationRegistry.getArguments().getString("largeFiles") == "true"
+        val block = ("x".repeat(199) + "\n").repeat(1000)
+        val file = File.createTempFile("resize", ".txt", context.cacheDir)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        try {
+            file.bufferedWriter().use { out -> repeat(if (large) 500 else 5) { out.write(block) } }
+            DocumentWrapper.openFile(file.path).use { doc ->
+                lateinit var view: EditorView
+                instrumentation.runOnMainSync {
+                    view = EditorView(context)
+                    view.layout(0, 0, 1080, 1920)
+                    view.document = doc
+                    view.wordWrap = true
+                    view.restoreViewport(xyz.kalalokia.texto.data.ViewportAnchor(2000, 0f, 0f))
+                }
+                repeat(6) { run ->
+                    val width = if (run % 2 == 0) 1920 else 1080
+                    var previous = 0
+                    var start = 0L
+                    var call = 0L
+                    instrumentation.runOnMainSync {
+                        previous = view.wrapLayout!!.maxCols
+                        start = System.nanoTime()
+                        view.layout(0, 0, width, 1080)
+                        call = System.nanoTime() - start
+                    }
+                    var done = false
+                    while (!done && System.nanoTime() - start < 10000000000L) {
+                        instrumentation.runOnMainSync { done = view.wrapLayout!!.maxCols != previous }
+                        if (!done) Thread.sleep(1)
+                    }
+                    val elapsed = System.nanoTime() - start
+                    assertTrue(done)
+                    android.util.Log.i("TextoBench", "resize run=$run width=$width callUs=${call/1000} readyUs=${elapsed/1000}")
+                    instrumentation.runOnMainSync {
+                        assertEquals(2000, view.viewportAnchor()!!.line)
+                        val layout = view.wrapLayout!!
+                        assertArrayEquals(doc.getWrappedLineCounts(layout.maxCols), layout.lineRowCounts)
+                    }
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun wrappedGiantLineReadsOnlyVisibleColumnsAndKeepsEmoji() {
+        val text = "a".repeat(999999) + "😀end"
+        DocumentWrapper.fromText(text + "\r\nnext").use { doc ->
+            val layout = EditorView.WrapLayout(10, intArrayOf(100001, 1), intArrayOf(0, 100001), 100002)
+            assertEquals(500000 to "a".repeat(30), layout.visibleText(doc, 0, 50000, 3))
+            assertEquals(999990 to "a".repeat(9), layout.visibleText(doc, 0, 99999, 1))
+            assertEquals(999999 to "😀end", layout.visibleText(doc, 0, 100000, 2))
+            assertEquals(0 to "next", layout.visibleText(doc, 1, 0, 1))
+        }
+    }
+
     @Test
     fun testModifierToggleClickActiveInactive() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {

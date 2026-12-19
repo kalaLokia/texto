@@ -50,6 +50,15 @@ Check the runner’s final test count and failures. Inspect logcat for crashes, 
 | Line endings | Paste LF into a CRLF document. Cancel normalization and verify exact bytes after save. Confirm normalization, undo and redo with a backward selection. Type during a large conversion and check that the later edit survives. Disable conversion in View and read-only modes. |
 | Files | Exercise external View mode, shared Unicode, read-only documents, revoked grants and failed writes. Compare saved bytes including encoding and line endings. An edit during save must stay dirty. |
 | Search | Change queries rapidly, close Find and switch tabs during a scan. Check invalid regexes, shorter replacements, captures beyond the highlight limit, one-step undo and concurrent edits. |
+| Bookmarks | Hold a line number or continuation gutter, then check that the caret and selection are unchanged. Try quick tap, tap again, drag and cancel. In Go to Line open Bookmarks, add the current line, jump and remove in View and Edit. Verify bounded excerpts for a giant line, gutter dots and lavender track ticks. |
+| Edge navigation | Scroll a 500,000-line log and a wrapped CSV. Try right, left and disabled under Tabs and navigation. Verify Back gestures, gutter selection and horizontal pans near the handle. A fast drag shows the physical line, total and percentage. Slow down or hold for a bounded excerpt. Check release, cancellation, unchanged selection and status with the keyboard open and closed. |
+| Reading position | Jump at least one viewport by scrubber, search, bookmark and Go to Line. Tap Return within 4.5 seconds and verify the previous viewport without moving the caret. Switch tabs or edit to invalidate Return. Pan across an unwrapped long line and check the horizontal indicator fades. |
+| Bookmark lifetime | Insert and delete before a mark, move a block within one undo group, delete an entire marked line and use undo and redo. Switch tabs, rotate and restore the private session. A bookmark-only change must preserve dirty state, source bytes and private text timestamp. An identical reload keeps marks and unrelated text clears them. |
+| Wrapped lines | In Tabs and navigation compare Automatic, Plain, Alternating bands and Continuation arrows on prose and a CSV with a quoted newline. Automatic bands start at an average of two rows per physical line. Check line numbers, unchanged wrapping width and hidden gutter arrows. |
+| Editor cues | Switch whitespace, trailing spaces and indentation guides independently. Compare leading tabs, inner spaces and line endings with wrap on and off. Move the caret around nested brackets and edit one partner. Matching examines at most 8,192 Unicode scalar values per candidate. |
+| Pinch zoom | With Gboard open and closed, pinch the canvas and verify the size indicator disappears after a pause. Tap Reset and compare the size with Appearance. Verify the selection and dirty state did not change. |
+| Resizing | Rotate a wrapped log, resize the window, then edit or switch documents during reflow. Check that the latest width wins, the same passage stays visible and the caret does not move. Repeat with Gboard open and closed. |
+| Horizontal scrolling | Pan across a million-character line with a selection spanning several lines. Check whitespace, tokens and the final columns. Lines over 64 KiB including their delimiter render as plain text. The lexer restarts on the next line. |
 | Rendering | Jump far into a large file, scroll and edit with wrap on and off. Check gutter, status, selection and stale syntax after a tab or language change. |
 | Reader | Open Markdown offline with valid and invalid Mermaid blocks. Expect one diagram and one inline error, with no duplicate after the article. Check the 5 MiB limit, reader theme and return to editing. |
 
@@ -92,6 +101,79 @@ adb -s "$ANDROID_SERIAL" logcat -d -s InteractionBench
 Compare the 100 samples after warm-up for each action. The `tab` series selects through the tab manager. The `swipeRelease` series dispatches touch events and starts timing at release. Both stop in a callback posted from the first draw traversal with the destination tab and document bound. This measures app latency and excludes display presentation. Check wrapped layout misses separately.
 
 See the [Phase 0 redesign baseline](ui-redesign-baseline.md) for the 18 December run, repeated scroll results and additional probes.
+
+## Phase 6 resize measurements
+
+Run the following after installing the optimized debug build and test APK on the disposable emulator.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e largeFiles true -e class "$pkg.ModifierAndWordWrapInstrumentedTest#profileFullWrapOnResize" "$runner"
+adb -s "$ANDROID_SERIAL" logcat -d -s TextoBench | grep 'resize run=' | tail -6
+```
+
+The test alternates 1,080 and 1,920 px widths over 500,000 ASCII records of 200 bytes each including LF. It checks the reading anchor and compares the resulting row counts with a fresh layout after each resize. The first call warms up the test. Times below are medians and ranges in milliseconds for five calls on the Pixel 9a API 37 emulator using optimized Rust. The UI column measures the editor layout call. Ready time includes dispatch and polling for the new width, with a 1 ms sleep between polls. Neither includes display presentation.
+
+| Implementation | UI call | Layout ready |
+| --- | ---: | ---: |
+| Synchronous | 15.423 (14.952–15.481) | 15.596 (15.121–16.008) |
+| Background resize, first run | 0.084 (0.075–0.090) | 15.697 (15.445–15.897) |
+| Background resize, final build | 0.084 (0.078–0.127) | 15.051 (14.075–16.228) |
+
+The synchronous run used a quarter-row offset because the previous code rounded the exact line boundary down by one line. The background run includes the rounding fix and uses the exact boundary. Documents with at least 1,000,000 UTF-16 units or 50,000 logical lines keep their current layout during a width change. Initial layout and small resizes remain synchronous.
+
+The final build also ran `SyntaxPerformanceTest` with `largeFiles=true` on the 100 MB Rust fixture. Mixed runs set `mixed=true` to allow draft work during scrolling. Each series is one process with five timed events per mode after warm-up and 360 scrolling intervals per mode. Values are milliseconds except the interval count. These emulator checks have fewer samples than Phase 0 and cannot establish physical 60 or 120 Hz performance.
+
+| Series | Wrap | Jump to 500,000 | Edit at start | Draw p95 | Interval p95 | Over 25 ms | Worst interval |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Settled | Off | 18.49 (16.91–22.64) | 16.37 (6.94–20.49) | 2.28 | 16.67 | 0 | 16.67 |
+| Settled | On | 16.67 (16.17–22.62) | 15.13 (14.79–16.68) | 0.53 | 16.67 | 0 | 16.67 |
+| Mixed | Off | 19.21 (18.10–20.18) | 16.20 (15.42–21.33) | 4.84 | 16.67 | 1 | 33.33 |
+| Mixed | On | 17.16 (8.32–19.95) | 17.38 (10.18–19.61) | 0.63 | 16.67 | 1 | 33.33 |
+| Mixed repeat | Off | 16.47 (15.25–21.25) | 17.22 (13.56–34.25) | 2.33 | 16.67 | 0 | 16.67 |
+| Mixed repeat | On | 16.33 (14.59–21.24) | 15.84 (13.41–25.66) | 0.61 | 16.67 | 0 | 16.67 |
+
+After adding the canvas cues, a mixed run on the same Rust fixture measured a 16.67 ms p95 frame interval in both modes. Of 360 intervals per mode, two unwrapped intervals exceeded 25 ms (worst 33.33 ms) and none wrapped (worst 16.67 ms). Draw p95 was 4.62 ms unwrapped and 0.65 ms wrapped. Median jump time was 19.06 ms (16.60–21.31) unwrapped and 15.13 ms (12.42–17.58) wrapped. A wrapped edit at the start took 15.62 ms (7.53–17.38). These timings cover the log fixture. The CSV tests check rendering separately.
+
+### Bookmark rendering
+
+Run `SyntaxPerformanceTest` with `-e largeFiles true -e mixed true -e bookmarks true` to place 500 marks at 1,000-line intervals on the 100 MB Rust fixture. It verifies the marks after edits. The first run exceeded the slow-interval target unwrapped (9/360 over 25 ms). Repeating with marks gave 0/360 unwrapped and 1/360 wrapped. A control without marks gave 0/360 in both modes.
+
+After merging overlapping track ticks, two further runs yielded the following results in milliseconds. Jump and edit values pool runs 1–5 from each process. Each scrolling pass measured 360 intervals per mode. This is an emulator check, with no physical refresh-rate claim.
+
+| Wrap | Jump to 500,000 | Edit at start | Draw p95 per pass | Interval p95 | Over 25 ms | Worst interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 16.71 (10.96–22.74) | 16.13 (11.27–30.64) | 4.54, 5.16 | 16.67 | 0/720 | 16.67 |
+| On | 16.63 (6.92–22.87) | 16.45 (10.49–31.36) | 0.65, 0.44 | 16.67 | 1/720 | 33.33 |
+
+### Edge navigation
+
+Run `EdgeNavigationTest`, `GoToLineTest`, `SyntaxViewportTest` and `ModifierAndWordWrapInstrumentedTest` together. All 32 passed on the API 37 Pixel 9a emulator. The 500,000-line log test sends 100 moves before a frame callback. The wrapped CSV test checks the physical line, bounded preview and cancellation. Manual checks used a right drag and Return with Gboard open and a left drag after changing Settings with Gboard closed.
+
+The optimized 100 MB mixed benchmark measured ordinary scrolling and jumps separately from the gesture checks. Each row uses five timed jumps and edits after warm-up. Times are milliseconds.
+
+| Bookmarks | Wrap | Median jump | Median edit at start | Draw p95 |
+| --- | --- | ---: | ---: | ---: |
+| None | Off | 18.30 | 15.45 | 1.53 |
+| None | On | 17.79 | 17.56 | 0.56 |
+| 500 | Off | 19.59 | 15.79 | 1.47 |
+| 500 | On | 19.63 | 18.47 | 0.61 |
+| 500 repeat | Off | 18.34 | 15.14 | 1.48 |
+| 500 repeat | On | 17.67 | 16.40 | 0.58 |
+
+Each pass had 360 intervals with p95 and maximum 16.67 ms. The first wrapped jump median with marks exceeded the baseline budget against 16.82 ms. The repeat was within budget. These short emulator runs do not establish physical device frame rates.
+
+### Phase 6 Replace All
+
+Run `SearchPerformanceTest` with `-e largeFiles true` and optimized Rust on the disposable API 37 Pixel 9a. Each comparison below excludes one warm-up process and run 0 of each of five measured processes. The 100 MB fixture has 100 literal matches and no active bookmarks. Times are medians and ranges in milliseconds.
+
+| Build | Replace All | Undo |
+| --- | ---: | ---: |
+| [Phase 0 baseline](ui-redesign-baseline.md#local-files-and-search) | 20 (19–27) | 0 (0–0) |
+| Phase 5 control, `3cf1060` | 27 (26–29) | 0 (0–0) |
+| Phase 6 with bookmark history, before optimization | 31 (26–38) | 0 (0–0) |
+| Phase 6 with bookmark history, reusing ending counts | 20 (19–21) | 0 (0–0) |
+
+The optimized path reuses CR, LF and CRLF counts for nonempty literal substitutions containing no CR or LF on either side. Regex, deletions and changes involving line endings still recount the result. A deletion between CR and LF can create a CRLF pair. The benchmark measures sparse literal replacements and does not establish the cost of dense regex edits. Zero means below the timer's millisecond resolution.
 
 ## Reference measurements
 

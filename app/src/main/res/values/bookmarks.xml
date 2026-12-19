@@ -1,0 +1,14 @@
+<resources>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmark_added">Bookmarked line %1$d</string>
+    <string name="bookmark_removed">Removed bookmark from line %1$d</string>
+    <string name="bookmark_add">Bookmark line %1$d</string>
+    <string name="bookmark_remove">Remove bookmark from line %1$d</string>
+    <string name="bookmark_jump">Line %1$d · %2$s</string>
+    <string name="bookmark_empty">No bookmarks yet. Hold a line number to add one.</string>
+    <string name="bookmark_blank">Blank line</string>
+    <item type="id" name="bookmarkToggle" />
+    <item type="id" name="bookmarkList" />
+    <item type="id" name="bookmarkRemove" />
+    <item type="id" name="bookmarkJump" />
+</resources>

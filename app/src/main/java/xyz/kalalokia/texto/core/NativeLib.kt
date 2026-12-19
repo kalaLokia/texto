@@ -13,6 +13,7 @@ object NativeLib {
     external fun openDocument(path: String): Long
     external fun openDocumentWithEncoding(path: String, encoding: String?): Long
     external fun saveDocument(handle: Long, path: String?): Boolean
+    external fun bracketPair(handle: Long, caret: Int): IntArray
     external fun textStatistics(handle: Long): IntArray // words, grapheme clusters
     external fun endingSummary(handle: Long): IntArray // LF, CRLF, CR, final newline
     external fun fileStyle(handle: Long): Int
@@ -36,10 +37,16 @@ object NativeLib {
     external fun endUndoGroup(handle: Long)
 
     // Lines & Metadata
+    external fun bookmarkExcerpts(handle: Long, lines: IntArray): Array<String>
+    external fun bookmarks(handle: Long): IntArray
+    external fun toggleBookmark(handle: Long, line: Int)
+    external fun restoreBookmarks(handle: Long, lines: IntArray)
+    external fun sameText(handle: Long, other: Long): Boolean
     external fun getLineCount(handle: Long): Int
     external fun offsetByCodePoints(handle: Long, cursor: Int, delta: Int): Int
     external fun getUtf16Length(handle: Long): Int
     external fun getLine(handle: Long, lineIndex: Int, trimNewline: Boolean): String?
+    external fun lineWindows(handle: Long, first: Int, column: Int, width: Int, metrics: IntArray): Array<String>
     external fun getLines(handle: Long, startLine: Int, endLine: Int, trimNewline: Boolean): Array<String>
     external fun getWrappedLineCounts(handle: Long, maxCols: Int, previous: Long = -1, oldCount: Int = 0): IntArray
     external fun isModified(handle: Long): Boolean

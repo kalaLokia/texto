@@ -157,6 +157,27 @@ class FileOperationsTest {
     }
 
     @SdkSuppress(minSdkVersion = 29)
+    @Test fun bookmarksOnlyTransferToIdenticalReloads() = withOpenFile { scenario, file ->
+        scenario.onActivity { a ->
+            val tab = a.tabManager.activeTab!!
+            a.editorView.toggleBookmark(0)
+            a.requestReload(tab)
+        }
+        scenario.awaitFileTasks()
+        file.writeText("else")
+        scenario.onActivity { a ->
+            val tab = a.tabManager.activeTab!!
+            assertEquals(listOf(0), tab.document.bookmarks())
+            a.requestReload(tab)
+        }
+        scenario.awaitFileTasks()
+        scenario.onActivity { a ->
+            val doc = a.tabManager.activeTab!!.document
+            assertEquals("else", doc.getLine(0))
+            assertTrue(doc.bookmarks().isEmpty())
+        }
+    }
+
     @Test fun overflowReloadUsesExternalBytesAndKeepsTheTabAndViewMode() = withOpenFile { scenario, file ->
         lateinit var old: DocumentWrapper
         lateinit var id: String

@@ -1,3 +1,4 @@
+use crate::bookmarks::ReplacementMap;
 use crate::buffer::BufferUtils;
 use crate::highlight::{Checkpoints, SyntaxJob};
 use crate::io::{DetectedEncoding, Endings, FileIO, FileStyle, LineEnding};
@@ -6,6 +7,7 @@ use crate::undo::UndoManager;
 use ropey::Rope;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Copy-on-write text and matching file metadata, captured under one read lock.
 pub(crate) struct DocumentSnapshot {
@@ -144,7 +146,11 @@ impl Document {
         Self {
             rope: self.rope.clone(),
             encoding: self.encoding,
-            undo_mgr: UndoManager::with_endings(self.undo_mgr.endings),
+            undo_mgr: {
+                let mut history = UndoManager::with_endings(self.undo_mgr.endings);
+                history.marks = self.undo_mgr.marks.clone();
+                history
+            },
             style: self.style,
             ..Self::new_empty()
         }
@@ -209,7 +215,11 @@ impl Document {
             .endings
             .edit(&self.rope, char_idx, char_idx, text);
         self.style.mixed = self.undo_mgr.endings.mixed();
+        let splice = self.undo_mgr.marks.prepare(&self.rope, char_idx, char_idx);
+        let before = self.rope.len_chars();
         self.rope.insert(char_idx, text);
+        self.undo_mgr
+            .track(&self.rope, splice, char_idx, self.rope.len_chars() - before);
         self.record_edit(line_idx, text, lines);
         self.is_modified = true;
         self.revision += 1;
@@ -241,7 +251,12 @@ impl Document {
                 .endings
                 .edit(&self.rope, start_char, actual_end, &deleted_text);
             self.style.mixed = self.undo_mgr.endings.mixed();
+            let splice = self
+                .undo_mgr
+                .marks
+                .prepare(&self.rope, start_char, actual_end);
             self.rope.remove(start_char..actual_end);
+            self.undo_mgr.track(&self.rope, splice, start_char, 0);
             self.record_edit(line_idx, &deleted_text, lines);
             self.is_modified = true;
             self.revision += 1;
@@ -286,21 +301,44 @@ impl Document {
 
     // Publish a prepared result as a single undo entry. Keep file metadata,
     // save state and existing history on the original document.
-    pub(crate) fn publish_replacement(&mut self, expected: u64, next: Rope) -> bool {
-        let endings = Endings::from_rope(&next, self.undo_mgr.endings.preferred);
-        self.publish_buffer(expected, next, endings)
+    pub(crate) fn publish_replacement(
+        &mut self,
+        expected: u64,
+        next: Rope,
+        mapping: Arc<ReplacementMap>,
+        preserves_endings: bool,
+    ) -> bool {
+        let mut endings = self.undo_mgr.endings;
+        if preserves_endings {
+            // Match the preference chosen by a full recount, even after
+            // a manual change to the preferred ending.
+            endings.update_preference();
+        } else {
+            endings = Endings::from_rope(&next, endings.preferred);
+        }
+        self.publish_buffer(expected, next, endings, mapping)
     }
 
-    pub(crate) fn prepared_buffer(&self) -> (Rope, Endings) {
-        (self.rope.clone(), self.undo_mgr.endings)
+    pub(crate) fn prepared_buffer(&self) -> (Rope, Endings, Arc<ReplacementMap>) {
+        (
+            self.rope.clone(),
+            self.undo_mgr.endings,
+            self.undo_mgr.replacement_map(),
+        )
     }
 
-    pub(crate) fn publish_buffer(&mut self, expected: u64, next: Rope, endings: Endings) -> bool {
+    pub(crate) fn publish_buffer(
+        &mut self,
+        expected: u64,
+        next: Rope,
+        endings: Endings,
+        mapping: Arc<ReplacementMap>,
+    ) -> bool {
         if self.revision != expected || self.is_read_only || self.undo_mgr.grouping() {
             return false;
         }
-        self.undo_mgr
-            .push_swap(std::mem::replace(&mut self.rope, next));
+        let previous = std::mem::replace(&mut self.rope, next);
+        self.undo_mgr.push_swap(previous, &self.rope, mapping);
         self.undo_mgr.endings = endings;
         self.style.mixed = endings.mixed();
         self.syntax = Checkpoints::default();
@@ -308,6 +346,20 @@ impl Document {
         self.is_modified = true;
         self.revision += 1;
         true
+    }
+
+    pub(crate) fn restore_bookmarks(&mut self, lines: &[i32]) {
+        self.undo_mgr.marks.restore(lines, self.rope.len_lines());
+    }
+
+    pub(crate) fn bookmarks(&self) -> Vec<i32> {
+        self.undo_mgr.marks.lines()
+    }
+
+    pub(crate) fn toggle_bookmark(&mut self, line: usize) {
+        if line < self.len_lines() {
+            self.undo_mgr.marks.toggle(line);
+        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -551,7 +603,7 @@ impl Document {
         }
         let next = builder.finish();
         let endings = Endings::from_rope(&next, new_ending);
-        self.publish_buffer(self.revision, next, endings);
+        self.publish_buffer(self.revision, next, endings, Arc::default());
     }
 }
 
@@ -564,6 +616,145 @@ impl std::fmt::Display for Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggling_between_keystrokes_and_insert_first_moves() {
+        let mut doc = Document::from_text("a\nb\nc\nd");
+        doc.insert_utf16(0, "x");
+        doc.toggle_bookmark(1);
+        doc.insert_utf16(1, "y");
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.toggle_bookmark(2);
+        doc.begin_undo_group();
+        doc.insert_utf16(0, "b\nc\n");
+        doc.delete_utf16(6, 4);
+        doc.end_undo_group();
+        assert_eq!(doc.bookmarks(), [0, 1]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1, 2]);
+        doc.redo();
+        assert_eq!(doc.bookmarks(), [0, 1]);
+    }
+
+    #[test]
+    fn bookmarks_follow_lines_groups_and_independent_toggles() {
+        let mut doc = Document::from_text("one\r\n😀two\nthree\nend");
+        doc.toggle_bookmark(1);
+        assert!(!doc.is_modified());
+        assert_eq!(doc.revision(), 0);
+        assert!(!doc.can_undo());
+        doc.insert_utf16(5, "new\n");
+        assert_eq!(doc.bookmarks(), [2]);
+        doc.toggle_bookmark(3);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1, 2]);
+        doc.redo();
+        assert_eq!(doc.bookmarks(), [2, 3]);
+        doc.toggle_bookmark(2);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [2]);
+        doc.toggle_bookmark(1);
+        doc.begin_undo_group();
+        doc.delete_utf16(5, 6);
+        doc.insert_utf16(0, "😀two\n");
+        doc.end_undo_group();
+        assert_eq!(doc.bookmarks(), [0, 2]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1, 2]);
+        doc.redo();
+        assert_eq!(doc.bookmarks(), [0, 2]);
+    }
+
+    #[test]
+    fn bookmarks_survive_partial_edits_and_undo_whole_line_deletion() {
+        let mut doc = Document::from_text("one\ntwo\nthree");
+        doc.toggle_bookmark(1);
+        doc.toggle_bookmark(2);
+        doc.delete_utf16(4, 2);
+        assert_eq!(doc.bookmarks(), [1, 2]);
+        doc.delete_utf16(4, 2);
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1, 2]);
+        doc.redo();
+        doc.delete_utf16(4, 5);
+        assert!(doc.bookmarks().is_empty());
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.convert_line_endings(LineEnding::CRLF);
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1]);
+    }
+
+    #[test]
+    fn late_marks_follow_prepared_deletions() {
+        let mut doc = Document::from_text("drop\nkeep\ndrop\nend");
+        let mut copy = doc.fork_draft();
+        crate::search::SearchEngine::replace_all(
+            &mut copy,
+            "drop\n",
+            "",
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        doc.toggle_bookmark(2);
+        doc.toggle_bookmark(3);
+        let (next, endings, mapping) = copy.prepared_buffer();
+        assert!(doc.publish_buffer(doc.revision(), next, endings, mapping));
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [2, 3]);
+        doc.redo();
+        assert_eq!(doc.bookmarks(), [1]);
+    }
+
+    #[test]
+    fn late_marks_follow_swap_undo_and_redo() {
+        let mut doc = Document::from_text("a\nsecond\nthird\nlast");
+        crate::search::SearchEngine::replace_all(
+            &mut doc,
+            "a\n",
+            "😀\nb\n",
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        doc.toggle_bookmark(2);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.toggle_bookmark(2);
+        doc.redo();
+        assert_eq!(doc.bookmarks(), [2, 3]);
+    }
+
+    #[test]
+    fn prepared_replacement_moves_marks_and_preserves_later_toggles() {
+        let mut doc = Document::from_text("one\ntwo\nthree");
+        doc.toggle_bookmark(1);
+        doc.toggle_bookmark(2);
+        let mut copy = doc.fork_draft();
+        crate::search::SearchEngine::replace_all(
+            &mut copy,
+            "one",
+            "a\nb",
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        doc.toggle_bookmark(2);
+        let (next, endings, mapping) = copy.prepared_buffer();
+        assert!(doc.publish_buffer(doc.revision(), next, endings, mapping));
+        assert_eq!(doc.bookmarks(), [2]);
+        doc.undo();
+        assert_eq!(doc.bookmarks(), [1]);
+        doc.redo();
+        assert_eq!(doc.bookmarks(), [2]);
+    }
 
     #[test]
     fn draft_survives_edits_and_preserves_literal_text() {

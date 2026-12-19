@@ -9,6 +9,14 @@
     android:padding="8dp"
     android:visibility="gone">
 
+    <ImageButton
+        android:id="@+id/btnBookmarks"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/bookmarks"
+        android:src="@drawable/ic_bookmark" />
+
     <EditText
         android:id="@+id/etGotoLine"
         android:layout_width="0dp"

@@ -1,25 +1,29 @@
+use crate::bookmarks::{Bookmarks, MarkHistory, ReplacementMap, Splice};
 use crate::io::Endings;
 use ropey::Rope;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
-    Swap(Rope),
+    Swap(Rope, Arc<ReplacementMap>),
     Insert { char_offset: usize, text: String },
     Delete { char_offset: usize, text: String },
 }
 
 #[derive(Debug, Clone)]
 pub struct EditGroup {
+    marks: MarkHistory,
     endings: Endings,
     pub edits: Vec<Edit>,
     pub timestamp: Instant,
 }
 
 impl EditGroup {
-    fn new(endings: Endings, edit: Edit) -> Self {
+    fn new(endings: Endings, marks: MarkHistory, edit: Edit) -> Self {
         Self {
             endings,
+            marks,
             edits: vec![edit],
             timestamp: Instant::now(),
         }
@@ -27,6 +31,8 @@ impl EditGroup {
 }
 
 pub struct UndoManager {
+    pub(crate) marks: Bookmarks,
+    moved: Vec<(u64, usize)>,
     pub(crate) endings: Endings,
     undo_stack: Vec<EditGroup>,
     redo_stack: Vec<EditGroup>,
@@ -45,6 +51,8 @@ impl Default for UndoManager {
 impl UndoManager {
     pub fn new(grouping_threshold: Duration, max_history: usize) -> Self {
         Self {
+            marks: Bookmarks::default(),
+            moved: Vec::new(),
             endings: Endings::default(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -65,6 +73,7 @@ impl UndoManager {
     pub fn begin_group(&mut self) {
         if self.group_depth == 0 && self.current_group.is_none() {
             self.current_group = Some(EditGroup {
+                marks: self.marks.history(),
                 endings: self.endings,
                 edits: Vec::new(),
                 timestamp: Instant::now(),
@@ -74,6 +83,9 @@ impl UndoManager {
     }
 
     pub fn end_group(&mut self) {
+        if self.group_depth <= 1 {
+            self.moved.clear();
+        }
         if self.group_depth > 0 {
             self.group_depth -= 1;
             if self.group_depth == 0 {
@@ -100,10 +112,23 @@ impl UndoManager {
         !self.redo_stack.is_empty()
     }
 
-    pub fn push_swap(&mut self, previous: Rope) {
+    pub(crate) fn replacement_map(&self) -> Arc<ReplacementMap> {
+        match self.undo_stack.last().and_then(|g| g.edits.last()) {
+            Some(Edit::Swap(_, mapping)) => mapping.clone(),
+            _ => Arc::default(),
+        }
+    }
+
+    pub(crate) fn push_swap(&mut self, previous: Rope, next: &Rope, mapping: Arc<ReplacementMap>) {
         self.redo_stack.clear();
-        self.undo_stack
-            .push(EditGroup::new(self.endings, Edit::Swap(previous)));
+        let mut history = self.marks.history();
+        self.marks.remap(&previous, next, &mapping, false);
+        self.marks.record(&mut history);
+        self.undo_stack.push(EditGroup::new(
+            self.endings,
+            history,
+            Edit::Swap(previous, mapping),
+        ));
         self.trim_history();
     }
 
@@ -127,7 +152,9 @@ impl UndoManager {
         // Check if we can merge with the last edit group:
         // Contiguous typing within the grouping threshold, non-newline
         if let Some(last_group) = self.undo_stack.last_mut() {
-            if now.duration_since(last_group.timestamp) < self.grouping_threshold {
+            if self.marks.unchanged_since(&last_group.marks)
+                && now.duration_since(last_group.timestamp) < self.grouping_threshold
+            {
                 if let Some(Edit::Insert {
                     char_offset: last_offset,
                     text: ref mut last_text,
@@ -148,6 +175,7 @@ impl UndoManager {
 
         let group = EditGroup::new(
             self.endings,
+            self.marks.history(),
             Edit::Insert {
                 char_offset,
                 text: text.to_string(),
@@ -172,7 +200,9 @@ impl UndoManager {
 
         // Check if we can merge with consecutive backspace deletions
         if let Some(last_group) = self.undo_stack.last_mut() {
-            if now.duration_since(last_group.timestamp) < self.grouping_threshold {
+            if self.marks.unchanged_since(&last_group.marks)
+                && now.duration_since(last_group.timestamp) < self.grouping_threshold
+            {
                 if let Some(Edit::Delete {
                     char_offset: ref mut last_offset,
                     text: ref mut last_text,
@@ -194,6 +224,7 @@ impl UndoManager {
 
         let group = EditGroup::new(
             self.endings,
+            self.marks.history(),
             Edit::Delete {
                 char_offset,
                 text: deleted_text.to_string(),
@@ -203,29 +234,84 @@ impl UndoManager {
         self.trim_history();
     }
 
+    pub(crate) fn track(
+        &mut self,
+        rope: &Rope,
+        splice: Option<Splice>,
+        start: usize,
+        inserted: usize,
+    ) {
+        let removed = self.marks.apply(rope, splice, inserted);
+        let grouped = self.current_group.is_some();
+        let group = self
+            .current_group
+            .as_mut()
+            .or_else(|| self.undo_stack.last_mut())
+            .unwrap();
+        if grouped {
+            // A block move is a cut followed by insertion of that same block
+            // in a single undo group. A later, independent paste is unrelated.
+            if !self.moved.is_empty() {
+                if let [.., Edit::Delete { text: old, .. }, Edit::Insert { text: new, .. }] =
+                    group.edits.as_slice()
+                {
+                    if old == new {
+                        self.marks.reinsert(rope, start, &self.moved);
+                    }
+                }
+            }
+            self.moved = removed;
+            if !self.moved.is_empty() {
+                if let [.., Edit::Insert {
+                    char_offset: destination,
+                    text: new,
+                }, Edit::Delete { text: old, .. }] = group.edits.as_slice()
+                {
+                    if old == new {
+                        // Insert-first moves use coordinates from before the cut.
+                        let destination = if *destination > start {
+                            destination.saturating_sub(old.chars().count())
+                        } else {
+                            *destination
+                        };
+                        self.marks.reinsert(rope, destination, &self.moved);
+                        self.moved.clear();
+                    }
+                }
+            }
+        }
+        self.marks.record(&mut group.marks);
+    }
+
     /// Undo the last group of edits and apply inverse changes to `rope`.
     /// Returns the cursor char offset to place the cursor at.
     pub fn undo(&mut self, rope: &mut Rope) -> Option<usize> {
         let group = self.undo_stack.pop()?;
         let mut redo_edits = Vec::with_capacity(group.edits.len());
+        let original = self.marks.clone();
         let mut final_cursor = 0;
 
         // Apply edits in reverse order
         for edit in group.edits.into_iter().rev() {
             match edit {
-                Edit::Swap(previous) => {
-                    redo_edits.push(Edit::Swap(std::mem::replace(rope, previous)));
+                Edit::Swap(previous, mapping) => {
+                    self.marks.remap(rope, &previous, &mapping, true);
+                    redo_edits.push(Edit::Swap(std::mem::replace(rope, previous), mapping));
                     final_cursor = 0;
                 }
                 Edit::Insert { char_offset, text } => {
                     let len = text.chars().count();
+                    let splice = self.marks.prepare(rope, char_offset, char_offset + len);
                     rope.remove(char_offset..char_offset + len);
+                    self.marks.apply(rope, splice, 0);
                     final_cursor = char_offset;
                     redo_edits.push(Edit::Insert { char_offset, text });
                 }
                 Edit::Delete { char_offset, text } => {
+                    let splice = self.marks.prepare(rope, char_offset, char_offset);
                     rope.insert(char_offset, &text);
                     let len = text.chars().count();
+                    self.marks.apply(rope, splice, len);
                     final_cursor = char_offset + len;
                     redo_edits.push(Edit::Delete { char_offset, text });
                 }
@@ -233,6 +319,7 @@ impl UndoManager {
         }
 
         self.redo_stack.push(EditGroup {
+            marks: self.marks.finish_replay(group.marks, original),
             endings: std::mem::replace(&mut self.endings, group.endings),
             edits: redo_edits,
             timestamp: Instant::now(),
@@ -246,23 +333,29 @@ impl UndoManager {
     pub fn redo(&mut self, rope: &mut Rope) -> Option<usize> {
         let group = self.redo_stack.pop()?;
         let mut undo_edits = Vec::with_capacity(group.edits.len());
+        let original = self.marks.clone();
         let mut final_cursor = 0;
 
         for edit in group.edits.into_iter().rev() {
             match edit {
-                Edit::Swap(previous) => {
-                    undo_edits.push(Edit::Swap(std::mem::replace(rope, previous)));
+                Edit::Swap(previous, mapping) => {
+                    self.marks.remap(rope, &previous, &mapping, false);
+                    undo_edits.push(Edit::Swap(std::mem::replace(rope, previous), mapping));
                     final_cursor = 0;
                 }
                 Edit::Insert { char_offset, text } => {
+                    let splice = self.marks.prepare(rope, char_offset, char_offset);
                     rope.insert(char_offset, &text);
                     let len = text.chars().count();
+                    self.marks.apply(rope, splice, len);
                     final_cursor = char_offset + len;
                     undo_edits.push(Edit::Insert { char_offset, text });
                 }
                 Edit::Delete { char_offset, text } => {
                     let len = text.chars().count();
+                    let splice = self.marks.prepare(rope, char_offset, char_offset + len);
                     rope.remove(char_offset..char_offset + len);
+                    self.marks.apply(rope, splice, 0);
                     final_cursor = char_offset;
                     undo_edits.push(Edit::Delete { char_offset, text });
                 }
@@ -270,6 +363,7 @@ impl UndoManager {
         }
 
         self.undo_stack.push(EditGroup {
+            marks: self.marks.finish_replay(group.marks, original),
             endings: std::mem::replace(&mut self.endings, group.endings),
             edits: undo_edits,
             timestamp: Instant::now(),

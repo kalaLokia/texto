@@ -38,4 +38,8 @@
     <item type="id" name="tvTabCountHeader" />
     <item type="id" name="btnDropdownNewTab" />
     <item type="id" name="rvDropdownTabs" />
+    <item type="id" name="switchIndentGuides" />
+    <item type="id" name="switchTrailingSpaces" />
+    <item type="id" name="rowWrappedLines" />
+    <item type="id" name="wrappedLinesValue" />
 </resources>

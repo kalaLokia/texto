@@ -296,6 +296,29 @@ class DraftPersistenceInstrumentedTest {
         }
     }
 
+    @Test fun bookmarksRestoreFromMetadataWithoutRepublishingText() {
+        val tab = manager.createNewTab("book", "one\r\ntwo\nthree")
+        store.saveDraft(tab)
+        store.awaitIdle()
+        val payload = payloads().single()
+        val time = store.recovery(tab.id).time
+        tab.document.toggleBookmark(2)
+        tab.document.toggleBookmark(0)
+        store.saveDraft(tab, active = true)
+        store.awaitIdle()
+        assertFalse(tab.isModified)
+        assertEquals(setOf(payload), payloads())
+        assertEquals(time, store.recovery(tab.id).time)
+        assertEquals(1, restored.restoreDrafts(store))
+        val doc = restored.activeTab!!.document
+        assertEquals(listOf(0, 2), doc.bookmarks())
+        assertFalse(doc.isModified())
+        doc.insert(0, "above\n")
+        assertEquals(listOf(1, 3), doc.bookmarks())
+        doc.undo()
+        assertEquals(listOf(0, 2), doc.bookmarks())
+    }
+
     @Test fun privatePublicationTimeSurvivesMetadataUpdatesAndRestart() {
         val tab = manager.createNewTab("clock", "one")
         store.saveDraft(tab)

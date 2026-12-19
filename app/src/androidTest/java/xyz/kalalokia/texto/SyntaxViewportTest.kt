@@ -14,6 +14,53 @@ import java.util.concurrent.TimeUnit
 class SyntaxViewportTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun holdOnGiantSyntaxLineOnlyShowsBoundedExcerpt() {
+        DraftStore(instrumentation.targetContext).clearAllDrafts()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("large.rs", "fn ".repeat(100000) + "\n" + "more\n".repeat(500))
+                val view = a.editorView
+                view.wordWrap = false
+                view.navigation.configure(true, false)
+                view.navigation.insets(0, 0)
+                val time = android.os.SystemClock.uptimeMillis()
+                val event = android.view.MotionEvent.obtain(time, time, android.view.MotionEvent.ACTION_DOWN,
+                    view.width - 30f, 40f, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            android.os.SystemClock.sleep(400)
+            scenario.onActivity { a ->
+                val view = a.editorView
+                assertEquals(0, view.navigation.targetLine)
+                assertEquals(101, view.navigation.excerpt!!.length)
+                view.navigation.cancel()
+                assertNull(view.navigation.excerpt)
+                assertFalse(view.selectionManager.hasSelection)
+            }
+        }
+    }
+
+    @Test fun giantRecordFallsBackToPlainTextAndNextLineStillHighlights() {
+        val ready = CountDownLatch(1)
+        DocumentWrapper.fromText("fn ".repeat(100000) + "\nfn next() {}").use { doc ->
+            doc.setLanguage("Rust")
+            val viewport = SyntaxViewport { ready.countDown() }
+            try {
+                instrumentation.runOnMainSync { assertTrue(viewport.lines(doc, 0, 1).isEmpty()) }
+                assertTrue(ready.await(5, TimeUnit.SECONDS))
+                instrumentation.runOnMainSync {
+                    val tokens = viewport.lines(doc, 0, 1)
+                    assertTrue(tokens[0].isNullOrEmpty())
+                    assertTrue(tokens[1]!!.isNotEmpty())
+                }
+            } finally {
+                instrumentation.runOnMainSync { viewport.close() }
+            }
+        }
+    }
+
     @Test fun rapidScrollLanguageEditAndCloseDiscardStaleColors() {
         val ready = CountDownLatch(1)
         val text = "/*\n" + "fn example() {}\n".repeat(20000)

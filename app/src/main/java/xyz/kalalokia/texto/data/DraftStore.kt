@@ -34,7 +34,8 @@ internal data class DraftMetadata(
     val selectionAnchor: Int,
     val viewport: ViewportAnchor?,
     val sourceVersion: SourceVersion?,
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    val bookmarks: List<Int> = emptyList()
 ) {
     fun encode(content: String, textPublishedAt: Long?) = JSONObject().apply {
         put("id", id)
@@ -54,6 +55,7 @@ internal data class DraftMetadata(
         put("language", language)
         put("editable", editable)
         put("pinned", pinned)
+        put("bookmarks", org.json.JSONArray(bookmarks))
         put("selectionAnchor", selectionAnchor)
         viewport?.let {
             put("topLine", it.line)
@@ -80,7 +82,10 @@ internal data class DraftMetadata(
                 json.optInt("topLine"), json.optDouble("topColumn", 0.0).toFloat(),
                 json.optDouble("rowFraction", 0.0).toFloat()
             ) else null,
-            json.optJSONObject("sourceVersion")?.let { SourceVersion.decode(it) }, json.optBoolean("pinned")
+            json.optJSONObject("sourceVersion")?.let { SourceVersion.decode(it) }, json.optBoolean("pinned"),
+            json.optJSONArray("bookmarks")?.let { marks ->
+                List(marks.length()) { marks.optInt(it, -1) }.filter { it >= 0 }.distinct().sorted()
+            }.orEmpty()
         )
     }
 }
@@ -173,7 +178,7 @@ class DraftStore internal constructor(
         val state = State(Version(doc.generation, doc.getRevision()), DraftMetadata(
             tab.id, tab.title, tab.uri?.toString(), tab.cursorOffset, tab.scrollY, tab.scrollX,
             tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, if (doc.manualLanguage) doc.getLanguage() else null,
-            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport, tab.sourceVersion, tab.pinned
+            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport, tab.sourceVersion, tab.pinned, doc.bookmarks()
         ))
         synchronized(slots) {
             val slot = slots.getOrPut(tab.id) { Slot() }
@@ -323,6 +328,7 @@ class DraftStore internal constructor(
                 meta.ending?.let { doc.setLineEnding(it) }
                 if (meta.language == null) doc.autoDetectLanguage(meta.title)
                 else doc.setLanguage(meta.language.replace(" / ", "/"))
+                doc.restoreBookmarks(meta.bookmarks)
                 doc.setModified(meta.isModified)
                 doc.setReadOnly(meta.isReadOnly)
                 if (cancelled()) continue

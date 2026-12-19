@@ -5,6 +5,50 @@ use ropey::Rope;
 pub struct BufferUtils;
 
 impl BufferUtils {
+    /// Bounded literal matching for a caret cue. No whole-line allocation.
+    pub fn bracket_pair(rope: &Rope, caret: usize) -> Option<[i32; 2]> {
+        let pos = rope.utf16_cu_to_char(caret.min(rope.len_utf16_cu()));
+        let partner = |c| match c {
+            '(' => ')',
+            '[' => ']',
+            '{' => '}',
+            ')' => '(',
+            ']' => '[',
+            '}' => '{',
+            _ => ' ',
+        };
+        for start in [pos.checked_sub(1), Some(pos)].into_iter().flatten() {
+            let Some(c) = rope.get_char(start) else {
+                continue;
+            };
+            if partner(c) == ' ' {
+                continue;
+            }
+            let forward = "([{".contains(c);
+            let mut chars = rope.chars_at(if forward { start } else { start + 1 });
+            let mut stack = Vec::new();
+            for step in 0..8192 {
+                let Some(ch) = (if forward { chars.next() } else { chars.prev() }) else {
+                    break;
+                };
+                if partner(ch) == ' ' {
+                    continue;
+                }
+                if "([{".contains(ch) == forward {
+                    stack.push(partner(ch));
+                } else if stack.pop() != Some(ch) {
+                    break;
+                } else if stack.is_empty() {
+                    let end = if forward { start + step } else { start - step };
+                    return Some(
+                        [start.min(end), start.max(end)].map(|i| rope.char_to_utf16_cu(i) as i32),
+                    );
+                }
+            }
+        }
+        None
+    }
+
     /// Count on a detached snapshot. Keep word state across chunks, including
     /// marks in Indic scripts, without treating standalone joiners as words.
     pub fn statistics(rope: &Rope) -> (usize, usize) {
@@ -181,6 +225,28 @@ impl BufferUtils {
             .collect()
     }
 
+    /// Interleaved UTF-16 origin and full content length accompany each slice.
+    pub fn line_windows(
+        rope: &Rope,
+        start: usize,
+        count: usize,
+        column: usize,
+        width: usize,
+    ) -> (Vec<String>, Vec<i32>) {
+        let mut metrics = Vec::new();
+        let lines = (start..start.saturating_add(count).min(rope.len_lines()))
+            .map(|idx| {
+                let line = rope.line(idx);
+                let len = line.len_utf16_cu() - (line.len_chars() - Self::content_len(line));
+                let from = line.utf16_cu_to_char(column.min(len));
+                let to = line.utf16_cu_to_char(column.saturating_add(width).min(len));
+                metrics.extend([line.char_to_utf16_cu(from) as i32, len as i32]);
+                line.slice(from..to).to_string()
+            })
+            .collect();
+        (lines, metrics)
+    }
+
     /// Check if the rope is empty or contains only whitespace characters.
     pub fn is_empty_or_whitespace(rope: &Rope) -> bool {
         if rope.len_chars() == 0 {
@@ -255,6 +321,27 @@ impl BufferUtils {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_brackets_use_utf16_and_stop_at_mismatches_or_limit() {
+        let rope = Rope::from_str("😀(a[{}]\r\n)");
+        assert_eq!(BufferUtils::bracket_pair(&rope, 2), Some([2, 10]));
+        assert_eq!(BufferUtils::bracket_pair(&rope, 11), Some([2, 10]));
+        assert_eq!(BufferUtils::bracket_pair(&rope, 4), Some([4, 7]));
+        assert_eq!(BufferUtils::bracket_pair(&rope, 9), None);
+        assert_eq!(BufferUtils::bracket_pair(&Rope::from_str("([)]"), 0), None);
+        let long = Rope::from_str(&format!("({})", "x".repeat(8192)));
+        assert_eq!(BufferUtils::bracket_pair(&long, 0), None);
+    }
+
+    #[test]
+    fn windows_preserve_utf16_origins_and_trim_endings() {
+        let rope = Rope::from_str("ab😀cd\r\nx\r\n");
+        let (lines, metrics) = BufferUtils::line_windows(&rope, 0, 5, 3, 2);
+        assert_eq!(lines, ["😀c", "", ""]);
+        assert_eq!(metrics, [2, 6, 1, 1, 0, 0]);
+        assert_eq!(BufferUtils::line_windows(&rope, 0, 1, 0, 3).0, ["ab"]);
+    }
 
     #[test]
     fn statistics_across_chunks() {

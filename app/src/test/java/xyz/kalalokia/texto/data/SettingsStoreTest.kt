@@ -15,12 +15,37 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun canvasSettingsAreIndependentAndPersist() {
+        val storage = InMemorySettingsStorage()
+        val settings = SettingsStore(storage)
+        assertTrue(settings.edgeScrubber)
+        assertFalse(settings.scrubberLeft)
+        settings.edgeScrubber = false
+        settings.scrubberLeft = true
+        settings.indentGuides = true
+        settings.highlightTrailingSpaces = true
+        for (style in WrappedLines.entries) {
+            settings.wrappedLines = style
+            val restored = SettingsStore(storage)
+            assertFalse(restored.edgeScrubber)
+            assertTrue(restored.scrubberLeft)
+            assertTrue(restored.indentGuides)
+            assertTrue(restored.highlightTrailingSpaces)
+            assertFalse(restored.showWhitespace)
+            assertEquals(style, restored.wrappedLines)
+        }
+    }
+
+    @Test
     fun testDefaultSettings() {
         assertTrue(store.showLineNumbers)
         assertTrue(store.showStatusBar)
         assertFalse(store.wordWrap)
         assertTrue(store.highlightCurrentLine)
         assertFalse(store.showWhitespace)
+        assertFalse(store.indentGuides)
+        assertFalse(store.highlightTrailingSpaces)
+        assertEquals(WrappedLines.AUTOMATIC, store.wrappedLines)
         assertEquals(14f, store.fontSizeSp, 0.01f)
         assertEquals("Monospace", store.fontFamily)
         assertEquals("FOLLOW_SYSTEM", store.theme)

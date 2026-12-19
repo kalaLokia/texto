@@ -58,4 +58,14 @@
     <string name="new_documents">New documents</string>
     <string name="default_encoding">Encoding</string>
     <string name="default_ending">Line endings</string>
+    <string name="indent_guides">Indent guides</string>
+    <string name="highlight_trailing_spaces">Highlight trailing spaces</string>
+    <string name="wrapped_lines">Wrapped lines</string>
+    <string-array name="wrapped_line_choices">
+        <item>Automatic</item>
+        <item>Plain</item>
+        <item>Alternating bands</item>
+        <item>Continuation arrows</item>
+    </string-array>
+    <string name="editor_zoom_reset">%1$.1f sp   ·   Reset</string>
 </resources>

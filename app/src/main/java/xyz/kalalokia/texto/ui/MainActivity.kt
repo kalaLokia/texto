@@ -337,10 +337,13 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { applySettings() }
         }
 
+        editorView = findViewById(R.id.editorView)
         val rootLayout = findViewById<View>(R.id.rootLayout)
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { view, insets ->
             val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
             val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
+            editorView.navigation.insets(gestures.left - sysInsets.left, gestures.right - sysInsets.right)
             isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             updateExtraKeyRowVisibility()
 
@@ -353,7 +356,30 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        editorView = findViewById(R.id.editorView)
+        val returnButton = findViewById<Button>(R.id.returnToPosition)
+        returnButton.setOnClickListener { editorView.navigation.goBack() }
+        editorView.navigation.onReturnChanged = { line ->
+            if (line == null) {
+                returnButton.visibility = View.GONE
+            } else {
+                returnButton.text = if (line < 0) getString(R.string.return_to_position)
+                    else getString(R.string.return_to_line, line + 1)
+                returnButton.visibility = View.VISIBLE
+            }
+        }
+        val zoom = findViewById<TextView>(R.id.editorZoomReset)
+        val hideZoom = Runnable { zoom.visibility = View.GONE }
+        zoom.setOnClickListener {
+            editorView.fontSizeSp = settingsStore.fontSizeSp
+            zoom.removeCallbacks(hideZoom)
+            hideZoom.run()
+        }
+        editorView.onPinchZoom = { size ->
+            zoom.text = getString(R.string.editor_zoom_reset, size)
+            zoom.visibility = View.VISIBLE
+            zoom.removeCallbacks(hideZoom)
+            zoom.postDelayed(hideZoom, 2500)
+        }
         extraKeyRow = findViewById(R.id.extraKeyRow)
 
         headerTabArea = findViewById(R.id.headerTabArea)
@@ -537,6 +563,7 @@ class MainActivity : AppCompatActivity() {
             !isReaderOpen && tab != null && tab.document === editorView.document && !tab.isReadOnly &&
                 tab.id !in checkingAccess
         }
+        editorView.onBookmarksChanged = ::scheduleDebouncedDraftSave
         editorView.onViewportChanged = ::scheduleDebouncedDraftSave
         editorView.onSelectionChangedListener = { line, col, selectionLen ->
             updatePositionUI(line, col, selectionLen)
@@ -634,6 +661,10 @@ class MainActivity : AppCompatActivity() {
         // Setup Go to line bar (Spec Section 8)
         gotoLineBar = findViewById(R.id.gotoLineBar)
         gotoController = GoToLineController(gotoLineBar, editorView, ::hideGotoLineBar)
+        gotoLineBar.findViewById<View>(R.id.btnBookmarks).setOnClickListener {
+            hideGotoLineBar()
+            showBookmarks()
+        }
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -746,6 +777,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         tabManager.onTabsChangedListener = {
+            editorView.csvFile = tabManager.activeTab?.title?.endsWith(".csv", ignoreCase = true) == true
             fileInfo?.refresh()
             feedback.render()
             tabLayoutChanged = true
@@ -1296,6 +1328,7 @@ class MainActivity : AppCompatActivity() {
         pendingInput = null
         overflow?.dismiss()
         dismissModeHint()
+        findViewById<View>(R.id.editorZoomReset).visibility = View.GONE
         if (tab == null) {
             editorView.document = null
             updateHeaderUI()
@@ -1303,6 +1336,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        editorView.csvFile = tab.title.endsWith(".csv", ignoreCase = true)
         editorView.document = tab.document
         editorView.isEditable = tab.editable && !tab.isReadOnly
         editorView.bindPosition(tab.selectionAnchor ?: tab.cursorOffset, tab.cursorOffset,
@@ -1502,6 +1536,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyEditorPalette() {
         val palette = EditorTheme.resolve(this, settingsStore.theme, settingsStore.systemDarkAmoled)
+        findViewById<Button>(R.id.returnToPosition).apply {
+            setTextColor(palette.onAccent)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+        }
+        findViewById<TextView>(R.id.editorZoomReset).apply {
+            setTextColor(palette.accent)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(palette.surfacePopup)
+                setStroke(1, palette.outline)
+                cornerRadius = 24f * resources.displayMetrics.density
+            }
+        }
         editorView.theme = palette
         extraKeyRow.applyPalette(palette)
         feedback.applyPalette(palette)
@@ -1537,6 +1583,10 @@ class MainActivity : AppCompatActivity() {
         editorView.wordWrap = settingsStore.wordWrap
         editorView.highlightCurrentLine = settingsStore.highlightCurrentLine
         editorView.showWhitespace = settingsStore.showWhitespace
+        editorView.indentGuides = settingsStore.indentGuides
+        editorView.highlightTrailingSpaces = settingsStore.highlightTrailingSpaces
+        editorView.wrappedLines = settingsStore.wrappedLines
+        editorView.navigation.configure(settingsStore.edgeScrubber, settingsStore.scrubberLeft)
         editorView.fontSizeSp = settingsStore.fontSizeSp
         editorView.fontFamily = settingsStore.fontFamily
         editorView.tabWidth = settingsStore.tabWidth
@@ -1732,7 +1782,13 @@ class MainActivity : AppCompatActivity() {
             old.fileVersion() == version && !saves.pendingFor(tab)
 
         fileTasks.submit(discard = { it.first.close() }, work = {
-            DocumentFiles.stageReload(app, uri, encoding, wasReadOnly)
+            val staged = DocumentFiles.stageReload(app, uri, encoding, wasReadOnly)
+            try {
+                Triple(staged.first, staged.second, old.sameText(staged.first))
+            } catch (error: Exception) {
+                staged.first.close()
+                throw error
+            }
         }) { result ->
             reloading.remove(tab.id)
             val active = tabManager.activeTab === tab
@@ -1759,7 +1815,8 @@ class MainActivity : AppCompatActivity() {
                 return@submit
             }
 
-            val (replacement, state) = staged
+            val (replacement, state, identical) = staged
+            if (identical) replacement.restoreBookmarks(old.bookmarks())
             if (old.manualLanguage) replacement.setLanguage(old.getLanguage().replace(" / ", "/"))
             else replacement.autoDetectLanguage(tab.title)
             if (active) captureEditorState(tab)
@@ -1993,6 +2050,16 @@ class MainActivity : AppCompatActivity() {
 
     fun showGotoLineDialog() {
         showGotoLineBar()
+    }
+
+    private fun showBookmarks() {
+        val doc = editorView.validDocument ?: return
+        val sheet = BookmarkSheet(this, editorView, doc)
+        currentBottomSheet = sheet.dialog
+        sheet.dialog.setOnDismissListener {
+            if (currentBottomSheet === sheet.dialog) currentBottomSheet = null
+        }
+        sheet.dialog.show()
     }
 
     fun showGotoLineBar() {

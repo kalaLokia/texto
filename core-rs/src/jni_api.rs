@@ -427,6 +427,91 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_canRedo(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_bookmarkExcerpts(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    lines: jni::objects::JIntArray,
+) -> jobjectArray {
+    let mut indices = vec![0; env.get_array_length(&lines).unwrap_or(0) as usize];
+    if env.get_int_array_region(&lines, 0, &mut indices).is_err() {
+        return std::ptr::null_mut();
+    }
+    let excerpts: Vec<String> = with_snapshot(&mut env, handle, Vec::new(), |snapshot| {
+        Ok(indices
+            .into_iter()
+            .map(|index| {
+                let Some(line) = snapshot.rope.get_line(index as usize) else {
+                    return String::new();
+                };
+                let mut chars = line.chars().take_while(|c| !matches!(c, '\r' | '\n'));
+                let mut excerpt: String = chars.by_ref().take(100).collect();
+                if chars.next().is_some() {
+                    excerpt.push('…');
+                }
+                excerpt
+            })
+            .collect())
+    });
+    string_array(&mut env, &excerpts)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_bookmarks(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jintArray {
+    let lines = with_doc_read(&mut env, handle, Vec::new(), |doc| Ok(doc.bookmarks()));
+    int_array(&mut env, &lines)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_toggleBookmark(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    line: jint,
+) {
+    with_doc_write(&mut env, handle, (), |doc| {
+        doc.toggle_bookmark(line as usize);
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_restoreBookmarks(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    lines: jni::objects::JIntArray,
+) {
+    let mut data = vec![0; env.get_array_length(&lines).unwrap_or(0) as usize];
+    if env.get_int_array_region(&lines, 0, &mut data).is_err() {
+        return;
+    }
+    with_doc_write(&mut env, handle, (), |doc| {
+        doc.restore_bookmarks(&data);
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_sameText(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    other: jlong,
+) -> jboolean {
+    let Some(left) = with_snapshot(&mut env, handle, None, |s| Ok(Some(s.rope))) else {
+        return JNI_FALSE;
+    };
+    with_snapshot(&mut env, other, JNI_FALSE, |s| {
+        Ok((left == s.rope) as jboolean)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLineCount(
     mut env: JNIEnv,
     _class: JClass,
@@ -483,6 +568,38 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getLines(
         Ok(doc.get_lines(start, end, trim_newline == JNI_TRUE))
     });
 
+    string_array(&mut env, &lines)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_lineWindows(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    first: jint,
+    column: jint,
+    width: jint,
+    metrics: jni::objects::JIntArray,
+) -> jobjectArray {
+    let count = env.get_array_length(&metrics).unwrap_or(0) as usize / 2;
+    let (lines, data) = with_snapshot(&mut env, handle, (Vec::new(), Vec::new()), |snapshot| {
+        Ok(crate::buffer::BufferUtils::line_windows(
+            &snapshot.rope,
+            first.max(0) as usize,
+            count,
+            column.max(0) as usize,
+            width.max(0) as usize,
+        ))
+    });
+    if env.exception_check().unwrap_or(true)
+        || env.set_int_array_region(&metrics, 0, &data).is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    string_array(&mut env, &lines)
+}
+
+fn string_array(env: &mut JNIEnv, lines: &[String]) -> jobjectArray {
     if env.exception_check().unwrap_or(true) {
         return std::ptr::null_mut();
     }
@@ -519,14 +636,19 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_getWrappedLineCou
     previous: jlong,
     old_count: jint,
 ) -> jintArray {
-    let counts = with_doc_read(&mut env, handle, Vec::new(), move |doc| {
-        let cols = max_cols.max(1) as usize;
-        if previous < 0 {
-            Ok(doc.get_wrapped_line_counts(cols))
-        } else {
+    let cols = max_cols.max(1) as usize;
+    let counts = if previous < 0 {
+        with_snapshot(&mut env, handle, Vec::new(), |snapshot| {
+            Ok(crate::buffer::BufferUtils::get_wrapped_line_counts(
+                &snapshot.rope,
+                cols,
+            ))
+        })
+    } else {
+        with_doc_read(&mut env, handle, Vec::new(), |doc| {
             Ok(doc.wrap_patch(previous as u64, old_count as usize, cols))
-        }
-    });
+        })
+    };
 
     if env.exception_check().unwrap_or(true) {
         return std::ptr::null_mut();
@@ -708,6 +830,22 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_displayOffset(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_bracketPair(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    caret: jint,
+) -> jintArray {
+    let pair = with_snapshot(&mut env, handle, None, |snapshot| {
+        Ok(crate::buffer::BufferUtils::bracket_pair(
+            &snapshot.rope,
+            caret.max(0) as usize,
+        ))
+    });
+    int_array(&mut env, pair.as_slice().as_flattened())
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_textStatistics(
     mut env: JNIEnv,
     _class: JClass,
@@ -875,13 +1013,13 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_publishReplacemen
     revision: jlong,
     prepared: jlong,
 ) -> jboolean {
-    let Some((next, endings)) = with_doc_read(&mut env, prepared, None, |doc| {
+    let Some((next, endings, mapping)) = with_doc_read(&mut env, prepared, None, |doc| {
         Ok(Some(doc.prepared_buffer()))
     }) else {
         return JNI_FALSE;
     };
     with_doc_write(&mut env, handle, JNI_FALSE, move |doc| {
-        Ok(doc.publish_buffer(revision as u64, next, endings) as jboolean)
+        Ok(doc.publish_buffer(revision as u64, next, endings, mapping) as jboolean)
     })
 }
 

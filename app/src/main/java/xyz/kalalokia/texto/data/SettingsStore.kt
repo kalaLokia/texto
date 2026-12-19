@@ -3,6 +3,8 @@ package xyz.kalalokia.texto.data
 import android.content.Context
 import android.content.SharedPreferences
 
+enum class WrappedLines { AUTOMATIC, PLAIN, BANDS, ARROWS }
+
 interface SettingsStorage {
     fun getBoolean(key: String, defValue: Boolean): Boolean
     fun putBoolean(key: String, value: Boolean)
@@ -111,6 +113,44 @@ class SettingsStore(private val storage: SettingsStorage) {
         get() = storage.getBoolean(KEY_HIGHLIGHT_CURRENT_LINE, true)
         set(value) {
             storage.putBoolean(KEY_HIGHLIGHT_CURRENT_LINE, value)
+            notifyChanged()
+        }
+
+    var indentGuides: Boolean
+        get() = storage.getBoolean("indent_guides", false)
+        set(value) {
+            storage.putBoolean("indent_guides", value)
+            notifyChanged()
+        }
+
+    var highlightTrailingSpaces: Boolean
+        get() = storage.getBoolean("highlight_trailing_spaces", false)
+        set(value) {
+            storage.putBoolean("highlight_trailing_spaces", value)
+            notifyChanged()
+        }
+
+    var edgeScrubber: Boolean
+        get() = storage.getBoolean("edge_scrubber", true)
+        set(value) {
+            storage.putBoolean("edge_scrubber", value)
+            notifyChanged()
+        }
+
+    var scrubberLeft: Boolean
+        get() = storage.getBoolean("scrubber_left", false)
+        set(value) {
+            storage.putBoolean("scrubber_left", value)
+            notifyChanged()
+        }
+
+    var wrappedLines: WrappedLines
+        get() {
+            val name = storage.getString("wrapped_lines", WrappedLines.AUTOMATIC.name)
+            return WrappedLines.entries.firstOrNull { it.name == name } ?: WrappedLines.AUTOMATIC
+        }
+        set(value) {
+            storage.putString("wrapped_lines", value.name)
             notifyChanged()
         }
 

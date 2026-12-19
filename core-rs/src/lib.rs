@@ -1,3 +1,4 @@
+mod bookmarks;
 pub mod buffer;
 pub mod document;
 mod handles;

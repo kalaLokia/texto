@@ -74,6 +74,7 @@ internal class GoToLineController(
         colon.setTextColor(palette.textPrimary)
         go.backgroundTintList = ColorStateList.valueOf(palette.accent)
         go.setTextColor(palette.onAccent)
+        bar.findViewById<ImageView>(R.id.btnBookmarks).setColorFilter(palette.accent)
         bar.findViewById<ImageView>(R.id.btnGotoClose).setColorFilter(palette.textPrimary)
     }
 
@@ -115,7 +116,7 @@ internal class GoToLineController(
         }
         origin = null
         dismiss()
-        editor.commitJump(offset)
+        editor.commitJump(offset, saved.anchor)
     }
 
     private fun validate(text: String) {

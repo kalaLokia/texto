@@ -38,6 +38,18 @@ class GoToLineTest {
         }
     }
 
+    @Test fun returnAfterGoUsesPrePreviewViewportAndKeepsNewCaret() = withBar { a, field, go ->
+        val original = a.editorView.scrollYOffset
+        field.setText("181")
+        go.performClick()
+        val back = a.findViewById<View>(R.id.returnToPosition)
+        assertEquals(View.VISIBLE, back.visibility)
+        back.performClick()
+        assertEquals(original, a.editorView.scrollYOffset, 0.1f)
+        assertEquals(prefix.length, a.editorView.selectionManager.cursorOffset)
+        assertEquals(View.GONE, back.visibility)
+    }
+
     @Test fun invalidInputNeverMovesCaretOrCommitsFromKeyboard() = withBar { a, field, go ->
         val editor = a.editorView
         val original = editor.scrollYOffset

@@ -27,6 +27,9 @@ class SyntaxPerformanceTest {
         store.clearAllDrafts()
         val file = File.createTempFile("syntax", ".rs", context.cacheDir)
         val lines = if (large) 500000 else 1000
+        val bookmarks = if (InstrumentationRegistry.getArguments().getString("bookmarks") == "true") {
+            (0 until lines step 1000).toList()
+        } else emptyList()
         val block = ("fn example() { let n = 123; } // ".padEnd(199, 'x') + "\n").repeat(1000).toByteArray()
         try {
             file.outputStream().use { out -> repeat(lines / 1000) { out.write(block) } }
@@ -37,6 +40,10 @@ class SyntaxPerformanceTest {
                 scenario.onActivity {
                     assertEquals(lines + 1, it.editorView.document!!.getLineCount())
                     assertEquals("Rust", it.editorView.document!!.getLanguage())
+                    if (bookmarks.isNotEmpty()) {
+                        it.editorView.document!!.restoreBookmarks(bookmarks)
+                        it.editorView.invalidate()
+                    }
                 }
                 fun draw(action: (MainActivity) -> Unit): Long {
                     val latch = CountDownLatch(1)
@@ -136,6 +143,7 @@ class SyntaxPerformanceTest {
                     val doc = it.editorView.document!!
                     assertEquals(lines * 200 + (if (large) 12 else 2), doc.getUtf16Length())
                     assertTrue(doc.isModified())
+                    assertEquals(bookmarks, doc.bookmarks())
                 }
                 Log.i("SyntaxBench", File("/proc/self/status").readLines().first { it.startsWith("VmHWM:") })
             }

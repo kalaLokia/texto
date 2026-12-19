@@ -36,6 +36,8 @@ import android.widget.OverScroller
 import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.data.ViewportAnchor
+import xyz.kalalokia.texto.core.LatestTask
+import xyz.kalalokia.texto.data.WrappedLines
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -114,6 +116,20 @@ class EditorView @JvmOverloads constructor(
             return Pair(logicalLine, subRow)
         }
 
+        // Fetch at most one window per visible logical line. Ropey rounds a
+        // split surrogate down, so keep the corresponding absolute column.
+        internal fun visibleText(doc: DocumentWrapper, line: Int, firstSubRow: Int, rows: Int): Pair<Int, String> {
+            if (firstSubRow == 0 && rows >= lineRowCounts[line]) {
+                return 0 to doc.getLine(line, trimNewline = true).orEmpty()
+            }
+            val column = firstSubRow * maxCols
+            val endColumn = ((firstSubRow.toLong() + rows) * maxCols).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val start = doc.lineColToOffset(line, column)
+            val end = doc.lineColToOffset(line, endColumn)
+            val base = if (column > 0 && doc.getTextSlice(start, 1).length == 2) column - 1 else column
+            return base to doc.getTextSlice(start, end - start)
+        }
+
         fun getVisualRowForLogicalLine(logicalLine: Int, subRow: Int = 0): Int {
             if (lineStartRows.isEmpty()) return 0
             val clampedLine = logicalLine.coerceIn(lineStartRows.indices)
@@ -137,14 +153,54 @@ class EditorView @JvmOverloads constructor(
 
     private var wrapRevision = -1L
 
+    private var resizeWorker: LatestTask? = null
+    private var pendingColumns = 0
+    private var pendingRevision = -1L
+
+    private fun cancelResize() {
+        resizeWorker?.cancel()
+        pendingColumns = 0
+    }
+
     fun recomputeWrapLayout() {
         val doc = validDocument
         if (!wordWrap || doc == null || width <= 0) {
+            cancelResize()
             wrapLayout = null
             return
         }
         val maxCols = computeMaxCols()
         val revision = doc.getRevision()
+        val old = wrapLayout
+        if (pendingColumns == maxCols && pendingRevision == revision) return
+        cancelResize()
+        if (old != null && old.maxCols != maxCols &&
+            (doc.getUtf16Length() >= 1_000_000 || doc.getLineCount() >= 50_000)
+        ) {
+            // Keep the currently drawn width consistent with edits while resizing.
+            if (revision != wrapRevision) updateWrap(doc, old.maxCols, revision)
+            val worker = resizeWorker ?: LatestTask(Handler(Looper.getMainLooper())::post).also { resizeWorker = it }
+            pendingColumns = maxCols
+            pendingRevision = revision
+            worker.submit({ buildWrap(maxCols, doc.getWrappedLineCounts(maxCols)) }) { result ->
+                pendingColumns = 0
+                if (validDocument !== doc || !wordWrap || computeMaxCols() != maxCols ||
+                    doc.getRevision() != revision) return@submit
+                val layout = result.getOrNull() ?: return@submit
+                val anchor = viewportAnchor()
+                wrapLayout = layout
+                wrapRevision = revision
+                scroller.forceFinished(true)
+                if (anchor != null) restoreViewport(anchor) else clampScroll()
+                jumpPreview?.let(::centerJump)
+                invalidate()
+            }
+            return
+        }
+        updateWrap(doc, maxCols, revision)
+    }
+
+    private fun updateWrap(doc: DocumentWrapper, maxCols: Int, revision: Long) {
         val old = wrapLayout
         var patched: IntArray? = null
         if (old != null && old.maxCols == maxCols) {
@@ -172,14 +228,17 @@ class EditorView @JvmOverloads constructor(
             }
         }
         wrapRevision = revision
-        val counts = patched ?: doc.getWrappedLineCounts(maxCols)
+        wrapLayout = buildWrap(maxCols, patched ?: doc.getWrappedLineCounts(maxCols))
+    }
+
+    private fun buildWrap(maxCols: Int, counts: IntArray): WrapLayout {
         val startRows = IntArray(counts.size)
         var total = 0
         for (i in counts.indices) {
             startRows[i] = total
             total += counts[i]
         }
-        wrapLayout = WrapLayout(maxCols, counts, startRows, total.coerceAtLeast(1))
+        return WrapLayout(maxCols, counts, startRows, total.coerceAtLeast(1))
     }
 
     fun findOffsetAtTouch(touchX: Float, touchY: Float): Int {
@@ -316,6 +375,49 @@ class EditorView @JvmOverloads constructor(
     internal var actionMode: ActionMode? = null
 
     // Gutter touch & drag tracking (Spec Section 18)
+    internal var onBookmarksChanged: (() -> Unit)? = null
+    private val bookmarkRenderer = BookmarkRenderer()
+    internal val navigation = EdgeNavigation(this)
+
+    internal fun stopFling() = scroller.forceFinished(true)
+
+    internal fun cancelTextGesture() {
+        tapCount = 0
+        val now = android.os.SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        gestureDetector.onTouchEvent(cancel)
+        cancel.recycle()
+    }
+    private var gutterHeld = false
+    private var gutterTouchStartX = 0f
+    private var gutterRevision = -1L
+    private val holdGutter = Runnable {
+        val doc = validDocument ?: return@Runnable
+        if (isGutterTouch && !gutterDragged && doc.getRevision() == gutterRevision) {
+            gutterHeld = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            toggleBookmark(gutterTouchStartLine)
+        }
+    }
+
+    internal fun toggleBookmark(line: Int) {
+        val doc = validDocument ?: return
+        if (line !in 0 until doc.getLineCount()) return
+        doc.toggleBookmark(line)
+        invalidate()
+        onBookmarksChanged?.invoke()
+        val message = if (doc.bookmarks().binarySearch(line) >= 0) R.string.bookmark_added else R.string.bookmark_removed
+        @Suppress("DEPRECATION")
+        announceForAccessibility(resources.getString(message, line + 1))
+    }
+
+    private fun cancelGutterHold() {
+        if (!isGutterTouch) return
+        removeCallbacks(holdGutter)
+        isGutterTouch = false
+        parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
     private var isGutterTouch: Boolean = false
     private var gutterTouchStartY: Float = 0f
     private var gutterTouchStartLine: Int = 0
@@ -346,6 +448,7 @@ class EditorView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (wordWrap) recomputeWrapLayout()
         syntax = SyntaxViewport { affected ->
             val layout = wrapLayout
             val first = layout?.getVisualRowForLogicalLine(affected.first) ?: affected.first
@@ -359,6 +462,11 @@ class EditorView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        navigation.reset()
+        cancelGutterHold()
+        cancelResize()
+        resizeWorker?.close()
+        resizeWorker = null
         syntax?.close()
         syntax = null
         super.onDetachedFromWindow()
@@ -366,6 +474,8 @@ class EditorView @JvmOverloads constructor(
 
     var document: DocumentWrapper? = null
         set(value) {
+            navigation.reset()
+            cancelGutterHold()
             invalidateInputSession()
             publishedWindow = null
             scroller.forceFinished(true)
@@ -375,6 +485,7 @@ class EditorView @JvmOverloads constructor(
             scrollYOffset = 0f
             notifiedRevision = value?.getRevision() ?: -1L
             syntax?.reset()
+            cancelResize()
             wrapLayout = null
             field = value
             hideSelectionActionMode()
@@ -430,6 +541,30 @@ class EditorView @JvmOverloads constructor(
             invalidate()
         }
 
+    private val cues = CanvasCues(this)
+    internal var onPinchZoom: ((Float) -> Unit)? = null
+    internal var csvFile = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+    internal var wrappedLines = WrappedLines.AUTOMATIC
+        set(value) {
+            field = value
+            invalidate()
+        }
+    internal var indentGuides = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+    internal var highlightTrailingSpaces = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var showWhitespace: Boolean = false
         set(value) {
             field = value
@@ -445,6 +580,7 @@ class EditorView @JvmOverloads constructor(
                 scrollXOffset = 0f
                 recomputeWrapLayout()
             } else {
+                cancelResize()
                 wrapLayout = null
             }
             clampScroll()
@@ -599,11 +735,24 @@ class EditorView @JvmOverloads constructor(
     internal fun viewportAnchor(): ViewportAnchor? {
         pendingViewport?.let { return it }
         if (width == 0 || height == 0 || lineHeight <= 0f || charWidth <= 0f) return null
-        val row = scrollYOffset / lineHeight
+        val raw = scrollYOffset / lineHeight
+        // A round trip through Float pixels can land just below an exact row.
+        val nearest = kotlin.math.round(raw)
+        val row = if (nearest * lineHeight == scrollYOffset) nearest else raw
         val layout = wrapLayout
         val (line, subRow) = layout?.getLogicalLineForVisualRow(row.toInt()) ?: (row.toInt() to 0)
         val column = if (layout == null) scrollXOffset / charWidth else subRow * layout.maxCols.toFloat()
         return ViewportAnchor(line, column, row - row.toInt())
+    }
+
+    internal fun rowFor(anchor: ViewportAnchor): Float {
+        val layout = wrapLayout
+        val line = anchor.line.coerceIn(0, ((validDocument?.getLineCount() ?: 1) - 1).coerceAtLeast(0))
+        val row = if (layout == null || layout.lineRowCounts.isEmpty()) line else {
+            val sub = (anchor.column / layout.maxCols).toInt()
+            layout.getVisualRowForLogicalLine(line, sub.coerceIn(0, layout.lineRowCounts[line] - 1))
+        }
+        return row + anchor.rowFraction
     }
 
     internal fun restoreViewport(anchor: ViewportAnchor) {
@@ -612,14 +761,8 @@ class EditorView @JvmOverloads constructor(
             return
         }
         pendingViewport = null
-        val layout = wrapLayout
-        val line = anchor.line.coerceIn(0, ((validDocument?.getLineCount() ?: 1) - 1).coerceAtLeast(0))
-        val row = if (layout == null || layout.lineRowCounts.isEmpty()) line else {
-            val sub = (anchor.column / layout.maxCols).toInt()
-            layout.getVisualRowForLogicalLine(line, sub.coerceIn(0, layout.lineRowCounts[line] - 1))
-        }
         val x = if (wordWrap) 0f else anchor.column * charWidth
-        restoreOffsets(x, (row + anchor.rowFraction) * lineHeight)
+        restoreOffsets(x, rowFor(anchor) * lineHeight)
     }
 
     private fun restoreOffsets(x: Float, y: Float) {
@@ -647,6 +790,8 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun scrollToMatch(match: DocumentWrapper.Match) {
+        val from = viewportAnchor()
+        stopFling()
         currentInputConnection?.finishComposingText()
         val doc = document ?: return
         val (matchX, matchY) = getCoordinatesForOffset(match.startUtf16)
@@ -660,6 +805,7 @@ class EditorView @JvmOverloads constructor(
         } else {
             val visibleAreaWidth = width - gutterRenderer.gutterWidth - dpToPx(textPaddingLeftDp)
             if (matchX < scrollXOffset || matchX > scrollXOffset + visibleAreaWidth) {
+                maxContentWidth = max(maxContentWidth, matchX + charWidth)
                 scrollXOffset = (matchX - (visibleAreaWidth / 2)).coerceIn(0f, getMaxScrollX())
             }
         }
@@ -667,6 +813,7 @@ class EditorView @JvmOverloads constructor(
         selectionManager.setSelection(match.startUtf16, match.endUtf16, doc.getUtf16Length())
         notifySelectionChanged()
         clampScroll()
+        navigation.jumped(from)
         invalidate()
     }
 
@@ -693,11 +840,12 @@ class EditorView @JvmOverloads constructor(
         setScrollOffsets(if (wordWrap) 0f else x - area / 2, y - (height - lineHeight) / 2)
     }
 
-    internal fun commitJump(offset: Int) {
+    internal fun commitJump(offset: Int, from: ViewportAnchor? = viewportAnchor()) {
         val doc = validDocument ?: return
         currentInputConnection?.finishComposingText()
         selectionManager.setCursor(offset, doc.getUtf16Length())
         centerJump(offset)
+        navigation.jumped(from)
         notifySelectionChanged()
         restartInputIfEditable()
     }
@@ -739,6 +887,7 @@ class EditorView @JvmOverloads constructor(
             val oldScrollY = scrollYOffset
             val newSp = fontSizeSp * detector.scaleFactor
             fontSizeSp = newSp
+            onPinchZoom?.invoke(fontSizeSp)
 
             if (!wordWrap && oldLineHeight > 0f && lineHeight > 0f) {
                 val focusY = detector.focusY
@@ -913,6 +1062,7 @@ class EditorView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        navigation.cancel()
         val anchor = pendingViewport ?: if (oldw > 0 && w != oldw) viewportAnchor() else null
         if (wordWrap && w != oldw) recomputeWrapLayout()
         if (anchor != null) restoreViewport(anchor) else clampScroll()
@@ -924,13 +1074,13 @@ class EditorView @JvmOverloads constructor(
         }
     }
 
-    private fun getMaxScrollY(): Float {
+    internal fun getMaxScrollY(): Float {
         val totalRows = totalVisualRows
         val bottomPadding = height * 0.33f
         return ViewportMath.computeMaxScrollY(totalRows, lineHeight, height.toFloat()) + bottomPadding
     }
 
-    private fun getMaxScrollX(): Float {
+    internal fun getMaxScrollX(): Float {
         if (wordWrap) return 0f
         val textAreaWidth = max(0f, width - gutterRenderer.gutterWidth)
         return max(0f, maxContentWidth - textAreaWidth + (charWidth * 4))
@@ -956,17 +1106,42 @@ class EditorView @JvmOverloads constructor(
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        var handled = scaleDetector.onTouchEvent(event)
-        if (scaleDetector.isInProgress) return handled
+    private var pinching = false
 
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) pinching = false
+        var handled = scaleDetector.onTouchEvent(event)
+        if (!pinching && (event.pointerCount > 1 || scaleDetector.isInProgress)) {
+            navigation.cancel()
+            pinching = true
+            tapCount = 0
+            cancelGutterHold()
+            activeDragMode = DragMode.NONE
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            gestureDetector.onTouchEvent(cancel)
+            cancel.recycle()
+        }
+        if (pinching) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
+
+        if (navigation.touch(event)) return true
         val doc = document
         val inGutter = showLineNumbers && gutterRenderer.gutterWidth > 0f && event.x <= gutterRenderer.gutterWidth && doc != null
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (inGutter) {
+                    scroller.forceFinished(true)
                     isGutterTouch = true
+                    gutterHeld = false
+                    gutterTouchStartX = event.x
+                    gutterRevision = doc.getRevision()
+                    postDelayed(holdGutter, ViewConfiguration.getLongPressTimeout().toLong())
                     gutterTouchStartY = event.y
                     val touchY = event.y + scrollYOffset
                     val visualRow = (touchY / lineHeight).toInt().coerceIn(0, totalVisualRows - 1)
@@ -1011,13 +1186,17 @@ class EditorView @JvmOverloads constructor(
                         return true
                     }
                 }
+                if (doc != null) navigation.down(event)
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (isGutterTouch && doc != null) {
                     val touchSlop = dpToPx(8f)
+                    if (gutterHeld) return true
                     val distY = abs(event.y - gutterTouchStartY)
+                    if (abs(event.x - gutterTouchStartX) > touchSlop) removeCallbacks(holdGutter)
                     if (distY > touchSlop) {
+                        removeCallbacks(holdGutter)
                         gutterDragged = true
                     }
                     if (gutterDragged) {
@@ -1065,7 +1244,8 @@ class EditorView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (isGutterTouch && doc != null) {
-                    isGutterTouch = false
+                    cancelGutterHold()
+                    if (gutterHeld || event.actionMasked == MotionEvent.ACTION_CANCEL || gutterRevision != doc.getRevision()) return true
                     if (gutterDragged) {
                         if (selectionManager.hasSelection) {
                             showSelectionActionMode()
@@ -1289,6 +1469,7 @@ class EditorView @JvmOverloads constructor(
         val revision = validDocument?.getRevision() ?: -1L
         val changed = revision != notifiedRevision
         if (changed) {
+            navigation.onRevisionChanged()
             notifiedRevision = revision
             val lines = validDocument?.getLineCount() ?: 1
             if (lines != lastRecordedLineCount) {
@@ -1331,27 +1512,36 @@ class EditorView @JvmOverloads constructor(
         if (totalLen == 0) return Pair(0, 0)
         val clampedOffset = offset.coerceIn(0, totalLen - 1)
         val (lineIdx, rawCol) = doc.offsetToLineCol(clampedOffset)
-        val line = doc.getLine(lineIdx, trimNewline = true) ?: return Pair(clampedOffset, clampedOffset)
-        if (line.isEmpty() || rawCol >= line.length) {
-            val lineStart = doc.lineColToOffset(lineIdx, 0)
-            return Pair(lineStart, lineStart + line.length)
+        // Scan adjacent chunks only when a word actually spans a window.
+        val chunk = 1024
+        var window = doc.lineWindows(lineIdx, 1, (rawCol - 1).coerceAtLeast(0), chunk)
+        val length = window.length(0)
+        val lineStartOffset = doc.lineColToOffset(lineIdx, 0)
+        if (length == 0 || rawCol >= length) return lineStartOffset to lineStartOffset + length
+
+        fun charAt(column: Int): Char {
+            if (column - window.origin(0) !in window.text[0].indices) {
+                val from = if (column < window.origin(0)) (column - chunk + 2).coerceAtLeast(0) else column
+                window = doc.lineWindows(lineIdx, 1, from, chunk)
+            }
+            return window.text[0][column - window.origin(0)]
         }
 
         fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_'
 
         // If tap is on non-word (e.g. whitespace right after a word), inspect preceding character only when tapping
         var col = rawCol
-        if (preferPrecedingWordForTap && !isWordChar(line[col]) && col > 0 && isWordChar(line[col - 1])) {
+        if (preferPrecedingWordForTap && !isWordChar(charAt(col)) && col > 0 && isWordChar(charAt(col - 1))) {
             col--
         }
 
-        val targetChar = line[col]
+        val targetChar = charAt(col)
         val targetIsWord = isWordChar(targetChar)
         val targetIsWhitespace = targetChar.isWhitespace()
 
         var startCol = col
         while (startCol > 0) {
-            val prevChar = line[startCol - 1]
+            val prevChar = charAt(startCol - 1)
             if (targetIsWord && isWordChar(prevChar)) {
                 startCol--
             } else if (targetIsWhitespace && prevChar.isWhitespace()) {
@@ -1362,8 +1552,8 @@ class EditorView @JvmOverloads constructor(
         }
 
         var endCol = col
-        while (endCol < line.length) {
-            val curChar = line[endCol]
+        while (endCol < length) {
+            val curChar = charAt(endCol)
             if (targetIsWord && isWordChar(curChar)) {
                 endCol++
             } else if (targetIsWhitespace && curChar.isWhitespace()) {
@@ -1376,7 +1566,6 @@ class EditorView @JvmOverloads constructor(
             }
         }
 
-        val lineStartOffset = doc.lineColToOffset(lineIdx, 0)
         return Pair(lineStartOffset + startCol, lineStartOffset + endCol)
     }
 
@@ -1709,6 +1898,30 @@ class EditorView @JvmOverloads constructor(
         clampScroll()
     }
 
+    private val characterBreaks by lazy { android.icu.text.BreakIterator.getCharacterInstance() }
+
+    // Horizontal hit testing, selection and scrolling use fixed UTF-16 cells.
+    // A proportional run would otherwise shift each time its left edge is clipped.
+    private fun drawColumns(canvas: Canvas, text: String, start: Int, end: Int,
+                            x: Float, y: Float, paint: Paint) {
+        // Keep directional runs together so Android can reorder and shape them.
+        if (paint.typeface == Typeface.MONOSPACE || text.isEmpty() ||
+            android.text.TextDirectionHeuristics.ANYRTL_LTR.isRtl(text, start, end - start)
+        ) {
+            canvas.drawText(text, start, end, x, y, paint)
+            return
+        }
+        val breaks = characterBreaks
+        breaks.setText(text)
+        var column = start
+        while (column < end) {
+            val next = min(end, breaks.following(column))
+            canvas.drawTextRun(text, column, next, start, end,
+                x + (column - start) * charWidth, y, false, paint)
+            column = next
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -1756,7 +1969,10 @@ class EditorView @JvmOverloads constructor(
             canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
 
             val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
-            val visibleLines = doc.getLines(firstVisible, lastVisible, trimNewline = true)
+            cues.brackets(canvas, doc, textStartX)
+            val columns = ViewportMath.visibleColumns(scrollXOffset, width, charWidth)
+            val windows = doc.lineWindows(firstVisible, (lastVisible - firstVisible + 1).coerceAtLeast(0),
+                columns.first, columns.last - columns.first + 1)
 
             // Draw search match highlights
             if (searchMatches.isNotEmpty()) {
@@ -1778,16 +1994,14 @@ class EditorView @JvmOverloads constructor(
                                 canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
                             }
                         } else {
-                            for (line in sLine..eLine) {
-                                if (line in firstVisible..lastVisible) {
-                                    val rectY = (line * lineHeight) - scrollYOffset
-                                    val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
-                                    val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else width.toFloat()
-                                    val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
-                                    canvas.drawRoundRect(rect, 4f, 4f, paint)
-                                    if (isActive) {
-                                        canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
-                                    }
+                            for (line in max(firstVisible, sLine)..min(lastVisible, eLine)) {
+                                val rectY = (line * lineHeight) - scrollYOffset
+                                val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                                val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else width.toFloat()
+                                val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
+                                canvas.drawRoundRect(rect, 4f, 4f, paint)
+                                if (isActive) {
+                                    canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
                                 }
                             }
                         }
@@ -1810,15 +2024,13 @@ class EditorView @JvmOverloads constructor(
                         val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
                         canvas.drawRect(rect, selectionPaint)
                     } else {
-                        for (line in sLine..eLine) {
-                            if (line in firstVisible..lastVisible) {
-                                val rectY = (line * lineHeight) - scrollYOffset
-                                val lineLength = doc.getLine(line, trimNewline = true)?.length ?: 0
-                                val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
-                                val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + (lineLength * charWidth) + (charWidth * 0.5f)
-                                val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
-                                canvas.drawRect(rect, selectionPaint)
-                            }
+                        for (line in max(firstVisible, sLine)..min(lastVisible, eLine)) {
+                            val rectY = (line * lineHeight) - scrollYOffset
+                            val lineLength = windows.length(line - firstVisible)
+                            val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                            val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + (lineLength * charWidth) + (charWidth * 0.5f)
+                            val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
+                            canvas.drawRect(rect, selectionPaint)
                         }
                     }
                 }
@@ -1827,11 +2039,17 @@ class EditorView @JvmOverloads constructor(
             val visibleTokens = syntax?.lines(doc, firstVisible, lastVisible).orEmpty()
 
             var currentMaxLineWidth = maxContentWidth
-            for ((idx, line) in visibleLines.withIndex()) {
+            for ((idx, line) in windows.text.withIndex()) {
                 val lineIndex = firstVisible + idx
                 val lineY = (lineIndex * lineHeight) - scrollYOffset + textBaselineOffset
 
-                val lineWidth = textPaint.measureText(line)
+                val origin = windows.origin(idx)
+                val lineX = textStartX + origin * charWidth
+                if (indentGuides || highlightTrailingSpaces) {
+                    cues.window(line, origin == 0, origin + line.length == windows.length(idx))
+                    cues.row(canvas, line, 0, line.length, lineX, lineY - textBaselineOffset)
+                }
+                val lineWidth = windows.length(idx) * charWidth
                 if (lineWidth > currentMaxLineWidth) {
                     currentMaxLineWidth = lineWidth
                 }
@@ -1839,32 +2057,33 @@ class EditorView @JvmOverloads constructor(
                 val lineTokens = visibleTokens[lineIndex]
                 if (lineTokens.isNullOrEmpty()) {
                     if (lineIndex == 0 && line.isEmpty()) {
-                        emptyHint?.let { canvas.drawText(it, textStartX, lineY, placeholderPaint) }
+                        emptyHint?.let { canvas.drawText(it, lineX, lineY, placeholderPaint) }
                     } else {
-                        canvas.drawText(line, textStartX, lineY, textPaint)
+                        drawColumns(canvas, line, 0, line.length, lineX, lineY, textPaint)
                     }
                 } else {
                     var currentCol = 0
                     val lineLength = line.length
                     for (token in lineTokens) {
-                        val startCol = token.startUtf16.coerceIn(0, lineLength)
-                        val endCol = token.endUtf16.coerceIn(0, lineLength)
+                        if (token.startUtf16 >= origin + lineLength) break
+                        val startCol = (token.startUtf16 - origin).coerceIn(0, lineLength)
+                        val endCol = (token.endUtf16 - origin).coerceIn(0, lineLength)
 
                         if (startCol > currentCol) {
-                            val x = textStartX + (currentCol * charWidth)
-                            canvas.drawText(line, currentCol, startCol, x, lineY, textPaint)
+                            val x = lineX + (currentCol * charWidth)
+                            drawColumns(canvas, line, currentCol, startCol, x, lineY, textPaint)
                         }
 
                         if (endCol > startCol) {
                             val tokenPaint = tokenPaints[token.tokenType.id]
-                            val x = textStartX + (startCol * charWidth)
-                            canvas.drawText(line, startCol, endCol, x, lineY, tokenPaint)
+                            val x = lineX + (startCol * charWidth)
+                            drawColumns(canvas, line, startCol, endCol, x, lineY, tokenPaint)
                             currentCol = endCol
                         }
                     }
                     if (currentCol < lineLength) {
-                        val x = textStartX + (currentCol * charWidth)
-                        canvas.drawText(line, currentCol, lineLength, x, lineY, textPaint)
+                        val x = lineX + (currentCol * charWidth)
+                        drawColumns(canvas, line, currentCol, lineLength, x, lineY, textPaint)
                     }
                 }
 
@@ -1872,10 +2091,10 @@ class EditorView @JvmOverloads constructor(
                     for (cIdx in line.indices) {
                         val c = line[cIdx]
                         if (c == ' ') {
-                            val x = textStartX + (cIdx * charWidth)
+                            val x = lineX + (cIdx * charWidth)
                             canvas.drawText("·", x, lineY, whitespacePaint)
                         } else if (c == '\t') {
-                            val x = textStartX + (cIdx * charWidth)
+                            val x = lineX + (cIdx * charWidth)
                             canvas.drawText("→", x, lineY, whitespacePaint)
                         }
                     }
@@ -1902,13 +2121,11 @@ class EditorView @JvmOverloads constructor(
                 val cEnd = icUnwrapped.composingEnd
                 val (sLine, sCol) = doc.offsetToLineCol(cStart)
                 val (eLine, eCol) = doc.offsetToLineCol(cEnd)
-                for (line in sLine..eLine) {
-                    if (line in firstVisible..lastVisible) {
-                        val lineY = (line * lineHeight) - scrollYOffset + lineHeight - 2f
-                        val x1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
-                        val x2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + ((doc.getLine(line, trimNewline = true)?.length ?: 0) * charWidth)
-                        canvas.drawLine(x1, lineY, max(x1 + (charWidth * 0.5f), x2), lineY, composingPaint)
-                    }
+                for (line in max(firstVisible, sLine)..min(lastVisible, eLine)) {
+                    val lineY = (line * lineHeight) - scrollYOffset + lineHeight - 2f
+                    val x1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
+                    val x2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + (windows.length(line - firstVisible) * charWidth)
+                    canvas.drawLine(x1, lineY, max(x1 + (charWidth * 0.5f), x2), lineY, composingPaint)
                 }
             }
 
@@ -1947,9 +2164,15 @@ class EditorView @JvmOverloads constructor(
             // Draw gutter background
             gutterRenderer.drawBackground(canvas, height.toFloat())
 
+            val style = cues.style(layout)
+            val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
             // Draw gutter line numbers (only on first sub-row of logical line)
             for (vRow in firstVisualRow..lastVisualRow) {
                 val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
+                if (style != WrappedLines.PLAIN) {
+                    cues.wrapRow(canvas, style, lLine, subRow, vRow * lineHeight - scrollYOffset,
+                        gutterRenderer.gutterWidth, textStartX)
+                }
                 if (subRow == 0) {
                     gutterRenderer.drawLineNumber(
                         canvas = canvas,
@@ -1967,17 +2190,15 @@ class EditorView @JvmOverloads constructor(
             if (highlightCurrentLine) {
                 val startRow = layout.getVisualRowForLogicalLine(activeLine, 0)
                 val lineRowCount = layout.lineRowCounts.getOrElse(activeLine) { 1 }
-                for (r in startRow until (startRow + lineRowCount)) {
-                    if (r in firstVisualRow..lastVisualRow) {
-                        val lineTop = (r * lineHeight) - scrollYOffset
-                        canvas.drawRect(
-                            gutterRenderer.gutterWidth,
-                            lineTop,
-                            width.toFloat(),
-                            lineTop + lineHeight,
-                            currentLineHighlightPaint
-                        )
-                    }
+                for (r in ViewportMath.visibleRows(startRow, lineRowCount, firstVisualRow, lastVisualRow)) {
+                    val lineTop = (r * lineHeight) - scrollYOffset
+                    canvas.drawRect(
+                        gutterRenderer.gutterWidth,
+                        lineTop,
+                        width.toFloat(),
+                        lineTop + lineHeight,
+                        currentLineHighlightPaint
+                    )
                 }
             }
 
@@ -1985,7 +2206,7 @@ class EditorView @JvmOverloads constructor(
             canvas.save()
             canvas.clipRect(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat())
 
-            val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
+            cues.brackets(canvas, doc, textStartX)
             val maxCols = layout.maxCols
 
             // Draw search matches in wrap mode
@@ -2040,7 +2261,8 @@ class EditorView @JvmOverloads constructor(
             // Draw text and tokens
             val visibleTokens = syntax?.lines(doc, firstLogicalLine, lastLogicalLine).orEmpty()
             var lastCachedLogicalLine = -1
-            var cachedLineText: String = ""
+            var cachedLineText = ""
+            var baseColumn = 0
 
             for (vRow in firstVisualRow..lastVisualRow) {
                 val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
@@ -2048,16 +2270,28 @@ class EditorView @JvmOverloads constructor(
 
                 if (lLine != lastCachedLogicalLine) {
                     lastCachedLogicalLine = lLine
-                    cachedLineText = doc.getLine(lLine, trimNewline = true) ?: ""
+                    val window = layout.visibleText(doc, lLine, subRow, lastVisualRow - vRow + 1)
+                    baseColumn = window.first
+                    cachedLineText = window.second
+                    if (indentGuides || highlightTrailingSpaces) {
+                        val lastRow = layout.lineStartRows[lLine] + layout.lineRowCounts[lLine] - 1
+                        cues.window(cachedLineText, baseColumn == 0, lastRow <= lastVisualRow)
+                    }
                 }
 
-                val startCol = subRow * maxCols
-                val endCol = min(cachedLineText.length, (subRow + 1) * maxCols)
-
-                if (cachedLineText.isEmpty() && lLine == 0) {
+                // Assign a pair straddling two rows to the following row.
+                val local = subRow * maxCols - baseColumn
+                val from = if (cachedLineText.getOrNull(local)?.isLowSurrogate() == true) local - 1 else local
+                val limit = min(cachedLineText.length, local + maxCols)
+                val to = if (cachedLineText.getOrNull(limit)?.isLowSurrogate() == true) limit - 1 else limit
+                val startCol = baseColumn + from
+                if (cachedLineText.isEmpty() && lLine == 0 && subRow == 0) {
                     emptyHint?.let { canvas.drawText(it, textStartX, rowY, placeholderPaint) }
-                } else if (startCol < cachedLineText.length) {
-                    val subText = cachedLineText.substring(startCol, endCol)
+                } else if (from < to) {
+                    if (indentGuides || highlightTrailingSpaces) {
+                        cues.row(canvas, cachedLineText, from, to, textStartX, rowY - textBaselineOffset)
+                    }
+                    val subText = cachedLineText.substring(from, to)
                     val lineTokens = visibleTokens[lLine]
                     if (lineTokens.isNullOrEmpty()) {
                         canvas.drawText(subText, textStartX, rowY, textPaint)
@@ -2153,6 +2387,8 @@ class EditorView @JvmOverloads constructor(
 
             canvas.restore()
         }
+        bookmarkRenderer.draw(canvas, this, doc.bookmarks())
+        navigation.draw(canvas, wrapLayout?.totalVisualRows ?: totalLines)
         jumpPreview?.let { offset ->
             val (x, y) = getCoordinatesForOffset(offset)
             val left = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
@@ -2276,7 +2512,7 @@ class EditorView @JvmOverloads constructor(
         var firstLineDeleted = 0
 
         for (line in sLine..endLine) {
-            val lineText = doc.getLine(line, trimNewline = false) ?: continue
+            val lineText = doc.lineWindows(line, 1, 0, tabWidth).text.firstOrNull() ?: continue
             var deleteCount = 0
             if (lineText.startsWith("\t")) {
                 deleteCount = 1
