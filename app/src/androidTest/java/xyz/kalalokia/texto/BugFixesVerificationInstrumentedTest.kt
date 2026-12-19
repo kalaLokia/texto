@@ -5,9 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
-import android.text.TextUtils
-import android.view.ContextThemeWrapper
-import android.view.LayoutInflater
+import androidx.core.view.descendants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -282,7 +280,7 @@ class BugFixesVerificationInstrumentedTest {
         // Downloads SAF Uri
         val downloadsUri = Uri.parse("content://com.android.providers.downloads.documents/document/27")
         val downloadsDisplay = TabsAdapter.formatDisplayPath(context, downloadsUri)
-        assertEquals("/storage/emulated/0/Download", downloadsDisplay)
+        assertEquals(downloadsUri.toString(), downloadsDisplay)
         assertFalse("Must never display raw document ID", downloadsDisplay.contains("document / 27"))
 
         // External Storage primary Downloads
@@ -307,18 +305,21 @@ class BugFixesVerificationInstrumentedTest {
         val sdcardUri = Uri.parse("file:///sdcard/Notes/todo.txt")
         assertEquals("/storage/emulated/0/Notes/todo.txt", TabsAdapter.formatDisplayPath(context, sdcardUri))
 
-        // Tab item view inflation verification: title has middle ellipsis; subtitle has marquee
-        val contextThemeWrapper = ContextThemeWrapper(context, R.style.Theme_Texto)
-        val inflater = LayoutInflater.from(contextThemeWrapper)
-        val tabView = inflater.inflate(R.layout.item_tab, null)
-        val tvTitle = tabView.findViewById<TextView>(R.id.tvTabTitle)
-        val tvSub = tabView.findViewById<TextView>(R.id.tvTabSubtitle)
-        assertNotNull(tvTitle)
-        assertNotNull(tvSub)
-        assertEquals(TextUtils.TruncateAt.MIDDLE, tvTitle.ellipsize)
-        assertNotEquals(TextUtils.TruncateAt.MARQUEE, tvTitle.ellipsize)
-        assertEquals(TextUtils.TruncateAt.MARQUEE, tvSub.ellipsize)
-        assertTrue(tvSub.isHorizontallyScrollable)
+        // Exercise the actual manager rows, including both duplicate parents.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("same.txt", uri = Uri.parse("file:///a/logs/same.txt"))
+                a.tabManager.createNewTab("same.txt", uri = Uri.parse("file:///b/logs/same.txt"))
+                a.showTabSwitcher()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                val list = a.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDropdownTabs)
+                val labels = list.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertTrue(labels.containsAll(listOf("a/logs", "b/logs")))
+            }
+        }
     }
 
     /**

@@ -375,4 +375,41 @@ class ProviderIoTest {
             }
         } finally { file.delete() }
     }
+    @Test fun writableEmptyMetadataSurvivesRecheckAndSaveButNotDeletion() {
+        val file = File.createTempFile("empty-metadata", ".txt", base.cacheDir)
+        var writes = 0
+        var revoked = false
+        val ctx = contextWith(metadata = { MatrixCursor(arrayOf(Document.COLUMN_SIZE)) },
+            writable = { true }) { mode ->
+            if (revoked) throw SecurityException("revoked")
+            if (mode != "r") writes++
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        }
+        try {
+            val (doc, state) = DocumentFiles.openTracked(ctx, uri)
+            doc.use {
+                assertFalse(doc.isReadOnly())
+                assertFalse(DocumentFiles.inspectReadableSource(ctx, uri).missing)
+                assertEquals(0, writes)
+                doc.insert(0, "saved")
+                fun save() = doc.forkDraft().use { snapshot ->
+                    DocumentFiles.saveTracked(ctx, uri, snapshot, true, state.version, emptySet(), null)
+                }
+                assertNull(save())
+                assertEquals("saved", file.readText())
+                revoked = true
+                assertTrue(DocumentFiles.inspectReadableSource(ctx, uri).protected)
+                revoked = false
+                assertTrue(file.delete())
+                try {
+                    save()
+                    fail("Deleted source was recreated")
+                } catch (error: xyz.kalalokia.texto.core.SourceConflict) {
+                    assertTrue(error.observed.missing)
+                }
+                assertEquals(1, writes)
+                assertFalse(file.exists())
+            }
+        } finally { file.delete() }
+    }
 }

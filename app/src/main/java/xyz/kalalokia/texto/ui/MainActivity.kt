@@ -17,7 +17,6 @@ import java.io.File
 import xyz.kalalokia.texto.core.DocumentFiles
 import xyz.kalalokia.texto.core.FileTasks
 import xyz.kalalokia.texto.core.SourceState
-import xyz.kalalokia.texto.core.inspectSource
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -51,7 +50,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -161,10 +159,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusLanguage: TextView
 
     private lateinit var tabDropdownOverlay: View
-    private lateinit var tabDropdownPanel: View
-    private lateinit var tvTabCountHeader: TextView
-    private lateinit var rvDropdownTabs: RecyclerView
-    private lateinit var dropdownTabsAdapter: TabsAdapter
+    internal lateinit var manager: TabPage
 
     internal lateinit var draftStore: DraftStore
     private lateinit var feedback: FileFeedback
@@ -626,60 +621,9 @@ class MainActivity : AppCompatActivity() {
 
         // Tab Dropdown setup (Spec Section 3)
         tabDropdownOverlay = findViewById(R.id.tabDropdownOverlay)
-        tabDropdownPanel = findViewById(R.id.tabDropdownPanel)
-        tvTabCountHeader = findViewById(R.id.tvTabCountHeader)
-        val btnDropdownNewTab = findViewById<View>(R.id.btnDropdownNewTab)
-        rvDropdownTabs = findViewById(R.id.rvDropdownTabs)
-
-        var itemTouchHelper: ItemTouchHelper? = null
-        dropdownTabsAdapter = TabsAdapter(
-            tabs = tabManager.tabs,
-            activeTabIndex = tabManager.activeTabIndex,
-            onTabClick = { tab, _ ->
-                hideTabSwitcher()
-                tabManager.selectTab(tab)
-            },
-            onTabCloseClick = { tab, _ ->
-                requestCloseTab(tab)
-            },
-            onStartDrag = { holder ->
-                itemTouchHelper?.startDrag(holder)
-            }
-        )
-        rvDropdownTabs.layoutManager = LinearLayoutManager(this)
-        rvDropdownTabs.adapter = dropdownTabsAdapter
-
-        itemTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
-        ) {
-            override fun onMove(
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                target: RecyclerView.ViewHolder
-            ): Boolean {
-                val fromPos = viewHolder.bindingAdapterPosition
-                val toPos = target.bindingAdapterPosition
-                if (fromPos != RecyclerView.NO_POSITION && toPos != RecyclerView.NO_POSITION) {
-                    tabManager.moveTab(fromPos, toPos)
-                    dropdownTabsAdapter.updateData(tabManager.tabs, tabManager.activeTabIndex)
-                    updateHeaderUI()
-                    return true
-                }
-                return false
-            }
-
-            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
-        })
-        itemTouchHelper.attachToRecyclerView(rvDropdownTabs)
-
-        tabDropdownOverlay.setOnClickListener {
-            hideTabSwitcher()
-        }
-
-        btnDropdownNewTab.setOnClickListener {
-            hideTabSwitcher()
-            newDraft()
-        }
+        manager = TabPage(this, findViewById(R.id.tabDropdownOverlay), recentFilesStore,
+            pick = { openDocumentLauncher.launch(arrayOf("*/*")) },
+            create = { newDraft() }, focus = ::focusForInput)
 
         // Setup Go to line bar (Spec Section 8)
         gotoLineBar = findViewById(R.id.gotoLineBar)
@@ -708,7 +652,7 @@ class MainActivity : AppCompatActivity() {
                 if (isReaderOpen) {
                     closeMarkdownReader(switchToEdit = false)
                 } else if (tabDropdownOverlay.visibility == View.VISIBLE) {
-                    hideTabSwitcher()
+                    manager.back()
                 } else if (gotoLineBar.visibility == View.VISIBLE) {
                     hideGotoLineBar()
                 } else if (isFindBarOpen) {
@@ -804,6 +748,9 @@ class MainActivity : AppCompatActivity() {
                 closeMarkdownReader()
             }
             bindActiveTab(newTab)
+            if (!restoring && !applyingOpen && settingsStore.rememberRecents) {
+                newTab?.uri?.let { recentFilesStore.addRecent(it, newTab.title) }
+            }
             feedback.render()
             if (isFindBarOpen) {
                 requestSearch(currentSearch(), null, selectFirst = false)
@@ -842,7 +789,7 @@ class MainActivity : AppCompatActivity() {
                         tab.close()
                     } else {
                         if (tabManager.tabs.singleOrNull() === initial && !initial.isModified &&
-                            initial.uri == null && initial.document.getUtf16Length() == 0) {
+                            initial.uri == null && !initial.pinned && initial.document.getUtf16Length() == 0) {
                             tabManager.forceCloseTab(initial)
                         }
                         restoringOrder[tab.id] = meta.orderIndex
@@ -923,11 +870,11 @@ class MainActivity : AppCompatActivity() {
                 if (intent.type?.startsWith("text/") == true) {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                     if (sharedText != null) {
-                        val tab = tabManager.createNewTab(
+                        tabManager.createNewTab(
                             title = tabManager.nextUntitledTitle(),
                             initialText = sharedText
                         )
-                        recentFilesStore.addRecent(Uri.parse("text://shared"), tab.title)
+
                         switchToViewMode()
                     } else {
                         val streamUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -968,7 +915,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun sourceAccess(context: Context, uri: Uri): SourceState {
         val state = try {
-            inspectSource(context, uri)
+            DocumentFiles.inspectReadableSource(context, uri)
         } catch (_: Exception) {
             // An inaccessible source must never prevent recovery of private text.
             return SourceState(protected = true)
@@ -1056,6 +1003,7 @@ class MainActivity : AppCompatActivity() {
                 applyingOpen = true
                 try {
                     if (existing != null) {
+                        manager.resolvedAlias(uri)
                         opened.close()
                         if (activate) {
                             tabManager.selectTab(existing)
@@ -1063,22 +1011,34 @@ class MainActivity : AppCompatActivity() {
                         }
                     } else {
                         val single = tabManager.tabs.singleOrNull()
-                        if (activate && single != null && single.uri == null && !single.isModified &&
+                        if (activate && single != null && single.uri == null && !single.pinned && !single.isModified &&
                             single.document.getUtf16Length() == 0) tabManager.forceCloseTab(single)
                         opened.editable = !opened.isReadOnly && !external && !settingsStore.openInViewMode
                         if (activate && external) externalHintTab = opened
+                        if (settingsStore.rememberPosition) {
+                            recentFilesStore.getRecentFiles().find { it.uriString == uri.toString() }?.let {
+                                opened.cursorOffset = (it.cursor ?: 0).coerceIn(0, opened.document.getUtf16Length())
+                                opened.viewport = it.viewport
+                                opened.scrollX = it.scrollX
+                            }
+                        }
                         tabManager.addTab(opened, makeActive = activate)
+                        manager.opened(opened)
                         externalHintTab = null
                         // Binding already applied the mode and scheduled the first-use hint.
                         if (activate && opened.editable) focusForInput(editorView)
-                        recentFilesStore.addRecent(uri, opened.title)
+                        if (settingsStore.rememberRecents) recentFilesStore.addRecent(uri, opened.title)
                     }
                 } finally { applyingOpen = false }
             }.onFailure { error ->
+                if (error is java.util.concurrent.RejectedExecutionException && manager.retryReopen(uri)) {
+                    return@submit
+                }
                 if (requestPermission && uri.scheme == "file" && error.message.orEmpty().contains("Permission denied", true)) {
                     checkStoragePermission { openUriInTab(uri, external, flags, requestPermission = false) }
-                } else fileError("open", error)
+                } else if (!manager.failed(uri)) fileError("open", error)
             }
+            manager.finishReopen(uri)
         }
     }
 
@@ -1157,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }, 1500)
             }
-            recentFilesStore.addRecent(requireNotNull(tab.uri), title)
+            if (settingsStore.rememberRecents) recentFilesStore.addRecent(requireNotNull(tab.uri), title)
             updateTabsUI()
             updateStatusUI()
         }
@@ -1174,6 +1134,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingInput: View? = null
 
     private fun focusForInput(view: View) {
+        if (view === editorView && tabDropdownOverlay.visibility == View.VISIBLE) return
         if (!view.requestFocus()) return
         pendingInput = view
         view.postOnAnimation { showPendingKeyboard() }
@@ -1194,20 +1155,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeTab(tab: Tab) {
+        if (tab === tabManager.activeTab) captureEditorState(tab)
+        if (tab.uri != null && !tab.isModified) {
+            if (settingsStore.rememberPosition && settingsStore.rememberRecents) recentFilesStore.remember(tab)
+            manager.closed(tab)
+        }
         tabManager.forceCloseTab(tab)
-        if (tabManager.tabs.isEmpty()) newDraft()
+        if (tabManager.tabs.isEmpty()) {
+            if (tabDropdownOverlay.visibility == View.VISIBLE) hideTabSwitcher()
+            newDraft()
+        }
         updateDropdownUI()
         updateHeaderUI()
     }
 
-    fun requestCloseTab(tab: Tab) {
-        if (tabManager.checkCloseAction(tab) is CloseAction.CloseSilently) {
+    fun requestCloseTab(tab: Tab, done: () -> Unit = {}) {
+        fun complete() {
             closeTab(tab)
+            done()
+        }
+        if (tabManager.checkCloseAction(tab) is CloseAction.CloseSilently) {
+            complete()
             return
         }
         showConfirmCloseDialog(tab,
-            onSave = { saves.request(tab, saveAs = tab.isReadOnly || tab.sourceMissing) { closeTab(tab) } },
-            onDiscard = { closeTab(tab) })
+            onSave = { saves.request(tab, saveAs = tab.isReadOnly || tab.sourceMissing) { complete() } },
+            onDiscard = { complete() })
     }
 
     fun showConfirmCloseDialog(
@@ -1292,21 +1265,22 @@ class MainActivity : AppCompatActivity() {
         dismissModeHint()
         if (isFindBarOpen) hideFindBar()
         if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
-        updateDropdownUI()
+        pendingInput = null
+        mainEditorContainer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         tabDropdownOverlay.visibility = View.VISIBLE
+        manager.show()
         updateHeaderUI()
     }
 
     fun hideTabSwitcher() {
+        manager.hide()
+        mainEditorContainer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         tabDropdownOverlay.visibility = View.GONE
         updateHeaderUI()
     }
 
     private fun updateDropdownUI() {
-        if (!::tvTabCountHeader.isInitialized || !::dropdownTabsAdapter.isInitialized) return
-        val count = tabManager.tabs.size
-        tvTabCountHeader.text = if (count == 1) "1 tab" else "$count tabs"
-        dropdownTabsAdapter.updateData(tabManager.tabs, tabManager.activeTabIndex)
+        if (::manager.isInitialized) manager.refresh()
     }
 
     internal fun retryRecovery(tab: Tab) {
@@ -2241,6 +2215,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::manager.isInitialized && tabDropdownOverlay.visibility == View.VISIBLE) {
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN) {
+                manager.back()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (isReaderOpen) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (event.isCtrlPressed) {
@@ -2263,10 +2244,6 @@ class MainActivity : AppCompatActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    if (tabDropdownOverlay.visibility == View.VISIBLE) {
-                        hideTabSwitcher()
-                        return true
-                    }
                     if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) {
                         hideGotoLineBar()
                         return true
@@ -2390,6 +2367,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         editorView.hideSelectionActionMode()
         cancelSearch()
+        manager.dispose()
         searchWorker.close()
         sourceDialog?.dismiss()
         reloadError?.dismiss()
@@ -2422,7 +2400,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleModeHint(tab: Tab, external: Boolean) {
-        if (tab.isReadOnly) return
+        if (tab.isReadOnly || tabDropdownOverlay.visibility == View.VISIBLE) return
         val edit = external && !editorView.isEditable && !settingsStore.hasShownEditHint
         val reader = isMarkdownEligible(tab.title) && !settingsStore.hasShownMarkdownHint
         if (!edit && !reader) return

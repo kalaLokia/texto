@@ -241,7 +241,7 @@ class EditorTabsInstrumentedTest {
             assertEquals(android.view.View.VISIBLE, overlay.visibility)
 
             val tvHeader = activity.findViewById<TextView>(R.id.tvTabCountHeader)
-            assertEquals("1 tab", tvHeader.text.toString())
+            assertEquals("1", tvHeader.text.toString())
 
             val btnNewTab = activity.findViewById<View>(R.id.btnDropdownNewTab)
             assertNotNull(btnNewTab)

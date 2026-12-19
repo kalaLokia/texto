@@ -258,7 +258,11 @@ class EditorSettingsInstrumentedTest {
                 } finally {
                     instrumentation.removeMonitor(monitor)
                 }
-                instrumentation.waitForIdleSync()
+                // The main queue can be idle before Android resumes the editor.
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+                while (main.state != androidx.lifecycle.Lifecycle.State.RESUMED &&
+                    android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(10)
+                assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, main.state)
                 main.onActivity { a ->
                     assertEquals(wrap, a.editorView.wordWrap)
                     assertEquals(numbers, a.editorView.showLineNumbers)

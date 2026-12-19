@@ -108,3 +108,53 @@ The disposable Pixel 9a emulator ran API 37, ARM64, 16 KiB pages and 60 Hz. Valu
 Scrolling covered 360 intervals per mode. The p95 interval was 16.67 ms in each. Three unwrapped and five wrapped intervals exceeded 20 ms. First draw does not imply that colors have finished rendering.
 
 These measurements cover local files on one emulator. API 26 and 35, x86_64 execution, physical devices, 120 Hz and remote provider throughput were outside this run. A process killed before draft publication can lose recent edits. A provider failure during transfer can leave a partial destination. Long regex calls and very long lexer lines can delay cancellation.
+
+### Tab manager and recent files
+
+Use a disposable AVD. `TabPageTest` clears history and private drafts. Run the
+normal suite first. For the larger workload, install the optimized build and run
+
+```sh
+adb -s "$SERIAL" shell am instrument -w -e largeFiles true \
+  -e class xyz.kalalokia.texto.TabPageTest#managerFirstDraw \
+  xyz.kalalokia.texto.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$SERIAL" logcat -d -s TextoTabs:I
+```
+
+Start in List mode at 60 Hz. The fixture opens 20 tabs including a 100 MB
+local document and populates 20 recent entries. Discard the first sample of
+each workload. Opening measures dispatch through the first pre-draw with rows.
+Scroll and grip drag record Choreographer intervals over 360 frames per run.
+The grip test checks that the model order actually changes. The late count
+uses 25 ms at 60 Hz. These are app timings and exclude physical presentation.
+
+Manually repeat with Grid and Gboard open and closed. Search for duplicate
+names and parent paths. Use Back to return to the same section. Compare an
+explicit pinned selection against Close others and Close saved tabs. Cancel
+mid-review and verify the remaining tabs. Remove and undo a recent entry,
+then clear history and verify open documents and recovery survive.
+
+#### Phase 4 measurements
+
+Base and rollback point `b0a37b1`. The working tree on
+`codex/redesign-phase-4-tabs` was tested on a disposable Pixel 9a API 37
+ARM64 emulator at 60 Hz. The debug APK used optimized Rust. The packaged
+ARM64 library matched the stripped release artifact. The old dropdown has
+no equivalent combined workload, so these results establish a new baseline.
+
+| Workload | Five measured runs after warm-up | Result |
+| --- | --- | --- |
+| First list pre-draw | 19.152, 14.181, 17.095, 13.597, 16.291 ms | Median 16.291 ms against 100 ms |
+| List scrolling | 1,800 intervals | p95 and maximum 16.666 ms, none over 25 ms |
+| Grip reorder | 1,800 intervals | p95 and maximum 16.666 ms, none over 25 ms |
+
+The first opening before warm-up took 26.087 ms. Physical devices, 120 Hz
+and remote document providers still require separate verification. Older
+builds can read the original draft and history fields but may drop pin and
+reading position metadata when rewriting those records.
+
+The final candidate passed 23 JVM and 190 emulator tests. Lint reported
+0 errors and 245 warnings. The first full run caught equal-timestamp
+Recents ordering on Undo and a Settings assertion before resume. Both
+checks passed on the rerun. Manual checks included opening from Gboard,
+creating a draft, pinning, selection, Grid, Recents, search, clear and Back.

@@ -120,6 +120,22 @@ internal object DocumentFiles {
         }
     }
 
+    /** Empty query results are ambiguous for stream providers. Never probe with a write. */
+    fun inspectReadableSource(context: Context, uri: Uri): SourceState {
+        val state = inspectSource(context, uri)
+        if (!state.emptyCursor) return state
+        return try {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Provider returned no input")
+            input.use { it.read() } // EOF is also a valid, readable document.
+            state.copy(missing = false)
+        } catch (_: java.io.FileNotFoundException) {
+            state
+        } catch (_: SecurityException) {
+            SourceState(protected = true)
+        }
+    }
+
     /** A reload must not silently replace writable edits with a newly protected buffer. */
     fun stageReload(
         context: Context, uri: Uri, encoding: String?, wasReadOnly: Boolean
@@ -152,7 +168,7 @@ internal object DocumentFiles {
         copySource: Uri?
     ): SourceVersion? {
         fun checkDestination(initial: SourceVersion? = null): SourceVersion? {
-            val state = inspectSource(context, uri)
+            val state = if (original) inspectReadableSource(context, uri) else inspectSource(context, uri)
             val version = state.version
             // The original may have been replaced since open. Also protect its current
             // identity when a picker returns an alias (for example a symlink).
@@ -164,6 +180,9 @@ internal object DocumentFiles {
             val changed = version != null && initial?.differs(version) == true
             if (original) {
                 if (state.missing) throw SourceConflict(state)
+                if (state.emptyCursor && (expected != null || initial != null)) {
+                    throw IOException("Source metadata became unavailable. Retry or save a copy.")
+                }
                 if (state.protected || !hasWriteAccess(context, uri)) {
                     throw SourceConflict(state.copy(protected = true))
                 }

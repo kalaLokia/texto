@@ -31,4 +31,11 @@
     <item type="id" name="categoryAbout" />
     <item type="id" name="rowReaderTheme" />
     <item type="id" name="tvReaderThemeValue" />
+    <item type="id" name="switchGrid" />
+    <item type="id" name="switchPositions" />
+    <item type="id" name="switchHistory" />
+    <item type="id" name="clearHistory" />
+    <item type="id" name="tvTabCountHeader" />
+    <item type="id" name="btnDropdownNewTab" />
+    <item type="id" name="rvDropdownTabs" />
 </resources>

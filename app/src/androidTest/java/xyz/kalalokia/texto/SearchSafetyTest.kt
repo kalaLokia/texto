@@ -176,18 +176,23 @@ class SearchSafetyTest {
                     }
                     Log.i("SearchBench", "ui size=$size run=$run call=$call total=$total")
                 }
-                scenario.onActivity {
-                    assertTrue(it.editorView.isEditable)
-                    it.findViewById<EditText>(R.id.etFindQuery).setText("xxx")
-                    it.findViewById<EditText>(R.id.etReplaceQuery).setText("z")
-                    it.replaceAllMatches()
+                lateinit var edit: java.util.concurrent.FutureTask<Unit>
+                scenario.onActivity { activity ->
+                    assertTrue(activity.editorView.isEditable)
+                    activity.findViewById<EditText>(R.id.etFindQuery).setText("xxx")
+                    activity.findViewById<EditText>(R.id.etReplaceQuery).setText("z")
+                    activity.replaceAllMatches()
+                    // Queue behind snapshot dispatch before its worker can enqueue publication.
+                    // A second onActivity call can wait until even the follow-up search starts.
+                    edit = java.util.concurrent.FutureTask {
+                        assertTrue(activity.searchPending)
+                        activity.tabManager.activeTab!!.document.insert(0, "!")
+                        activity.editorView.onTextOrSelectionChanged()
+                        Unit
+                    }
+                    activity.editorView.post(edit)
                 }
-                if (large) SystemClock.sleep(30)
-                scenario.onActivity {
-                    assertTrue(it.searchPending)
-                    it.tabManager.activeTab!!.document.insert(0, "!")
-                    it.editorView.onTextOrSelectionChanged()
-                }
+                edit.get(5, TimeUnit.SECONDS)
                 scenario.awaitSearch()
                 scenario.onActivity {
                     val doc = it.tabManager.activeTab!!.document

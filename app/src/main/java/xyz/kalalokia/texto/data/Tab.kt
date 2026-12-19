@@ -20,6 +20,7 @@ data class Tab(
     var selectionAnchor: Int? = null,
     var viewport: ViewportAnchor? = null
 ) {
+    var pinned = false
     internal var sourceVersion: SourceVersion? = null
     internal var saving = false
     internal var saved = false

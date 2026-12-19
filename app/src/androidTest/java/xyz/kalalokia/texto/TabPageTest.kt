@@ -1,0 +1,334 @@
+package xyz.kalalokia.texto
+
+import android.net.Uri
+import java.io.File
+import android.view.View
+import android.widget.EditText
+import androidx.core.view.descendants
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.*
+import org.junit.Assert.*
+import xyz.kalalokia.texto.data.*
+import xyz.kalalokia.texto.ui.MainActivity
+
+class TabPageTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val history = RecentFilesStore(context)
+
+    @Before fun reset() {
+        DraftStore(context).clearAllDrafts()
+        history.clear()
+    }
+
+    @After fun cleanup() = history.clear()
+
+    @Test fun removeUndoAndClearKeepDocuments() {
+        val model = TabManager()
+        try {
+            val tab = model.createNewTab("same", "example", Uri.parse("file:///a/same"))
+            tab.cursorOffset = 4
+            tab.viewport = ViewportAnchor(0, 2f, .5f)
+            repeat(22) { history.addRecent(Uri.parse("file:///$it"), "same") }
+            history.addRecent(tab.uri!!, tab.title)
+            history.remember(tab)
+            val entries = history.getRecentFiles()
+            assertEquals(20, entries.size)
+            val undo = checkNotNull(history.remove(entries.first()))
+            assertEquals(19, history.getRecentFiles().size)
+            undo()
+            assertEquals(entries, history.getRecentFiles())
+            assertEquals(tab.viewport, entries.first().viewport)
+            assertEquals(4, entries.first().cursor)
+            history.clear()
+            assertEquals("example", tab.document.getTextSlice(0, 7))
+        } finally { model.closeAllTabs() }
+    }
+
+    @Test fun pinsAndBatchRecheck() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                val model = a.tabManager
+                val first = model.createNewTab("first", uri = Uri.parse("file:///first"))
+                val pin = model.createNewTab("pin", uri = Uri.parse("file:///pin"))
+                val changed = model.createNewTab("changed", uri = Uri.parse("file:///changed"))
+                model.setPinned(setOf(pin.id), true)
+                model.setPinned(setOf(pin.id, first.id), true)
+                assertEquals(listOf(pin, first), model.tabs.take(2))
+                assertFalse(model.moveTab(1, 2))
+                assertSame(changed, model.activeTab)
+                model.setPinned(setOf(first.id), false)
+                a.showTabSwitcher()
+                a.manager.batch(listOf(first, pin, changed), savedOnly = true)
+                changed.document.insert(0, "new edit")
+            }
+            Thread.sleep(250)
+            s.onActivity { a ->
+                val model = a.tabManager
+                assertEquals(listOf("pin", "Untitled", "changed"), model.tabs.map { it.title })
+                a.manager.batch(listOf(model.tabs.first()))
+                assertEquals("Untitled", model.tabs.first().title)
+                assertTrue(model.activeTab!!.isModified)
+            }
+        }
+    }
+
+    @Test fun searchAndBackKeepTabAndSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                val original = a.tabManager.activeTab
+                history.addRecent(Uri.parse("file:///a/one.txt"), "one.txt")
+                history.addRecent(Uri.parse("file:///b/one.txt"), "one.txt")
+                a.showTabSwitcher()
+                a.manager.search()
+                val overlay = a.findViewById<android.view.ViewGroup>(R.id.tabDropdownOverlay)
+                overlay.descendants.filterIsInstance<EditText>().single().setText("/b/")
+                assertEquals(2, a.findViewById<RecyclerView>(R.id.rvDropdownTabs).adapter!!.itemCount)
+                a.onBackPressedDispatcher.onBackPressed()
+                assertFalse(a.manager.searching)
+                a.manager.select(original)
+                a.onBackPressedDispatcher.onBackPressed()
+                assertFalse(a.manager.selecting)
+                assertEquals(View.VISIBLE, overlay.visibility)
+                a.onBackPressedDispatcher.onBackPressed()
+                assertEquals(View.GONE, overlay.visibility)
+                assertSame(original, a.tabManager.activeTab)
+            }
+        }
+    }
+    @Test fun managerFirstDraw() {
+        val large = InstrumentationRegistry.getArguments().getString("largeFiles") == "true"
+        val file = java.io.File(context.cacheDir, "manager.txt")
+        val block = ("x".repeat(999) + "\n").repeat(1000).toByteArray()
+        try {
+            file.outputStream().use { output -> repeat(if (large) 100 else 1) { output.write(block) } }
+            repeat(20) { history.addRecent(Uri.parse("file:///folder$it/test.txt"), "test.txt") }
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                s.awaitFileTasks()
+                s.onActivity { a ->
+                    repeat(18) { a.tabManager.createNewTab("Note $it") }
+                    a.openUriInTab(Uri.fromFile(file))
+                }
+                s.awaitFileTasks()
+                repeat(if (large) 6 else 1) {
+                    val done = java.util.concurrent.CountDownLatch(1)
+                    s.onActivity { a ->
+                        assertEquals(20, a.tabManager.tabs.size)
+                        val view = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                        val start = System.nanoTime()
+                        view.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                            override fun onPreDraw(): Boolean {
+                                if (view.childCount > 0) {
+                                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                                    android.util.Log.i("TextoTabs", "manager pre-draw us=" + (System.nanoTime() - start) / 1000)
+                                    done.countDown()
+                                }
+                                return true
+                            }
+                        })
+                        a.showTabSwitcher()
+                    }
+                    assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    s.onActivity { it.hideTabSwitcher() }
+                    instrumentation.waitForIdleSync()
+                }
+                if (large) {
+                    s.onActivity { it.showTabSwitcher() }
+                    instrumentation.waitForIdleSync()
+                    for (drag in listOf(false, true)) repeat(6) { measureFrames(s, drag) }
+                }
+            }
+        } finally {
+            DraftStore(context).clearAllDrafts()
+            file.delete()
+        }
+    }
+    private fun click(id: Int) {
+        instrumentation.runOnMainSync {
+            android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .mapNotNull { it.findViewById<View>(id) }.single().performClick()
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun reviewStopsAtCancellationAndFailedSave() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                val model = a.tabManager
+                model.createNewTab("failure", "base", Uri.fromFile(context.cacheDir)).document.insert(0, "edit")
+                model.createNewTab("later", uri = Uri.parse("file:///later"))
+                a.showTabSwitcher()
+                a.manager.batch(model.tabs.toList())
+            }
+            click(android.R.id.button1)
+            Thread.sleep(150)
+            click(R.id.btnConfirmCancel)
+            s.onActivity { a ->
+                assertEquals(listOf("failure", "later"), a.tabManager.tabs.map { it.title })
+                a.manager.batch(a.tabManager.tabs.toList())
+            }
+            click(android.R.id.button1)
+            click(R.id.btnConfirmPrimary)
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                assertEquals(listOf("failure", "later"), a.tabManager.tabs.map { it.title })
+                assertTrue(a.tabManager.tabs.first().isModified)
+            }
+        }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun discardedEditsStayDiscardedAndMissingFileCanBeRemoved() {
+        val file = java.io.File.createTempFile("recent", ".txt", context.cacheDir)
+        file.writeText("source")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                s.awaitFileTasks()
+                s.onActivity { it.openUriInTab(Uri.fromFile(file)) }
+                s.awaitFileTasks()
+                s.onActivity { a ->
+                    a.tabManager.activeTab!!.document.insert(0, "discard")
+                    a.showTabSwitcher()
+                    a.requestCloseTab(a.tabManager.activeTab!!)
+                }
+                click(R.id.btnConfirmDiscard)
+                s.onActivity { a ->
+                    assertNull(a.tabManager.activeTab!!.uri)
+                    assertTrue(a.tabManager.activeTab!!.editable)
+                    a.manager.open(history.getRecentFiles().single())
+                }
+                s.awaitFileTasks()
+                s.onActivity { a ->
+                    assertEquals("source", a.tabManager.activeTab!!.document.getLine(0))
+                    a.requestCloseTab(a.tabManager.activeTab!!)
+                }
+                file.delete()
+                s.onActivity { it.manager.open(history.getRecentFiles().single()) }
+                s.awaitFileTasks()
+                click(android.R.id.button3)
+                assertTrue(history.getRecentFiles().isEmpty())
+            }
+        } finally { file.delete() }
+    }
+    private fun measureFrames(s: ActivityScenario<MainActivity>, drag: Boolean) {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val times = mutableListOf<Long>()
+        var reordered = false
+        s.onActivity { a ->
+            val view = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+            val original = a.tabManager.tabs.map { it.id }
+            val start = android.os.SystemClock.uptimeMillis()
+            val clock = android.view.Choreographer.getInstance()
+            val first = view.getChildAt(2)
+            val y = first.top + a.manager.dp(24).toFloat()
+            val x = a.manager.dp(24).toFloat()
+            fun touch(action: Int, offset: Float) {
+                val event = android.view.MotionEvent.obtain(start, android.os.SystemClock.uptimeMillis(),
+                    action, x, y + offset, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            if (drag) touch(android.view.MotionEvent.ACTION_DOWN, 0f)
+            var direction = -1
+            clock.postFrameCallback(object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(time: Long) {
+                    times.add(time)
+                    if (drag) {
+                        val delta = kotlin.math.sin(times.size * Math.PI / 45) * first.height * 1.4
+                        touch(android.view.MotionEvent.ACTION_MOVE, delta.toFloat())
+                        if (a.tabManager.tabs.map { it.id } != original) reordered = true
+                    } else {
+                        if (!view.canScrollVertically(direction)) direction *= -1
+                        view.scrollBy(0, direction * a.manager.dp(8))
+                    }
+                    if (times.size <= 360) clock.postFrameCallback(this)
+                    else {
+                        if (drag) touch(android.view.MotionEvent.ACTION_UP, 0f)
+                        done.countDown()
+                    }
+                }
+            })
+        }
+        assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        if (drag) assertTrue("Grip did not reorder tabs", reordered)
+        val intervals = times.zipWithNext { a, b -> (b - a) / 1000 }.sorted()
+        android.util.Log.i("TextoTabs", "drag=$drag p95us=${intervals[341]} maxus=${intervals.last()} late=${intervals.count { it > 25000 }}")
+    }
+    @Test fun gridShowsBoundedPreviewAndDragOrderMatchesHeader() {
+        val settings = SettingsStore(context)
+        val previous = settings.gridTabs
+        try {
+            settings.gridTabs = true
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                s.awaitFileTasks()
+                val content = "long".repeat(500)
+                s.onActivity { a ->
+                    a.tabManager.createNewTab("Preview", content)
+                    a.showTabSwitcher()
+                }
+                instrumentation.waitForIdleSync()
+                s.onActivity { a ->
+                    val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                    assertEquals(2, (list.layoutManager as androidx.recyclerview.widget.GridLayoutManager).spanCount)
+                    assertTrue(list.descendants.filterIsInstance<android.widget.TextView>().any {
+                        it.text.toString() == content.take(160)
+                    })
+                    assertTrue(a.tabManager.moveTab(1, 0))
+                    assertEquals(0, a.tabManager.activeTabIndex)
+                    a.hideTabSwitcher()
+                    a.tabManager.nextTab()
+                    assertEquals("Untitled", a.tabManager.activeTab!!.title)
+                }
+            }
+        } finally { settings.gridTabs = previous }
+    }
+    @Test fun undoLargeBatchWaitsForBusyFileWorkerAndRestoresOrder() {
+        val files = List(36) { File.createTempFile("undo-$it", ".txt", context.cacheDir) }
+        val release = java.util.concurrent.CountDownLatch(1)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                s.awaitFileTasks()
+                s.onActivity { a ->
+                    a.editorView.insertTextAtCursor("keep")
+                    val targets = files.map { a.tabManager.createNewTab(it.name, uri = Uri.fromFile(it)) }
+                    a.tabManager.setPinned(targets.take(3).map { it.id }.toSet(), true)
+                    a.showTabSwitcher()
+                    a.manager.batch(targets)
+                }
+                fun await(condition: (MainActivity) -> Boolean) {
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 15000
+                    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                        var ready = false
+                        s.onActivity { ready = condition(it) }
+                        if (ready) return
+                        android.os.SystemClock.sleep(20)
+                    }
+                    fail("Timed out waiting for batch")
+                }
+                val action = com.google.android.material.R.id.snackbar_action
+                await { it.findViewById<View>(action)?.isShown == true }
+                s.onActivity { a ->
+                    a.fileTasks.submit(work = { release.await(10, java.util.concurrent.TimeUnit.SECONDS) }) {}
+                    assertTrue(a.findViewById<View>(action).performClick())
+                    assertEquals(2, a.fileTasks.pending)
+                }
+                release.countDown()
+                await { it.tabManager.tabs.size == files.size + 1 }
+                s.onActivity { a ->
+                    assertEquals(files.map { Uri.fromFile(it) }, a.tabManager.tabs.mapNotNull { it.uri })
+                    assertEquals(3, a.tabManager.tabs.takeWhile { it.pinned }.size)
+                    assertEquals("keep", a.tabManager.tabs[3].document.getLine(0))
+                }
+            }
+        } finally {
+            release.countDown()
+            files.forEach { it.delete() }
+        }
+    }
+}

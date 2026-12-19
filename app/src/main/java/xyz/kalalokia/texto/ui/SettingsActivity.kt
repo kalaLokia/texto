@@ -127,12 +127,27 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             Category.TABS -> {
-                group { toggle(R.id.switchTabStrip, R.string.show_tab_strip, settingsStore::tabStripEnabled) }
+                group {
+                    toggle(R.id.switchTabStrip, R.string.show_tab_strip, settingsStore::tabStripEnabled)
+                    toggle(R.id.switchGrid, R.string.grid_tabs, settingsStore::gridTabs)
+                }
                 note(R.string.swipe_tip)
             }
             Category.FILES -> {
                 group { toggle(R.id.switchOpenInViewMode, R.string.open_in_view, settingsStore::openInViewMode) }
                 note(R.string.open_explanation)
+                group {
+                    toggle(R.id.switchPositions, R.string.remember_positions, settingsStore::rememberPosition)
+                    toggle(R.id.switchHistory, R.string.remember_history, settingsStore::rememberRecents)
+                    row(R.id.clearHistory, R.string.clear_history) {
+                        val history = xyz.kalalokia.texto.data.RecentFilesStore(this@SettingsActivity)
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle("Clear history (${history.getRecentFiles().size})?")
+                            .setMessage("Remove recent files and positions. Source files, open tabs and private drafts are unaffected.")
+                            .setPositiveButton("Clear") { _, _ -> history.clear() }
+                            .setNegativeButton("Cancel", null).show()
+                    }
+                }
                 heading(R.string.private_drafts)
                 note(R.string.draft_explanation)
             }

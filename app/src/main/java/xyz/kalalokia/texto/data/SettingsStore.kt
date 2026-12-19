@@ -156,6 +156,18 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var gridTabs: Boolean
+        get() = storage.getBoolean("gridTabs", false)
+        set(value) = storage.putBoolean("gridTabs", value)
+
+    var rememberPosition: Boolean
+        get() = storage.getBoolean("rememberPosition", true)
+        set(value) = storage.putBoolean("rememberPosition", value)
+
+    var rememberRecents: Boolean
+        get() = storage.getBoolean("rememberRecents", true)
+        set(value) = storage.putBoolean("rememberRecents", value)
+
     var tabStripEnabled: Boolean
         get() = storage.getBoolean(KEY_TAB_STRIP_ENABLED, true)
         set(value) {

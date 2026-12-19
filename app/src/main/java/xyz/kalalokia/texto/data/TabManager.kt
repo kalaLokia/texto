@@ -82,8 +82,17 @@ class TabManager(
         return selectTab(prevIdx)
     }
 
+    fun setPinned(ids: Set<String>, pinned: Boolean) {
+        val active = activeTab
+        _tabs.filter { it.id in ids }.forEach { it.pinned = pinned }
+        _tabs.sortByDescending { it.pinned }
+        activeTabIndex = _tabs.indexOfFirst { it === active }
+        onTabsChangedListener?.invoke()
+    }
+
     fun moveTab(fromIndex: Int, toIndex: Int): Boolean {
         if (fromIndex !in _tabs.indices || toIndex !in _tabs.indices || fromIndex == toIndex) return false
+        if (_tabs[fromIndex].pinned != _tabs[toIndex].pinned) return false
         val tab = _tabs.removeAt(fromIndex)
         _tabs.add(toIndex, tab)
         if (activeTabIndex == fromIndex) {

@@ -33,7 +33,8 @@ internal data class DraftMetadata(
     val editable: Boolean,
     val selectionAnchor: Int,
     val viewport: ViewportAnchor?,
-    val sourceVersion: SourceVersion?
+    val sourceVersion: SourceVersion?,
+    val pinned: Boolean = false
 ) {
     fun encode(content: String, textPublishedAt: Long?) = JSONObject().apply {
         put("id", id)
@@ -52,6 +53,7 @@ internal data class DraftMetadata(
         put("style", style)
         put("language", language)
         put("editable", editable)
+        put("pinned", pinned)
         put("selectionAnchor", selectionAnchor)
         viewport?.let {
             put("topLine", it.line)
@@ -78,7 +80,7 @@ internal data class DraftMetadata(
                 json.optInt("topLine"), json.optDouble("topColumn", 0.0).toFloat(),
                 json.optDouble("rowFraction", 0.0).toFloat()
             ) else null,
-            json.optJSONObject("sourceVersion")?.let { SourceVersion.decode(it) }
+            json.optJSONObject("sourceVersion")?.let { SourceVersion.decode(it) }, json.optBoolean("pinned")
         )
     }
 }
@@ -171,7 +173,7 @@ class DraftStore internal constructor(
         val state = State(Version(doc.generation, doc.getRevision()), DraftMetadata(
             tab.id, tab.title, tab.uri?.toString(), tab.cursorOffset, tab.scrollY, tab.scrollX,
             tab.isModified, tab.isReadOnly, orderIndex, active, doc.getEncoding(), ending, doc.fileStyle, doc.getLanguage(),
-            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport, tab.sourceVersion
+            tab.editable, tab.selectionAnchor ?: tab.cursorOffset, tab.viewport, tab.sourceVersion, tab.pinned
         ))
         synchronized(slots) {
             val slot = slots.getOrPut(tab.id) { Slot() }
@@ -335,7 +337,7 @@ class DraftStore internal constructor(
                 }
                 accept(meta, Tab(meta.id, doc, meta.title, meta.uriString?.let(android.net.Uri::parse),
                     meta.cursorOffset, meta.scrollY, meta.scrollX, meta.isReadOnly,
-                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport).also { it.sourceVersion = meta.sourceVersion })
+                    meta.editable && !meta.isReadOnly, meta.selectionAnchor, meta.viewport).also { it.sourceVersion = meta.sourceVersion; it.pinned = meta.pinned })
                 owned = null
             } catch (error: Exception) {
                 Log.w("DraftStore", "Could not restore draft", error)

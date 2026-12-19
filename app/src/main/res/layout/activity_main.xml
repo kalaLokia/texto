@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/page_background"
-    android:orientation="vertical">
+    android:background="@color/page_background">
 
     <!-- Main Editor Container (replaces with Reader when open) -->
     <LinearLayout
@@ -153,7 +152,7 @@
 
     </LinearLayout>
 
-    <!-- Canvas Editor View & Top Dropdown Container -->
+    <!-- Canvas editor -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -163,104 +162,6 @@
             android:id="@+id/editorView"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
-
-        <!-- Tab Dropdown Panel Overlay (Spec Section 3: 50% scrim, slides down from top) -->
-        <FrameLayout
-            android:id="@+id/tabDropdownOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/scrim_popup"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/tabDropdownPanel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_dropdown_panel"
-                android:clickable="true"
-                android:focusable="true"
-                android:elevation="8dp"
-                android:orientation="vertical">
-
-                <!-- Header: count left, drag to reorder right, NO X button -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
-
-                    <TextView
-                        android:id="@+id/tvTabCountHeader"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:text="1 tab" />
-
-                    <TextView
-                        android:id="@+id/tvDragHint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/text_muted"
-                        android:textSize="12sp"
-                        android:text="Drag to reorder" />
-
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/outline" />
-
-                <!-- Tabs Recycler List -->
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvDropdownTabs"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:overScrollMode="never" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/outline" />
-
-                <!-- Last row: + New tab (Spec Section 3: accent text & icon) -->
-                <LinearLayout
-                    android:id="@+id/btnDropdownNewTab"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="16dp"
-                    android:background="?attr/selectableItemBackground">
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:src="@drawable/ic_plus"
-                        app:tint="@color/accent"
-                        android:layout_marginEnd="10dp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/accent"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:text="+ New tab" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-        </FrameLayout>
 
     </FrameLayout>
 
@@ -466,4 +367,10 @@
 
     </LinearLayout>
 
-</LinearLayout>
+    <FrameLayout
+        android:id="@+id/tabDropdownOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:visibility="gone" />
+</FrameLayout>
