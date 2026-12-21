@@ -2,6 +2,9 @@ package xyz.kalalokia.texto
 
 import android.content.Intent
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.descendants
 import android.widget.EditText
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -9,6 +12,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import xyz.kalalokia.texto.data.ReaderPreferences
+import xyz.kalalokia.texto.data.ReaderSpacing
+import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.data.CloseAction
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.ui.MainActivity
@@ -92,7 +98,7 @@ class ReleaseReadinessTest {
             while (!rendered && SystemClock.elapsedRealtime() < deadline) {
                 val done = CountDownLatch(1)
                 scenario.onActivity { a ->
-                    val view = a.readerWebView!!
+                    val view = a.readerWebView ?: run { done.countDown(); return@onActivity }
                     assertTrue(view.settings.blockNetworkLoads)
                     if (view.settings.javaScriptEnabled && view.progress == 100) {
                         view.evaluateJavascript("""
@@ -100,7 +106,8 @@ class ReleaseReadinessTest {
                             document.querySelectorAll('.diagram-error-msg').length === 1 &&
                             document.querySelectorAll('svg').length === 1 &&
                             !document.querySelector('svg .error-text') &&
-                            document.body.innerText.includes('invalid diagram') &&
+                            !document.querySelector('.diagram-error details').open &&
+                            document.querySelector('.diagram-error pre').textContent.includes('invalid diagram') &&
                             document.body.innerText.includes('Last paragraph')
                         """.trimIndent()) {
                             rendered = it == "true"
@@ -112,18 +119,115 @@ class ReleaseReadinessTest {
                 if (!rendered) SystemClock.sleep(75)
             }
             assertTrue("Expected an offline SVG and a readable diagram error", rendered)
+            val controls = java.util.concurrent.CompletableFuture<String>()
             scenario.onActivity { a ->
+                a.readerWebView!!.evaluateJavascript("""
+                    (() => {
+                        const svg = document.querySelector('pre.mermaid svg');
+                        const buttons = document.querySelectorAll('.diagram button');
+                        const width = svg.getBoundingClientRect().width;
+                        buttons[2].click();
+                        if (svg.getBoundingClientRect().width <= width) return 'zoom in';
+                        buttons[1].click();
+                        if (svg.getBoundingClientRect().width !== width) return 'reset';
+                        buttons[0].click();
+                        if (svg.getBoundingClientRect().width >= width) return 'zoom out';
+                        const source = document.querySelector('.diagram-error details');
+                        source.querySelector('summary').click();
+                        if (!source.open || source.querySelector('pre').textContent !== 'invalid diagram\n') return 'source';
+                        source.querySelector('summary').click();
+                        return !source.open && svg.isConnected && document.body.scrollWidth <= innerWidth;
+                    })()
+                """.trimIndent()) { controls.complete(it) }
+            }
+            assertEquals("true", controls.get(5, TimeUnit.SECONDS))
+            scenario.onActivity { a ->
+                val source = a.tabManager.activeTab!!
+                val page = a.readerWebView!!
                 a.closeMarkdownReader()
-                assertEquals(text, a.editorView.document!!.getTextSlice(0, text.length))
+                a.openMarkdownReader()
+                assertSame(page, a.readerWebView)
+                assertTrue(a.findViewById<View>(R.id.btnReaderFind).isEnabled)
+                a.findViewById<View>(R.id.btnReaderContents).performClick()
+                a.btnReaderClose.performClick()
+                assertTrue(a.readerWebView!!.settings.javaScriptEnabled)
+                a.findViewById<View>(R.id.btnReaderFind).performClick()
+                val header = a.readerBar as ViewGroup
+                header.descendants.filterIsInstance<EditText>().single().setText("paragraph")
+                val other = a.tabManager.createNewTab("other.md", "No headings")
+                assertFalse(a.isReaderOpen)
+                assertSame(other.document, a.editorView.document)
+                assertFalse(header.descendants.any { it is EditText })
+                a.openMarkdownReader()
+                assertFalse(a.findViewById<View>(R.id.btnReaderContents).isShown)
+                a.closeMarkdownReader()
+                assertEquals(text, source.document.getTextSlice(0, text.length))
             }
         }
     }
 
-    @Test fun readerRejectsOneByteOverLimitWithoutChangingText() {
+    @Test fun cachedReaderTracksEachAppearancePreferenceIndependently() {
+        val settings = SettingsStore(context)
+        val original = settings.readerPreferences
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.tabManager.createNewTab("style.md", "~~~text\n" + "x".repeat(500) + "\n~~~")
+                }
+                fun checkPage(prefs: ReaderPreferences) {
+                    settings.readerPreferences = prefs
+                    scenario.onActivity { it.openMarkdownReader() }
+                    val deadline = SystemClock.elapsedRealtime() + 8000
+                    var ready = false
+                    while (!ready && SystemClock.elapsedRealtime() < deadline) {
+                        scenario.onActivity { ready = it.findViewById<View>(R.id.btnReaderFind).isEnabled }
+                        if (!ready) SystemClock.sleep(40)
+                    }
+                    assertTrue(ready)
+                    val result = java.util.concurrent.CompletableFuture<String>()
+                    scenario.onActivity { a ->
+                        val page = a.readerWebView!!
+                        assertFalse(page.settings.javaScriptEnabled)
+                        page.settings.javaScriptEnabled = true
+                        page.evaluateJavascript("""
+                            (() => {
+                                const style = getComputedStyle(document.body);
+                                const code = document.querySelector('.code pre');
+                                return parseFloat(style.fontSize) === ${prefs.size} &&
+                                    Math.abs(parseFloat(style.lineHeight) / parseFloat(style.fontSize) - ${prefs.spacing.multiplier}) < .01 &&
+                                    (style.backgroundColor === 'rgb(0, 0, 0)') === ${prefs.theme == "amoled"} &&
+                                    (code.scrollWidth <= code.clientWidth) === ${prefs.wrap} &&
+                                    code.textContent.trim().length === 500;
+                            })()
+                        """.trimIndent()) { result.complete(it) }
+                        page.settings.javaScriptEnabled = false
+                    }
+                    assertEquals(prefs.toString(), "true", result.get(5, TimeUnit.SECONDS))
+                    scenario.onActivity { it.closeMarkdownReader() }
+                }
+                val prefs = ReaderPreferences("light")
+                checkPage(prefs)
+                checkPage(prefs.copy(wrap = true))
+                checkPage(prefs.copy(wrap = true, spacing = ReaderSpacing.COMPACT))
+                checkPage(prefs.copy(wrap = true, spacing = ReaderSpacing.COMPACT, size = 21))
+                checkPage(ReaderPreferences("amoled", 21, ReaderSpacing.COMPACT, true))
+            }
+        } finally {
+            settings.readerPreferences = original
+        }
+    }
+
+    @Test fun readerAcceptsExactlyFiveMiBAndRejectsOneMoreByte() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
             scenario.onActivity { a ->
-                val tab = a.tabManager.createNewTab("large.md", ("a".repeat(1023) + "\n").repeat(5120) + "!")
+                val tab = a.tabManager.createNewTab("large.md", ("a".repeat(1023) + "\n").repeat(5120))
+                assertEquals(5L * 1024 * 1024, tab.document.getByteLength())
+                a.openMarkdownReader()
+                assertTrue(a.isReaderOpen)
+                a.closeMarkdownReader()
+                tab.document.insert(tab.document.getUtf16Length(), "!")
                 assertEquals(5L * 1024 * 1024 + 1, tab.document.getByteLength())
                 a.openMarkdownReader()
                 assertFalse(a.isReaderOpen)

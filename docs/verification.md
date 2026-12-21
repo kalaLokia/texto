@@ -283,3 +283,34 @@ matches and exclude user decision time.
 The original EOF median was 146 ms. The new median was 9.6% higher and
 below the 200 ms target. Publication measures the revision-checked swap.
 The subsequent Find refresh and editor redraw are outside that timer.
+
+## Phase 9 offline Reader
+
+See the [Reader measurements](reader-performance.md) for the three builds, raw
+samples, limitations and comparison with the 100 ms header target. Use a
+disposable, unlocked emulator. Each invocation clears private drafts.
+Install the optimized universal debug and test APKs as above. Check that the
+packaged native libraries match the stripped Cargo release outputs.
+
+```sh
+./gradlew -PoptimizedRust=true testDebugUnitTest assembleDebug assembleDebugAndroidTest
+adb -s "${ANDROID_SERIAL:?Set the disposable emulator serial}" install -r app/build/outputs/apk/debug/app-universal-debug.apk
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+pkg=xyz.kalalokia.texto
+runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+for mode in article article article article article article diagram diagram diagram diagram diagram diagram cycles; do
+  adb -s "$ANDROID_SERIAL" shell am instrument -w -e readerPerf "$mode" \
+    -e class "$pkg.ReaderPerformanceTest" "$runner"
+done
+adb -s "$ANDROID_SERIAL" logcat -d -v time -s ReaderPerf WebViewFactory
+```
+
+Check for 13 successful invocations. Drop the first article and diagram runs
+separately. Each invocation starts a new process. Compare the ReaderPerf
+markers with WebViewFactory in the same PID. Use the latest test file alone
+on each comparison checkout. It reads private debug fields for the page
+completion time and cache identity, so use unminified builds. The cycles
+run waits 32 seconds, covering the former 30-second timeout and the current
+15-second diagram cache. For queue and
+stale-result coverage, run LatestTaskTest and
+MarkdownReaderInstrumentedTest.onlyLatestReaderCanPublishAfterSwitchCloseAndReopen.

@@ -370,7 +370,7 @@
         android:background="@color/page_background"
         android:visibility="gone">
 
-        <!-- Reader Top Bar (48dp, Close X on left, title center/truncates, Edit pencil on right) -->
+        <!-- Reader navigation -->
         <LinearLayout
             android:id="@+id/readerBar"
             android:layout_width="match_parent"
@@ -388,10 +388,10 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:contentDescription="Close"
+                android:contentDescription="Back"
                 android:scaleType="centerInside"
                 android:padding="12dp"
-                android:src="@drawable/ic_close"
+                android:src="@drawable/ic_arrow_back"
                 app:tint="@color/text_primary" />
 
             <TextView
@@ -401,12 +401,39 @@
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
                 android:layout_marginEnd="4dp"
-                android:ellipsize="end"
+                android:ellipsize="middle"
                 android:singleLine="true"
                 android:text="document.md"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnReaderContents"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:visibility="gone"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Contents"
+                android:scaleType="centerInside"
+                android:padding="12dp"
+                android:src="@drawable/ic_contents"
+                app:tint="@color/text_primary" />
+
+            <ImageView
+                android:id="@+id/btnReaderFind"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Find"
+                android:scaleType="centerInside"
+                android:padding="12dp"
+                android:src="@drawable/ic_find"
+                app:tint="@color/text_primary" />
 
             <ImageView
                 android:id="@+id/btnReaderTheme"
@@ -419,19 +446,6 @@
                 android:scaleType="centerInside"
                 android:padding="12dp"
                 android:src="@drawable/ic_theme_light"
-                app:tint="@color/text_primary" />
-
-            <ImageView
-                android:id="@+id/btnReaderEdit"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="Edit"
-                android:scaleType="centerInside"
-                android:padding="12dp"
-                android:src="@drawable/ic_mode_edit"
                 app:tint="@color/text_primary" />
 
         </LinearLayout>

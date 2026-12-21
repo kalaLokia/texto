@@ -1,0 +1,16 @@
+<resources>
+    <string name="reader_options">Reader options</string>
+    <string name="reader_size_value">%1$d sp</string>
+    <string name="reading">Reading</string>
+    <string name="line_spacing">Line spacing</string>
+    <string name="code_blocks">Code blocks</string>
+    <string name="wrap_long_lines">Wrap long lines</string>
+    <string name="reader_reset">Reset to defaults</string>
+    <item type="id" name="readerSizeMinus"/>
+    <item type="id" name="readerSizePlus"/>
+    <item type="id" name="readerSizeValue"/>
+    <item type="id" name="readerSpacing"/>
+    <item type="id" name="readerSpacingValue"/>
+    <item type="id" name="readerWrap"/>
+    <item type="id" name="readerSample"/>
+</resources>

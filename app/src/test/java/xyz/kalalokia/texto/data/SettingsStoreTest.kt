@@ -8,6 +8,23 @@ class SettingsStoreTest {
 
     private lateinit var store: SettingsStore
 
+    @Test fun readerDefaultsBoundsSharedStorageAndIsolatedReset() {
+        val storage = InMemorySettingsStorage()
+        val settings = SettingsStore(storage)
+        val reader = SettingsStore(storage)
+        assertEquals(ReaderPreferences(), reader.readerPreferences)
+        settings.fontSizeSp = 22f
+        settings.wordWrap = true
+        settings.readerSize = 5
+        assertEquals(12, reader.readerSize)
+        settings.readerPreferences = ReaderPreferences("amoled", 40, ReaderSpacing.RELAXED, true)
+        assertEquals(ReaderPreferences("amoled", 28, ReaderSpacing.RELAXED, true), reader.readerPreferences)
+        reader.readerPreferences = ReaderPreferences()
+        assertEquals(ReaderPreferences(), settings.readerPreferences)
+        assertEquals(22f, settings.fontSizeSp)
+        assertTrue(settings.wordWrap)
+    }
+
     @Before
     fun setUp() {
         val inMemoryStorage = InMemorySettingsStorage()

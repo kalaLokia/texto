@@ -3,6 +3,17 @@ package xyz.kalalokia.texto.data
 import android.content.Context
 import android.content.SharedPreferences
 
+enum class ReaderSpacing(val label: String, val multiplier: Float) {
+    COMPACT("Compact", 1.4f), COMFORTABLE("Comfortable", 1.6f), RELAXED("Relaxed", 1.8f)
+}
+
+data class ReaderPreferences(
+    val theme: String? = null,
+    val size: Int = 17,
+    val spacing: ReaderSpacing = ReaderSpacing.COMFORTABLE,
+    val wrap: Boolean = false
+)
+
 enum class WrappedLines { AUTOMATIC, PLAIN, BANDS, ARROWS }
 
 interface SettingsStorage {
@@ -242,6 +253,28 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
         set(value) {
             storage.putString(KEY_READER_THEME, value ?: "")
+        }
+
+    var readerSize: Int
+        get() = storage.getInt("reader_size", 17).coerceIn(12, 28)
+        set(value) = storage.putInt("reader_size", value.coerceIn(12, 28))
+
+    var readerSpacing: ReaderSpacing
+        get() = ReaderSpacing.entries.firstOrNull { it.name == storage.getString("reader_spacing", "") }
+            ?: ReaderSpacing.COMFORTABLE
+        set(value) = storage.putString("reader_spacing", value.name)
+
+    var readerWrap: Boolean
+        get() = storage.getBoolean("reader_wrap", false)
+        set(value) = storage.putBoolean("reader_wrap", value)
+
+    var readerPreferences: ReaderPreferences
+        get() = ReaderPreferences(readerTheme, readerSize, readerSpacing, readerWrap)
+        set(value) {
+            readerTheme = value.theme
+            readerSize = value.size
+            readerSpacing = value.spacing
+            readerWrap = value.wrap
         }
 
     var tabWidth: Int

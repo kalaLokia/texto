@@ -16,7 +16,7 @@
     <string name="files_recovery">Files and recovery</string>
     <string name="files_summary">Opening mode and private drafts</string>
     <string name="markdown_reader">Markdown Reader</string>
-    <string name="reader_summary">Reading theme</string>
+    <string name="reader_summary">Theme, text size, spacing and code wrapping</string>
     <string name="advanced">Advanced</string>
     <string name="advanced_summary">Fullscreen, screen timeout and Terminal CLI</string>
     <string name="about">About</string>

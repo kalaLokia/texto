@@ -15,6 +15,7 @@ import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,6 +27,7 @@ import kotlin.reflect.KMutableProperty0
 import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.data.WrappedLines
 import xyz.kalalokia.texto.data.SettingsStore
+import xyz.kalalokia.texto.data.ReaderPreferences
 import xyz.kalalokia.texto.theme.EditorTheme
 
 class SettingsActivity : AppCompatActivity() {
@@ -106,6 +108,21 @@ class SettingsActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = palette == EditorTheme.LIGHT
             isAppearanceLightNavigationBars = palette == EditorTheme.LIGHT
+        }
+        findViewById<ImageButton>(R.id.readerOptions).apply {
+            visibility = if (page == Category.READER) View.VISIBLE else View.GONE
+            setColorFilter(palette.textPrimary)
+            setOnClickListener {
+                android.widget.PopupMenu(this@SettingsActivity, it).apply {
+                    menu.add(R.string.reader_reset)
+                    setOnMenuItemClickListener {
+                        settingsStore.readerPreferences = ReaderPreferences()
+                        render()
+                        true
+                    }
+                    show()
+                }
+            }
         }
         content.removeAllViews()
         when (page) {
@@ -208,11 +225,7 @@ class SettingsActivity : AppCompatActivity() {
                 heading(R.string.private_drafts)
                 note(R.string.draft_explanation)
             }
-            Category.READER -> group {
-                val theme = settingsStore.readerTheme?.let { EditorTheme.resolve(this@SettingsActivity, it).displayName }
-                choice(R.id.rowReaderTheme, R.string.theme, R.id.tvReaderThemeValue,
-                    theme ?: getString(R.string.follow_editor)) { showThemeDialog(reader = true) }
-            }
+            Category.READER -> reader()
             Category.ADVANCED -> {
                 group(R.string.display) {
                     toggle(R.id.switchFullscreen, R.string.fullscreen, settingsStore::fullscreenMode)
@@ -226,6 +239,49 @@ class SettingsActivity : AppCompatActivity() {
             Category.ABOUT -> about()
         }
         scroll.doOnNextLayout { scroll.scrollTo(0, y) }
+    }
+
+    private fun reader() {
+        val appearance = ReaderAppearance(this, settingsStore, palette, palette) { render() }
+        val prefs = settingsStore.readerPreferences
+        val theme = prefs.theme?.let { EditorTheme.resolve(this, it) } ?: palette
+        val sample = LinearLayout(this).apply {
+            id = R.id.readerSample
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setBackgroundColor(theme.editorBackground)
+        }
+        fun line(value: String, scale: Float = 1f, color: Int = theme.textPrimary) =
+            TextView(this).apply {
+                text = value
+                textSize = prefs.size * scale
+                setTextColor(color)
+                setLineSpacing(0f, prefs.spacing.multiplier)
+                sample.addView(this)
+            }
+        line("On the trail", 1.55f).setTypeface(null, android.graphics.Typeface.BOLD)
+        line("The path follows the river through a grove of silver birches.")
+        line("Trail map", color = theme.accent).paint.isUnderlineText = true
+        line("Take the quieter path.", color = theme.textSecondary).apply {
+            setPadding(dp(12), 0, 0, 0)
+            background = android.graphics.drawable.ClipDrawable(
+                theme.outline.toDrawable(), Gravity.START,
+                android.graphics.drawable.ClipDrawable.HORIZONTAL
+            ).apply { level = 100 }
+        }
+        content.addView(sample)
+        group(R.string.reading) {
+            choice(R.id.rowReaderTheme, R.string.theme, R.id.tvReaderThemeValue,
+                if (prefs.theme == null) getString(R.string.follow_editor) else theme.displayName) {
+                appearance.show(inReader = false)
+            }
+            addRow(appearance.sizeRow())
+            choice(R.id.readerSpacing, R.string.line_spacing, R.id.readerSpacingValue,
+                prefs.spacing.label) { appearance.spacing() }
+        }
+        group(R.string.code_blocks) {
+            toggle(R.id.readerWrap, R.string.wrap_long_lines, settingsStore::readerWrap)
+        }
     }
 
     private fun appearance() {
@@ -489,10 +545,9 @@ Installation:
             .show()
     }
 
-    private fun showThemeDialog(reader: Boolean = false) {
-        val follow = if (reader) "FOLLOW_EDITOR" else "FOLLOW_SYSTEM"
-        val current = if (reader) settingsStore.readerTheme?.uppercase() ?: follow
-            else settingsStore.theme.uppercase().let { if (it == "SYSTEM") follow else it }
+    private fun showThemeDialog() {
+        val follow = "FOLLOW_SYSTEM"
+        val current = settingsStore.theme.uppercase().let { if (it == "SYSTEM") follow else it }
         val sheet = BottomSheetDialog(this)
         val options = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -500,7 +555,7 @@ Installation:
         }
         val density = resources.displayMetrics.density
         for (id in listOf(follow, "LIGHT", "DARK", "AMOLED")) {
-            val sample = if (id == follow && reader) palette else EditorTheme.resolve(this, id, settingsStore.systemDarkAmoled)
+            val sample = EditorTheme.resolve(this, id, settingsStore.systemDarkAmoled)
             val row = layoutInflater.inflate(R.layout.item_sheet_pick, options, false)
             row.minimumHeight = (52 * density).toInt()
             row.layoutParams.height = LinearLayout.LayoutParams.WRAP_CONTENT
@@ -508,7 +563,6 @@ Installation:
             row.findViewById<TextView>(R.id.tvOptionTitle).apply {
                 text = when (id) {
                     "FOLLOW_SYSTEM" -> getString(R.string.follow_system, sample.displayName)
-                    "FOLLOW_EDITOR" -> getString(R.string.follow_editor)
                     else -> sample.displayName
                 }
                 setTextColor(palette.textPrimary)
@@ -526,8 +580,7 @@ Installation:
                 setColorFilter(palette.accent)
             }
             row.setOnClickListener {
-                if (reader) settingsStore.readerTheme = id.takeUnless { it == follow }?.lowercase()
-                else settingsStore.theme = id
+                settingsStore.theme = id
                 render()
                 sheet.dismiss()
             }

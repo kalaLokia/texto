@@ -4,7 +4,13 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageView
+import android.widget.ListView
+import android.widget.EditText
+import androidx.core.view.descendants
+import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +23,12 @@ import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.data.Tab
 import xyz.kalalokia.texto.ui.MainActivity
+import xyz.kalalokia.texto.ui.evaluateReaderScript
+import xyz.kalalokia.texto.data.ReaderPreferences
+import xyz.kalalokia.texto.data.ReaderSpacing
+import xyz.kalalokia.texto.data.SettingsStore
+import android.view.inspector.WindowInspector
+import androidx.test.filters.SdkSuppress
 
 @RunWith(AndroidJUnit4::class)
 class MarkdownReaderInstrumentedTest {
@@ -27,6 +39,241 @@ class MarkdownReaderInstrumentedTest {
     @Before
     fun setUp() {
         DraftStore(context).clearAllDrafts()
+    }
+
+    private fun ActivityScenario<MainActivity>.until(condition: (MainActivity) -> Boolean) {
+        repeat(200) {
+            var ready = false
+            onActivity { ready = condition(it) }
+            if (ready) return
+            Thread.sleep(40)
+        }
+        fail("Reader condition timed out")
+    }
+
+    @Test fun immediateBackCancelsDeferredWebViewStartup() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("cold.md", "# First")
+                a.openMarkdownReader()
+                assertTrue(a.btnReaderClose.isShown)
+                assertNull(a.readerWebView)
+                a.btnReaderClose.performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                assertFalse(a.isReaderOpen)
+                assertNull(a.readerWebView)
+            }
+        }
+    }
+
+    @Test fun tappingCopyKeepsWrappedCodeAndWhitespaceIntact() {
+        val store = SettingsStore(context)
+        val wrap = store.readerWrap
+        val code = "  if (a < b && c > d) {\n\tprintln(\"😀\")  \n}\n" + "word ".repeat(80) + "\n"
+        try {
+            store.readerWrap = true
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.tabManager.createNewTab("sample.md", "~~~kotlin\n" + code + "~~~\n\n~~~\nother\n~~~")
+                    a.openMarkdownReader()
+                }
+                scenario.until { it.findViewById<View>(R.id.btnReaderFind).isEnabled }
+                val point = java.util.concurrent.CompletableFuture<String>()
+                scenario.onActivity { a ->
+                    a.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Test", "before copy"))
+                    a.readerWebView!!.evaluateReaderScript("""
+                        (() => {
+                            const tools = document.querySelector('.block-tools');
+                            if (tools.querySelector('span').textContent !== 'kotlin') return null;
+                            const r = tools.querySelector('a').getBoundingClientRect();
+                            return [(r.x + r.width/2)*devicePixelRatio, (r.y + r.height/2)*devicePixelRatio];
+                        })()
+                    """.trimIndent()) { point.complete(it) }
+                }
+                val xy = org.json.JSONArray(point.get(5, java.util.concurrent.TimeUnit.SECONDS))
+                scenario.onActivity { a ->
+                    val view = a.readerWebView!!
+                    val down = android.os.SystemClock.uptimeMillis()
+                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                        val event = android.view.MotionEvent.obtain(down, down + action * 40, action,
+                            xy.getDouble(0).toFloat(), xy.getDouble(1).toFloat(), 0)
+                        view.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                }
+                scenario.until { a ->
+                    a.getSystemService(android.content.ClipboardManager::class.java)
+                        .primaryClip?.getItemAt(0)?.text?.toString() == code
+                }
+                scenario.onActivity {
+                    assertFalse(it.readerWebView!!.settings.javaScriptEnabled)
+                    assertTrue(it.readerWebView!!.settings.blockNetworkLoads)
+                }
+            }
+        } finally {
+            store.readerWrap = wrap
+        }
+    }
+
+    @Test fun externalLinkUsesSystemIntentWithoutNavigatingReader() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_VIEW).apply {
+            addDataScheme("https")
+            addDataAuthority("example.invalid", null)
+        }
+        val monitor = instrumentation.addMonitor(filter, null, true)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.tabManager.createNewTab("link.md", "[Open](https://example.invalid/reader)")
+                    a.openMarkdownReader()
+                }
+                scenario.until { it.findViewById<View>(R.id.btnReaderFind).isEnabled }
+                var articleUrl: String? = null
+                scenario.onActivity { a ->
+                    articleUrl = a.readerWebView!!.url
+                    a.readerWebView!!.evaluateReaderScript("document.querySelector('a').click()") {}
+                }
+                scenario.until { monitor.hits == 1 }
+                scenario.onActivity { a ->
+                    assertTrue(a.isReaderOpen)
+                    assertEquals(articleUrl, a.readerWebView!!.url)
+                    assertTrue(a.readerWebView!!.settings.blockNetworkLoads)
+                }
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    @Test fun contentsJumpsByHeadingIndexAndBackDismissesOutlineFirst() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val filler = "paragraph\n\n".repeat(80)
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab("outline.md", "# **Same**\n\n" + filler)
+                tab.document.insert(tab.document.getUtf16Length(), "### Same\n\n" + filler)
+                a.openMarkdownReader()
+            }
+            fun outline(a: MainActivity) = a.readerContentContainer.getChildAt(1) as? ListView
+            scenario.until { it.findViewById<View>(R.id.btnReaderContents).isShown }
+            scenario.onActivity { it.findViewById<View>(R.id.btnReaderContents).performClick() }
+            scenario.until { (outline(it)?.getChildAt(1) as? TextView)?.text == "Same" }
+            scenario.onActivity { a ->
+                val list = outline(a)!!
+                assertEquals("Same", (list.getChildAt(0) as TextView).text)
+                assertTrue(list.getChildAt(1).paddingStart > list.getChildAt(0).paddingStart)
+                list.performItemClick(list.getChildAt(1), 1, 1L)
+            }
+            scenario.until { outline(it) == null && it.readerWebView!!.scrollY > 0 }
+            scenario.onActivity { a ->
+                assertFalse(a.readerWebView!!.settings.javaScriptEnabled)
+                a.findViewById<View>(R.id.btnReaderContents).performClick()
+            }
+            scenario.until { (outline(it)?.getChildAt(1) as? TextView)?.text == "Same" }
+            scenario.onActivity { a ->
+                assertEquals(a.getEffectiveReaderTheme().accent, (outline(a)!!.getChildAt(1) as TextView).currentTextColor)
+                a.onBackPressedDispatcher.onBackPressed()
+                assertTrue(a.isReaderOpen)
+                assertNull(outline(a))
+                a.btnReaderClose.performClick()
+                assertFalse(a.isReaderOpen)
+            }
+        }
+    }
+
+    @Test fun findSearchesOnlyRenderedTextInProtectedHeadingFreePage() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val doc = DocumentWrapper.fromText("[Trail](https://example.org/hidden) **TRAIL**")
+            doc.setReadOnly(true)
+            scenario.onActivity { a ->
+                a.tabManager.addTab(Tab(document = doc, title = "protected.md", isReadOnly = true), makeActive = true)
+                a.openMarkdownReader()
+            }
+            fun controls(a: MainActivity) = (a.readerBar as ViewGroup).descendants
+            fun count(a: MainActivity) = controls(a).filterIsInstance<TextView>()
+                .first { it.contentDescription == "Match count" }.text.toString()
+            scenario.until { it.findViewById<View>(R.id.btnReaderFind).isEnabled }
+            scenario.onActivity { a ->
+                assertFalse(a.findViewById<View>(R.id.btnReaderContents).isShown)
+                a.findViewById<View>(R.id.btnReaderFind).performClick()
+                controls(a).filterIsInstance<EditText>().first().setText("trail")
+            }
+            scenario.until { count(it) == "1/2" }
+            scenario.onActivity { a -> controls(a).first { it.contentDescription == "Next match" }.performClick() }
+            scenario.until { count(it) == "2/2" }
+            scenario.onActivity { a -> controls(a).first { it.contentDescription == "Previous match" }.performClick() }
+            scenario.until { count(it) == "1/2" }
+            scenario.onActivity { a -> controls(a).filterIsInstance<EditText>().first().setText("hidden") }
+            scenario.until { count(it) == "0/0" }
+            scenario.onActivity { a ->
+                a.btnReaderClose.performClick()
+                assertTrue(a.isReaderOpen)
+                assertTrue(controls(a).none { it is EditText })
+                a.onBackPressedDispatcher.onBackPressed()
+                assertFalse(a.isReaderOpen)
+                assertFalse(a.editorView.isEditable)
+                assertSame(doc, a.editorView.document)
+            }
+        }
+    }
+
+    @Test
+    fun readerReturnsToUnsavedSourceWithOriginalKeyboardVisibility() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val ime = WindowInsetsCompat.Type.ime()
+            fun keyboardVisible(): Boolean {
+                var visible = false
+                scenario.onActivity {
+                    visible = ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(ime)
+                }
+                return visible
+            }
+            fun awaitKeyboard(expected: Boolean) {
+                repeat(60) {
+                    if (keyboardVisible() == expected) return
+                    Thread.sleep(50)
+                }
+                assertEquals(expected, keyboardVisible())
+            }
+            scenario.onActivity { a ->
+                val tab = a.tabManager.createNewTab("draft.md", "# Note")
+                tab.document.insert(6, "!")
+                a.switchToEditMode()
+            }
+            val softwareKeyboard = android.provider.Settings.Secure.getInt(
+                context.contentResolver, "show_ime_with_hard_keyboard", 0
+            ) == 1
+            if (softwareKeyboard) awaitKeyboard(true)
+            for (visible in listOf(keyboardVisible(), false)) {
+                scenario.onActivity { a ->
+                    if (!visible) a.editorView.hideKeyboard()
+                }
+                awaitKeyboard(visible)
+                scenario.onActivity { a ->
+                    a.btnModeToggle.performLongClick()
+                    assertTrue(a.isReaderOpen)
+                    assertEquals("● draft.md", a.tvReaderTitle.text.toString())
+                }
+                awaitKeyboard(false)
+                scenario.onActivity { a ->
+                    a.btnReaderClose.performClick()
+                    assertTrue(a.editorView.isEditable)
+                    assertEquals("# Note!", a.editorView.document!!.getLine(0))
+                }
+                // Allow any deferred keyboard request to reach the IME.
+                Thread.sleep(400)
+                awaitKeyboard(visible)
+            }
+        }
     }
 
     @Test
@@ -65,7 +312,7 @@ class MarkdownReaderInstrumentedTest {
             var shown = false
             while (!shown && android.os.SystemClock.elapsedRealtime() < deadline) {
                 scenario.onActivity { activity ->
-                    val view = activity.readerWebView!!
+                    val view = activity.readerWebView ?: return@onActivity
                     shown = view.visibility == View.VISIBLE && view.progress == 100 && view.contentHeight > 0
                     if (shown) {
                         assertTrue(activity.isReaderOpen)
@@ -112,7 +359,7 @@ class MarkdownReaderInstrumentedTest {
             assertEquals(View.GONE, activity.mainEditorContainer.visibility)
             assertEquals("notes.md", activity.tvReaderTitle.text.toString())
 
-            // Close reader via Close X button
+            // Return via the header arrow
             val btnClose = activity.readerBar.findViewById<View>(R.id.btnReaderClose)
             btnClose.performClick()
             assertFalse("Reader should be closed", activity.isReaderOpen)
@@ -201,7 +448,7 @@ class MarkdownReaderInstrumentedTest {
     }
 
     @Test
-    fun testExactStateRestoreAndEditButton() {
+    fun readerBackRestoresEditSelectionAndProtectedView() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             val doc = DocumentWrapper.fromText("Line 1\nLine 2\nLine 3\nLine 4\nLine 5")
@@ -216,17 +463,13 @@ class MarkdownReaderInstrumentedTest {
             activity.openMarkdownReader()
             assertTrue(activity.isReaderOpen)
 
-            // Edit button should be visible (not read-only)
-            assertEquals(View.VISIBLE, activity.btnReaderEdit.visibility)
-
-            // Click Edit button
-            activity.btnReaderEdit.performClick()
+            assertEquals("Back", activity.btnReaderClose.contentDescription)
+            activity.btnReaderClose.performClick()
             assertFalse(activity.isReaderOpen)
             assertTrue("Should be in Edit mode", activity.editorView.isEditable)
             assertEquals(2, activity.editorView.selectionManager.start)
             assertEquals(5, activity.editorView.selectionManager.end)
 
-            // Test read-only tab hides Edit button in reader
             val docRo = DocumentWrapper.fromText("Read only markdown")
             docRo.setReadOnly(true)
             val tabRo = Tab(document = docRo, title = "readonly.md", isReadOnly = true)
@@ -234,7 +477,6 @@ class MarkdownReaderInstrumentedTest {
 
             activity.openMarkdownReader()
             assertTrue(activity.isReaderOpen)
-            assertEquals(View.GONE, activity.btnReaderEdit.visibility)
 
             // Test back press closes reader and restores read-only tab in view mode
             activity.onBackPressedDispatcher.onBackPressed()
@@ -274,43 +516,120 @@ class MarkdownReaderInstrumentedTest {
     }
 
     @Test
-    fun testReaderThemeToggleOnlyAffectsReader() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { activity ->
-            val initialEditorTheme = activity.editorView.theme.id
-            val initialSettingsTheme = activity.settingsStore.theme
-
-            val doc = DocumentWrapper.fromText("# Theme Test")
-            val tab = Tab(document = doc, title = "theme.md")
-            activity.tabManager.addTab(tab, makeActive = true)
-
-            activity.openMarkdownReader()
-            assertTrue(activity.isReaderOpen)
-            assertEquals(View.VISIBLE, activity.btnReaderTheme.visibility)
-
-            val initialReaderTheme = activity.getEffectiveReaderTheme().id
-
-            // Tap theme button to toggle
-            activity.btnReaderTheme.performClick()
-
-            val toggledReaderTheme = activity.getEffectiveReaderTheme().id
-            assertNotEquals(initialReaderTheme, toggledReaderTheme)
-
-            // Main editor and settings themes must NOT have changed!
-            assertEquals(initialEditorTheme, activity.editorView.theme.id)
-            assertEquals(initialSettingsTheme, activity.settingsStore.theme)
-
-            // Tap again to toggle back
-            activity.btnReaderTheme.performClick()
-            assertEquals(initialReaderTheme, activity.getEffectiveReaderTheme().id)
-            assertEquals(initialEditorTheme, activity.editorView.theme.id)
-
-            // Close reader
-            activity.closeMarkdownReader()
-            assertFalse(activity.isReaderOpen)
-            assertEquals(initialEditorTheme, activity.editorView.theme.id)
-            assertEquals(initialSettingsTheme, activity.settingsStore.theme)
+    @SdkSuppress(minSdkVersion = 29)
+    fun sharedReaderPickerLeavesEditorUntouched() {
+        val store = SettingsStore(context)
+        val original = store.readerPreferences
+        try {
+            store.readerPreferences = ReaderPreferences()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.tabManager.createNewTab("theme.md", "# Preview")
+                    a.openMarkdownReader()
+                    a.btnReaderTheme.performClick()
+                }
+                scenario.until {
+                    WindowInspector.getGlobalWindowViews().any { it.findViewById<View>(R.id.readerSizePlus) != null }
+                }
+                scenario.onActivity { a ->
+                    val editor = a.editorView.theme
+                    val sheet = WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                        .first { it.findViewById<View>(R.id.readerSizePlus) != null }
+                    sheet.findViewById<View>(R.id.readerSizePlus).performClick()
+                    val option = sheet.descendants.filterIsInstance<TextView>().first { it.text == "AMOLED Black" }
+                    (option.parent as View).performClick()
+                    assertEquals("amoled", store.readerTheme)
+                    assertEquals(18, store.readerSize)
+                    assertEquals("amoled", a.getEffectiveReaderTheme().id)
+                    assertEquals(editor, a.editorView.theme)
+                    a.closeMarkdownReader()
+                }
+            }
+            ActivityScenario.launch(xyz.kalalokia.texto.ui.SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.categoryReader).performClick()
+                    assertEquals("AMOLED Black", a.findViewById<TextView>(R.id.tvReaderThemeValue).text)
+                    assertEquals("18 sp", a.findViewById<TextView>(R.id.readerSizeValue).text)
+                    a.findViewById<View>(R.id.readerSizeMinus).performClick()
+                    assertEquals(17, store.readerSize)
+                    a.findViewById<View>(R.id.readerWrap).performClick()
+                    assertTrue(store.readerWrap)
+                    a.findViewById<View>(R.id.readerOptions).performClick()
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.onActivity { a ->
+                    val font = store.fontSizeSp
+                    val theme = store.theme
+                    val menu = WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                        .flatMap { it.descendants.filterIsInstance<ListView>().toList() }
+                        .first { it.adapter.getItem(0).toString() == a.getString(R.string.reader_reset) }
+                    menu.performItemClick(menu.getChildAt(0), 0, menu.adapter.getItemId(0))
+                    assertEquals(ReaderPreferences(), store.readerPreferences)
+                    assertEquals(theme, store.theme)
+                    assertEquals(font, store.fontSizeSp)
+                }
+            }
+        } finally {
+            store.readerPreferences = original
         }
-        scenario.close()
+    }
+
+    @Test fun readerReflowsAtSameParagraphAndInvalidatesCachedPage() {
+        val store = SettingsStore(context)
+        val original = store.readerPreferences
+        try {
+            store.readerPreferences = ReaderPreferences(size = 12)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                val text = (1..200).joinToString("\n\n") { "Paragraph $it " + "a long sentence ".repeat(it % 8) }
+                scenario.onActivity { a ->
+                    a.tabManager.createNewTab("long.md", text)
+                    a.openMarkdownReader()
+                }
+                fun ready(a: MainActivity) = a.findViewById<View>(R.id.btnReaderFind).isEnabled
+                scenario.until { ready(it) && it.readerWebView!!.contentHeight > 1000 }
+                var height = 0
+                scenario.onActivity {
+                    height = it.readerWebView!!.contentHeight
+                    it.readerWebView!!.scrollTo(0, 6500)
+                }
+                fun paragraph(): Int {
+                    val result = java.util.concurrent.CompletableFuture<Int>()
+                    scenario.onActivity { a ->
+                        xyz.kalalokia.texto.ui.ReaderPosition.capture(a.readerWebView!!) {
+                            result.complete(it?.block ?: -1)
+                        }
+                    }
+                    return result.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                scenario.until { it.readerWebView!!.scrollY > 0 }
+                Thread.sleep(350)
+                val before = paragraph()
+                assertTrue("Expected a visible paragraph, got $before", before > 0)
+                scenario.onActivity {
+                    store.readerPreferences = ReaderPreferences("dark", 28, ReaderSpacing.RELAXED, true)
+                    it.applySettings()
+                }
+                scenario.until { ready(it) && it.readerWebView!!.contentHeight > height * 2 && it.readerWebView!!.scrollY > 7000 }
+                assertEquals(before, paragraph())
+                scenario.onActivity {
+                    it.closeMarkdownReader()
+                    store.readerPreferences = ReaderPreferences(size = 12)
+                    it.openMarkdownReader()
+                }
+                scenario.until { ready(it) && it.readerWebView!!.contentHeight == height && it.readerWebView!!.scrollY > 0 }
+                assertEquals(before, paragraph())
+                scenario.onActivity {
+                    it.closeMarkdownReader()
+                    it.tabManager.activeTab!!.document.insert(0, "# Changed\n\n")
+                    it.openMarkdownReader()
+                }
+                scenario.until { ready(it) && it.findViewById<View>(R.id.btnReaderContents).isShown }
+                scenario.onActivity { assertEquals(0, it.readerWebView!!.scrollY) }
+            }
+        } finally {
+            store.readerPreferences = original
+        }
     }
 }
