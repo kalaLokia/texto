@@ -9,12 +9,26 @@ pub struct SearchOptions {
     pub match_case: bool,
     pub whole_word: bool,
     pub is_regex: bool,
+    pub scope_utf16: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchMatch {
     pub start_utf16: usize,
     pub end_utf16: usize,
+}
+
+#[derive(Default)]
+pub struct ReplacementPreview {
+    pub count: usize,
+    pub examples: Vec<(usize, String, String)>,
+}
+
+fn excerpt(text: &str) -> String {
+    match text.char_indices().nth(64) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
 }
 
 pub struct SearchEngine;
@@ -123,7 +137,25 @@ impl SearchEngine {
         let len = rope.len_bytes();
         let boundary = |byte: usize| rope.char_to_byte(rope.byte_to_char(byte.min(len)));
         let mut text = String::new();
-        let mut base = 0;
+        // Start inside the range, retaining document context for anchors and word boundaries.
+        let (mut base, end) = if let Some((from, to)) = options.scope_utf16 {
+            let byte = |offset| {
+                if offset > rope.len_utf16_cu() {
+                    return Err("Selection outside document");
+                }
+                let ch = rope.utf16_cu_to_char(offset);
+                if rope.char_to_utf16_cu(ch) != offset {
+                    return Err("Selection splits a character");
+                }
+                Ok(rope.char_to_byte(ch))
+            };
+            if from > to {
+                return Err("Invalid selection".into());
+            }
+            (byte(from)?, byte(to)?)
+        } else {
+            (0, len)
+        };
         let mut next = 0;
         let mut previous_end = None;
         loop {
@@ -182,8 +214,20 @@ impl SearchEngine {
                     break;
                 };
                 let (a, b) = (left + m.start(), left + m.end());
+                if a > end {
+                    return Ok(!cancelled());
+                }
                 if a >= stop && stop < len {
                     break;
+                }
+                if b > end {
+                    // Reject this occurrence without consuming later starts in the selection.
+                    // A literal needs the same number of scalars at every start.
+                    if !options.is_regex || a == end {
+                        return Ok(!cancelled());
+                    }
+                    next = a + m.as_str().chars().next().unwrap().len_utf8();
+                    continue;
                 }
                 next = if m.is_empty() {
                     b + text[m.end()..].chars().next().map_or(1, char::len_utf8)
@@ -204,7 +248,7 @@ impl SearchEngine {
                     return Ok(!cancelled());
                 }
             }
-            if stop == len {
+            if stop == len || stop > end {
                 return Ok(!cancelled());
             }
             base = stop;
@@ -258,19 +302,35 @@ impl SearchEngine {
         options: &SearchOptions,
         query: &str,
     ) -> Result<String, String> {
-        let matched_text = {
-            let rope = doc.rope();
-            let start_char = BufferUtils::utf16_offset_to_char_idx(rope, match_start_utf16);
-            let end_char = BufferUtils::utf16_offset_to_char_idx(rope, match_end_utf16);
-            if start_char > end_char || end_char > rope.len_chars() {
-                return Err("Invalid match range".to_string());
-            }
-            rope.slice(start_char..end_char).to_string()
-        };
+        let rope = doc.rope();
+        if match_start_utf16 > match_end_utf16 || match_end_utf16 > rope.len_utf16_cu() {
+            return Err("Invalid match range".into());
+        }
+        let new_text = if options.is_regex && replacement.contains('$') {
+            use regex_automata::{meta::Regex as CaptureRegex, util::syntax, Anchored, Input};
 
-        let new_text = if options.is_regex {
-            let re = Self::build_regex(query, options)?;
-            re.replace(&matched_text, replacement).to_string()
+            // Limit consumption to the known hit, but let assertions inspect the neighboring
+            // scalars. A longer alternative must never see the context slice as its own EOF.
+            let start = BufferUtils::utf16_offset_to_char_idx(rope, match_start_utf16);
+            let end = BufferUtils::utf16_offset_to_char_idx(rope, match_end_utf16);
+            let left = start.saturating_sub(1);
+            let text = rope
+                .slice(left..(end + 1).min(rope.len_chars()))
+                .to_string();
+            let base = rope.char_to_byte(left);
+            let from = rope.char_to_byte(start) - base;
+            let to = rope.char_to_byte(end) - base;
+            let re = CaptureRegex::builder()
+                .syntax(syntax::Config::new().case_insensitive(!options.match_case))
+                .build(query)
+                .map_err(|err| err.to_string())?;
+            let mut captures = re.create_captures();
+            let input = Input::new(&text).span(from..to).anchored(Anchored::Yes);
+            re.captures(input, &mut captures);
+            if captures.get_match().map(|m| m.range()) != Some(from..to) {
+                return Err("Match changed".into());
+            }
+            captures.interpolate_string(&text, replacement)
         } else {
             replacement.to_string()
         };
@@ -279,7 +339,6 @@ impl SearchEngine {
         Ok(new_text)
     }
 
-    /// Stream into a private rope. No match list or per-occurrence undo entries.
     pub fn replace_all(
         doc: &mut Document,
         query: &str,
@@ -287,14 +346,25 @@ impl SearchEngine {
         options: &SearchOptions,
         cancel_flag: Option<&AtomicBool>,
     ) -> Result<usize, String> {
+        Self::prepare_all(doc, query, replacement, options, cancel_flag).map(|p| p.count)
+    }
+
+    /// Stream into a private rope. No match list or per-occurrence undo entries.
+    pub fn prepare_all(
+        doc: &mut Document,
+        query: &str,
+        replacement: &str,
+        options: &SearchOptions,
+        cancel_flag: Option<&AtomicBool>,
+    ) -> Result<ReplacementPreview, String> {
         if doc.is_read_only() {
-            return Ok(0);
+            return Ok(ReplacementPreview::default());
         }
         let rope = doc.rope();
         let mut mapping = crate::bookmarks::ReplacementMap::default();
         let mut result = Rope::new();
         let mut output = ropey::RopeBuilder::new();
-        let mut count = 0;
+        let mut preview = ReplacementPreview::default();
         let mut cursor = 0;
         let mut expanded = String::new();
         let cancelled = || cancel_flag.is_some_and(|c| c.load(Ordering::Relaxed));
@@ -317,24 +387,31 @@ impl SearchEngine {
                         }
                     }
                 }
-                if options.is_regex && replacement.contains('$') {
+                let inserted = if options.is_regex && replacement.contains('$') {
                     expanded.clear();
                     re.captures_at(text, start)
                         .ok_or("Missing capture")?
                         .expand(replacement, &mut expanded);
-                    mapping.replace(a, b, expanded.len())?;
-                    output.append(&expanded);
+                    expanded.as_str()
                 } else {
-                    mapping.replace(a, b, replacement.len())?;
-                    output.append(replacement);
+                    replacement
+                };
+                if preview.examples.len() < 3 {
+                    preview.examples.push((
+                        rope.byte_to_line(a) + 1,
+                        excerpt(&text[start..start + (b - a)]),
+                        excerpt(inserted),
+                    ));
                 }
+                mapping.replace(a, b, inserted.len())?;
+                output.append(inserted);
                 cursor = b;
-                count += 1;
+                preview.count += 1;
                 Ok(true)
             },
         )?;
-        if !complete || count == 0 {
-            return Ok(0);
+        if !complete || preview.count == 0 {
+            return Ok(ReplacementPreview::default());
         }
         result.append(output.finish());
         result.append(Rope::from(rope.byte_slice(cursor..)));
@@ -348,9 +425,9 @@ impl SearchEngine {
         if cancelled()
             || !doc.publish_replacement(doc.revision(), result, mapping.into(), preserves_endings)
         {
-            return Ok(0);
+            return Ok(ReplacementPreview::default());
         }
-        Ok(count)
+        Ok(preview)
     }
 }
 
@@ -378,6 +455,7 @@ mod tests {
             match_case: false,
             whole_word: false,
             is_regex: false,
+            ..Default::default()
         };
         let matches = SearchEngine::find_matches(&rope, "hello", &insensitive, 10, None).unwrap();
         assert_eq!(matches.len(), 3);
@@ -386,6 +464,7 @@ mod tests {
             match_case: true,
             whole_word: false,
             is_regex: false,
+            ..Default::default()
         };
         let matches = SearchEngine::find_matches(&rope, "hello", &sensitive, 10, None).unwrap();
         assert_eq!(matches.len(), 1);
@@ -400,6 +479,7 @@ mod tests {
             match_case: true,
             whole_word: true,
             is_regex: false,
+            ..Default::default()
         };
         let matches = SearchEngine::find_matches(&rope, "cat", &options, 10, None).unwrap();
         assert_eq!(matches.len(), 2);
@@ -418,6 +498,7 @@ mod tests {
             match_case: false,
             whole_word: false,
             is_regex: true,
+            ..Default::default()
         };
         let matches =
             SearchEngine::find_matches(&rope, r"\d+\.\d+\.\d+\.\d+", &options, 10, None).unwrap();
@@ -492,6 +573,7 @@ mod tests {
             match_case: true,
             whole_word: true,
             is_regex: false,
+            ..Default::default()
         };
 
         let count = SearchEngine::replace_all(&mut doc, "foo", "qux", &options, None).unwrap();
@@ -548,6 +630,200 @@ mod tests {
                 expected,
                 "{q}"
             );
+        }
+    }
+
+    #[test]
+    fn regression_single_capture_respects_real_document_end() {
+        let opts = SearchOptions {
+            is_regex: true,
+            ..Default::default()
+        };
+        for (text, query, replacement, expected) in [
+            ("abc", r"ab$|(a)", "${1}x", "axbc"),
+            ("abc", r"ab$|(a)", "$1x", "bc"),
+            ("a😀c", r"a😀\z|(a)", "[$1]", "[a]😀c"),
+            ("abc", r"ab.*$|(a)", "[$1]", "[]"),
+            ("ab", r"ab$|(a)", "[$1]", "[]"),
+        ] {
+            let mut doc = Document::from_text(text);
+            let hit = SearchEngine::find_matches(doc.rope(), query, &opts, 1, None).unwrap()[0];
+            let mut batch = doc.fork_draft();
+            SearchEngine::replace_all(&mut batch, query, replacement, &opts, None).unwrap();
+            SearchEngine::replace_single(
+                &mut doc,
+                hit.start_utf16,
+                hit.end_utf16,
+                replacement,
+                &opts,
+                query,
+            )
+            .unwrap();
+            assert_eq!(doc.to_string(), expected);
+            assert_eq!(doc.to_string(), batch.to_string());
+            doc.undo();
+            assert_eq!(doc.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn regression_scoped_scan_retries_overlapping_starts() {
+        for (text, query, start) in [("abc", "abc|(b)", 1), ("😀bc", "😀bc|(b)", 2)] {
+            let mut doc = Document::from_text(text);
+            let opts = SearchOptions {
+                is_regex: true,
+                scope_utf16: Some((0, start + 1)),
+                ..Default::default()
+            };
+            let hits = SearchEngine::find_matches(doc.rope(), query, &opts, 1, None).unwrap();
+            assert_eq!(
+                hits,
+                [SearchMatch {
+                    start_utf16: start,
+                    end_utf16: start + 1
+                }]
+            );
+            let preview = SearchEngine::prepare_all(&mut doc, query, "[$1]", &opts, None).unwrap();
+            assert_eq!(preview.count, 1);
+            assert_eq!(preview.examples, [(1, "b".to_owned(), "[b]".to_owned())]);
+            assert_eq!(doc.to_string(), text.replace('b', "[b]"));
+            doc.undo();
+            assert_eq!(doc.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn single_zero_width_replacement_preserves_boundary_context() {
+        let mut doc = Document::from_text("😀word");
+        let opts = SearchOptions {
+            is_regex: true,
+            ..Default::default()
+        };
+        SearchEngine::replace_single(&mut doc, 2, 2, "[$0]", &opts, r"\b").unwrap();
+        assert_eq!(doc.to_string(), "😀[]word");
+        doc.undo();
+        assert_eq!(doc.to_string(), "😀word");
+        SearchEngine::replace_single(&mut doc, 2, 2, "!", &opts, r"\b").unwrap();
+        assert_eq!(doc.to_string(), "😀!word");
+    }
+
+    #[test]
+    fn preview_counts_every_hit_and_does_not_edit_an_empty_result() {
+        for count in [0, 1, 1000, 1001] {
+            let original = "ab".repeat(count);
+            let mut doc = Document::from_text(&original);
+            let revision = doc.revision();
+            let preview =
+                SearchEngine::prepare_all(&mut doc, "ab", "x", &SearchOptions::default(), None)
+                    .unwrap();
+            assert_eq!(preview.count, count);
+            assert_eq!(preview.examples.len(), count.min(3));
+            assert_eq!(doc.to_string(), "x".repeat(count));
+            if count == 0 {
+                assert_eq!(doc.revision(), revision);
+                assert!(!doc.can_undo());
+            } else {
+                doc.undo();
+                assert_eq!(doc.to_string(), original);
+                assert!(!doc.can_undo());
+            }
+        }
+    }
+
+    #[test]
+    fn preview_uses_actual_expansions_and_counts_past_navigation_limit() {
+        let original = "a7 a9\n".repeat(501);
+        let mut doc = Document::from_text(&original);
+        let opts = SearchOptions {
+            is_regex: true,
+            ..Default::default()
+        };
+        let preview = SearchEngine::prepare_all(&mut doc, r"a(\d)", "[$1]", &opts, None).unwrap();
+        assert_eq!(preview.count, 1002);
+        assert_eq!(
+            preview.examples,
+            vec![
+                (1, "a7".into(), "[7]".into()),
+                (1, "a9".into(), "[9]".into()),
+                (2, "a7".into(), "[7]".into()),
+            ]
+        );
+        doc.undo();
+        assert_eq!(doc.to_string(), original);
+        let insert = SearchEngine::prepare_all(&mut doc, r"\b", "!", &opts, None).unwrap();
+        assert_eq!(insert.count, 2004);
+        assert_eq!(insert.examples[0], (1, "".into(), "!".into()));
+        doc.undo();
+        assert_eq!(doc.to_string(), original);
+    }
+
+    #[test]
+    fn preview_limits_unicode_and_excludes_unselected_text() {
+        let original = format!("outside\n{}\noutside", "😀".repeat(1024));
+        let mut doc = Document::from_text(&original);
+        let opts = SearchOptions {
+            is_regex: true,
+            scope_utf16: Some((8, 2056)),
+            ..Default::default()
+        };
+        let preview = SearchEngine::prepare_all(&mut doc, ".+", "", &opts, None).unwrap();
+        assert_eq!(preview.count, 1);
+        assert_eq!(
+            preview.examples,
+            vec![(2, format!("{}…", "😀".repeat(64)), "".into())]
+        );
+        assert_eq!(doc.to_string(), "outside\n\noutside");
+        doc.undo();
+        assert_eq!(doc.to_string(), original);
+    }
+
+    #[test]
+    fn scoped_search_preserves_offsets_context_and_replacement_boundaries() {
+        let original = "xx😀cat cat cat!";
+        let mut doc = Document::from_text(original);
+        let mut opts = SearchOptions {
+            scope_utf16: Some((4, 11)),
+            is_regex: true,
+            ..Default::default()
+        };
+        let find = |q, options: &SearchOptions| {
+            SearchEngine::find_matches(doc.rope(), q, options, 10, None)
+        };
+        assert_eq!(find("cat", &opts).unwrap().len(), 2);
+        assert_eq!(find("cat cat cat", &opts).unwrap().len(), 0);
+        assert_eq!(find("^cat", &opts).unwrap().len(), 0);
+        assert_eq!(find(r"\b", &opts).unwrap().last().unwrap().start_utf16, 11);
+        opts.scope_utf16 = Some((3, 11));
+        assert!(find(".", &opts).is_err());
+        opts.scope_utf16 = Some((5, 11));
+        opts.whole_word = true;
+        assert!(find("at", &opts).unwrap().is_empty());
+        assert_eq!(
+            SearchEngine::replace_all(&mut doc, "(c)at", "$1", &opts, None).unwrap(),
+            1
+        );
+        assert_eq!(doc.to_string(), "xx😀cat c cat!");
+        doc.undo();
+        assert_eq!(doc.to_string(), original);
+        assert_eq!(
+            SearchEngine::replace_all(&mut doc, "cat", "", &opts, None).unwrap(),
+            1
+        );
+        assert_eq!(doc.to_string(), "xx😀cat  cat!");
+    }
+
+    #[test]
+    fn extra_navigation_hit_is_bounded_even_for_zero_width_matches() {
+        for count in [0, 1, 1000, 1001, 2000] {
+            let rope = Rope::from_str(&"😀x".repeat(count));
+            for (query, is_regex) in [("x", false), (r"\b", true)] {
+                let opts = SearchOptions {
+                    is_regex,
+                    ..Default::default()
+                };
+                let hits = SearchEngine::find_matches(&rope, query, &opts, 1001, None).unwrap();
+                assert_eq!(hits.len(), (count * if is_regex { 2 } else { 1 }).min(1001));
+            }
         }
     }
 

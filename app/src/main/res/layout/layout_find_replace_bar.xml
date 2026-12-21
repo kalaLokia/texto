@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<xyz.kalalokia.texto.ui.FindBar xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/findReplaceBar"
     android:layout_width="match_parent"
@@ -7,83 +7,176 @@
     android:background="@color/surface"
     android:elevation="6dp"
     android:orientation="vertical"
-    android:padding="8dp"
+    android:paddingVertical="4dp"
     android:visibility="gone">
 
-    <!-- Row 1: Find Input + Count + Prev + Next -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <EditText
-            android:id="@+id/etFindQuery"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/bg_search_input"
-            android:fontFamily="monospace"
-            android:hint="pattern"
-            android:imeOptions="actionNext"
-            android:inputType="textNoSuggestions"
-            android:paddingHorizontal="10dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvMatchCount"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:paddingHorizontal="8dp"
-            android:text="0/0"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <ImageView
-            android:id="@+id/btnFindPrev"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@drawable/bg_search_button"
-            android:contentDescription="Previous match"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_chevron_up"
-            app:tint="@color/text_primary" />
-
-        <ImageView
-            android:id="@+id/btnFindNext"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/bg_search_button"
-            android:contentDescription="Next match"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_chevron_down"
-            app:tint="@color/text_primary" />
-
-    </LinearLayout>
-
-    <!-- Inline Regex Error label (Spec Section 9: red outline + inline message) -->
-    <TextView
-        android:id="@+id/tvRegexError"
+        android:id="@+id/findColumn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="3dp"
-        android:paddingStart="4dp"
-        android:text="Unclosed group. Check your pattern."
-        android:textColor="@color/danger"
-        android:textSize="11sp"
-        android:visibility="gone" />
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/queryRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/toggleReplace"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Show Replace"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_replace"
+                app:tint="@color/text_primary" />
+            <ImageView
+                android:id="@+id/findFilters"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Search filters"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sliders"
+                app:tint="@color/text_primary" />
+
+            <LinearLayout
+                android:id="@+id/queryBox"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_search_input"
+                android:minHeight="48dp"
+                android:gravity="center_vertical">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingStart="8dp">
+
+                    <EditText
+                        android:id="@+id/etFindQuery"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@null"
+                        android:hint="Find"
+                        android:imeOptions="flagNoFullscreen|flagNoExtractUi|actionNext"
+                        android:inputType="textNoSuggestions"
+                        android:saveEnabled="false"
+                        android:singleLine="true"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="15sp" />
+
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvMatchCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:minWidth="48dp"
+                    android:gravity="center"
+                    android:focusable="true"
+                    android:accessibilityLiveRegion="polite"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+                <ImageView
+                    android:id="@+id/clearFind"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Clear query"
+                    android:focusable="true"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close"
+                    app:tint="@color/text_primary" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/findMultiline"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Expand multiline input"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_multiline"
+                app:tint="@color/text_primary" />
+            <ImageView
+                android:id="@+id/btnFindPrev"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Previous match"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_chevron_up"
+                app:tint="@color/text_primary" />
+            <ImageView
+                android:id="@+id/btnFindNext"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Next match"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_chevron_down"
+                app:tint="@color/text_primary" />
+            <ImageView
+                android:id="@+id/btnCloseFind"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Close search"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_close"
+                app:tint="@color/text_primary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/findControls"
+            android:orientation="horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center" />
+
+        <TextView
+            android:id="@+id/searchLimit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Navigation is limited to the first 1,000 matches."
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <!-- Inline Regex Error label (Spec Section 9: red outline + inline message) -->
+        <TextView
+            android:id="@+id/tvRegexError"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="3dp"
+            android:paddingStart="4dp"
+            android:maxLines="2"
+            android:accessibilityLiveRegion="polite"
+            android:textColor="@color/danger"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+    </LinearLayout>
 
     <!-- Row 2: Replace Input + Replace Button + Replace All Button (Visible in Replace mode) -->
     <LinearLayout
         android:id="@+id/replaceRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginStart="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
@@ -91,12 +184,14 @@
         <EditText
             android:id="@+id/etReplaceQuery"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
             android:layout_weight="1"
             android:background="@drawable/bg_search_input"
             android:fontFamily="monospace"
-            android:hint="replacement"
-            android:imeOptions="actionDone"
+            android:hint="Replace with"
+            android:imeOptions="flagNoFullscreen|flagNoExtractUi|actionDone"
             android:inputType="textNoSuggestions"
             android:paddingHorizontal="10dp"
             android:singleLine="true"
@@ -104,109 +199,43 @@
             android:textColorHint="@color/text_muted"
             android:textSize="13sp" />
 
-        <Button
-            android:id="@+id/btnReplaceSingle"
-            style="@style/Widget.Material3.Button.TonalButton"
+        <LinearLayout
+            android:id="@+id/replacementActions"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:minHeight="48dp"
-            android:minWidth="48dp"
-            android:paddingVertical="4dp"
-            android:paddingHorizontal="10dp"
-            android:text="Replace"
-            android:textColor="@color/accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnReplaceAll"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:minHeight="48dp"
-            android:minWidth="48dp"
-            android:paddingVertical="4dp"
-            android:paddingHorizontal="10dp"
-            android:text="All"
-            android:textColor="@color/accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            <Button
+                android:id="@+id/btnReplaceSingle"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:minHeight="48dp"
+                android:minWidth="48dp"
+                android:paddingVertical="4dp"
+                android:paddingHorizontal="10dp"
+                android:text="Replace"
+                android:textColor="@color/accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
+            <Button
+                android:id="@+id/btnReplaceAll"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:minHeight="48dp"
+                android:minWidth="48dp"
+                android:paddingVertical="4dp"
+                android:paddingHorizontal="10dp"
+                android:text="Replace all"
+                android:textColor="@color/accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Row 3: Toggles [Aa], [Word], [.*], Close [x] (Spec Section 9) -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="32dp"
-        android:layout_marginTop="6dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/btnToggleMatchCase"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:minWidth="32dp"
-            android:background="@drawable/bg_search_toggle"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingHorizontal="6dp"
-            android:text="Aa"
-            android:textColor="@color/color_search_toggle_text"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnToggleWholeWord"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_marginStart="4dp"
-            android:minWidth="36dp"
-            android:background="@drawable/bg_search_toggle"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingHorizontal="6dp"
-            android:text="Word"
-            android:textColor="@color/color_search_toggle_text"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/btnToggleRegex"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_marginStart="4dp"
-            android:minWidth="32dp"
-            android:background="@drawable/bg_search_toggle"
-            android:clickable="true"
-            android:focusable="true"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:paddingHorizontal="6dp"
-            android:text=".*"
-            android:textColor="@color/color_search_toggle_text"
-            android:textSize="12sp" />
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <ImageView
-            android:id="@+id/btnCloseFind"
-            android:layout_width="32dp"
-            android:layout_height="28dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="true"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_close"
-            android:contentDescription="Close search"
-            app:tint="@color/text_primary" />
-
-    </LinearLayout>
-
-</LinearLayout>
+</xyz.kalalokia.texto.ui.FindBar>

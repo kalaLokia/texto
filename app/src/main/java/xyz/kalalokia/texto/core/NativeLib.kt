@@ -76,7 +76,9 @@ object NativeLib {
         matchCase: Boolean,
         wholeWord: Boolean,
         isRegex: Boolean,
-        maxMatches: Int
+        maxMatches: Int,
+        scopeStart: Int,
+        scopeEnd: Int
     ): IntArray?
     external fun searchReplaceMatch(
         handle: Long,
@@ -93,8 +95,10 @@ object NativeLib {
         replacement: String,
         matchCase: Boolean,
         wholeWord: Boolean,
-        isRegex: Boolean
-    ): Int
+        isRegex: Boolean,
+        scopeStart: Int,
+        scopeEnd: Int
+    ): Array<String>
 
     // Syntax & Language
     external fun documentGetLanguage(handle: Long): String

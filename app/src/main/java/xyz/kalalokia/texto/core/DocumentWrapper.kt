@@ -219,7 +219,8 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         matchCase: Boolean = false,
         wholeWord: Boolean = false,
         isRegex: Boolean = false,
-        maxMatches: Int = 1000
+        maxMatches: Int = 1000,
+        scope: Match? = null
     ): List<Match> {
         checkValid()
         val flat = NativeLib.searchFindMatches(
@@ -228,7 +229,9 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
             matchCase,
             wholeWord,
             isRegex,
-            maxMatches
+            maxMatches,
+            scope?.startUtf16 ?: -1,
+            scope?.endUtf16 ?: -1
         ) ?: return emptyList()
 
         val list = ArrayList<Match>(flat.size / 2)
@@ -265,17 +268,32 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
         replacement: String,
         matchCase: Boolean = false,
         wholeWord: Boolean = false,
-        isRegex: Boolean = false
-    ): Int {
+        isRegex: Boolean = false,
+        scope: Match? = null
+    ): Int = prepareReplacement(query, replacement, matchCase, wholeWord, isRegex, scope).count
+
+    internal data class Example(val line: Int, val before: String, val after: String)
+    internal data class Preview(val count: Int, val examples: List<Example>)
+
+    /** Mutates the receiver. The UI must use a private fork until confirmation. */
+    internal fun prepareReplacement(
+        query: String, replacement: String, matchCase: Boolean, wholeWord: Boolean,
+        isRegex: Boolean, scope: Match?
+    ): Preview {
         checkValid()
-        return NativeLib.searchReplaceAll(
+        val fields = NativeLib.searchReplaceAll(
             handle,
             query,
             replacement,
             matchCase,
             wholeWord,
-            isRegex
+            isRegex,
+            scope?.startUtf16 ?: -1,
+            scope?.endUtf16 ?: -1
         )
+        return Preview(fields.first().toInt(), (1 until fields.size step 3).map {
+            Example(fields[it].toInt(), fields[it + 1], fields[it + 2])
+        })
     }
 
     data class TokenSpan(

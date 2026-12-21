@@ -152,141 +152,164 @@
 
     </LinearLayout>
 
-    <!-- Canvas editor -->
-    <FrameLayout
+    <xyz.kalalokia.texto.ui.SearchWorkspace
+        android:id="@+id/searchWorkspace"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-        <xyz.kalalokia.texto.editor.EditorView
-            android:id="@+id/editorView"
+        <LinearLayout
+            android:id="@+id/editorPane"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/editorZoomReset"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="12dp"
-            android:minHeight="48dp"
-            android:paddingHorizontal="18dp"
-            android:elevation="4dp"
-            android:gravity="center"
-            android:focusable="true"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/returnToPosition"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="10dp"
-            android:minHeight="48dp"
-            android:paddingHorizontal="18dp"
-            android:textAllCaps="false"
-            android:visibility="gone" />
-
-    </FrameLayout>
-
-    <include android:id="@+id/recoveryFeedback" layout="@layout/feedback_row" />
-    <include android:id="@+id/saveFeedback" layout="@layout/feedback_row" />
-
-    <!-- Status Bar (Spec Section 6: Ln/Col | UTF-8 | LF | Plain text - Right Aligned) -->
-    <xyz.kalalokia.texto.ui.DocumentStatusBar
-        android:id="@+id/statusBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="28dp"
-        android:background="@color/surface"
-        android:gravity="center_vertical|end"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp">
-
-        <TextView
-            android:id="@+id/tvStatusPos"
-            android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp"
-            android:fontFamily="monospace"
-            android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="6dp"
-            android:text="Ln 1, Col 1" />
+            android:orientation="vertical">
 
-        <View
-            android:layout_width="1dp"
-            android:layout_height="12dp"
-            android:id="@+id/positionDivider"
-            android:background="@color/outline"
-            android:layout_marginHorizontal="4dp" />
+            <!-- Canvas editor -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
 
-        <TextView
-            android:id="@+id/tvStatusEncoding"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp"
-            android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="6dp"
-            android:text="UTF-8" />
+                <xyz.kalalokia.texto.editor.EditorView
+                    android:id="@+id/editorView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
 
-        <View
-            android:layout_width="1dp"
-            android:layout_height="12dp"
-            android:id="@+id/encodingDivider"
-            android:background="@color/outline"
-            android:layout_marginHorizontal="4dp" />
+                <TextView
+                    android:id="@+id/editorZoomReset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|center_horizontal"
+                    android:layout_marginTop="12dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="18dp"
+                    android:elevation="4dp"
+                    android:gravity="center"
+                    android:focusable="true"
+                    android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/tvStatusLineEnding"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp"
-            android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="6dp"
-            android:text="LF" />
+                <Button
+                    android:id="@+id/returnToPosition"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:layout_marginBottom="10dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="18dp"
+                    android:textAllCaps="false"
+                    android:visibility="gone" />
 
-        <View
-            android:layout_width="1dp"
-            android:layout_height="12dp"
-            android:id="@+id/endingDivider"
-            android:background="@color/outline"
-            android:layout_marginHorizontal="4dp" />
+            </FrameLayout>
 
-        <TextView
-            android:id="@+id/tvStatusLanguage"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp"
-            android:background="?attr/selectableItemBackground"
-            android:paddingHorizontal="6dp"
-            android:text="Plain text" />
+            <include android:id="@+id/recoveryFeedback" layout="@layout/feedback_row" />
+            <include android:id="@+id/saveFeedback" layout="@layout/feedback_row" />
 
-        <TextView
-            android:id="@+id/tvStatusFormat"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:paddingHorizontal="6dp"
-            android:gravity="center_vertical"
-            android:contentDescription="@string/menu_document_format"
-            android:visibility="gone"
-            android:textSize="11sp" />
-    </xyz.kalalokia.texto.ui.DocumentStatusBar>
+            <FrameLayout
+                android:id="@+id/replacementFeedback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <!-- Status Bar (Spec Section 6: Ln/Col | UTF-8 | LF | Plain text - Right Aligned) -->
+            <xyz.kalalokia.texto.ui.DocumentStatusBar
+                android:id="@+id/statusBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="28dp"
+                android:background="@color/surface"
+                android:gravity="center_vertical|end"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <TextView
+                    android:id="@+id/tvStatusPos"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingHorizontal="6dp"
+                    android:text="Ln 1, Col 1" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="12dp"
+                    android:id="@+id/positionDivider"
+                    android:background="@color/outline"
+                    android:layout_marginHorizontal="4dp" />
+
+                <TextView
+                    android:id="@+id/tvStatusEncoding"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingHorizontal="6dp"
+                    android:text="UTF-8" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="12dp"
+                    android:id="@+id/encodingDivider"
+                    android:background="@color/outline"
+                    android:layout_marginHorizontal="4dp" />
+
+                <TextView
+                    android:id="@+id/tvStatusLineEnding"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingHorizontal="6dp"
+                    android:text="LF" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="12dp"
+                    android:id="@+id/endingDivider"
+                    android:background="@color/outline"
+                    android:layout_marginHorizontal="4dp" />
+
+                <TextView
+                    android:id="@+id/tvStatusLanguage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingHorizontal="6dp"
+                    android:text="Plain text" />
+
+                <TextView
+                    android:id="@+id/tvStatusFormat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:paddingHorizontal="6dp"
+                    android:gravity="center_vertical"
+                    android:contentDescription="@string/menu_document_format"
+                    android:visibility="gone"
+                    android:textSize="11sp" />
+            </xyz.kalalokia.texto.ui.DocumentStatusBar>
+
+        </LinearLayout>
+
+        <include layout="@layout/search_results" />
+    </xyz.kalalokia.texto.ui.SearchWorkspace>
 
     <View
         android:layout_width="match_parent"

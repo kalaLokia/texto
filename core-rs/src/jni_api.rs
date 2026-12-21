@@ -980,6 +980,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_validateSearchReg
         match_case: match_case == JNI_TRUE,
         whole_word: false,
         is_regex: true,
+        ..Default::default()
     };
 
     match SearchEngine::validate_query(&pattern_str, &options) {
@@ -1033,6 +1034,8 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches
     whole_word: jboolean,
     is_regex: jboolean,
     max_matches: jint,
+    scope_start: jint,
+    scope_end: jint,
 ) -> jintArray {
     let query_str: String = match env.get_string(&query) {
         Ok(s) => s.into(),
@@ -1046,6 +1049,10 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchFindMatches
         match_case: match_case == JNI_TRUE,
         whole_word: whole_word == JNI_TRUE,
         is_regex: is_regex == JNI_TRUE,
+        scope_utf16: match (scope_start, scope_end) {
+            (-1, -1) => None,
+            (a, b) => Some((a as usize, b as usize)),
+        },
     };
 
     let limit = if max_matches <= 0 {
@@ -1118,6 +1125,7 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceMatc
         match_case: match_case == JNI_TRUE,
         whole_word: false,
         is_regex: is_regex == JNI_TRUE,
+        ..Default::default()
     };
 
     let result = with_doc_write(&mut env, handle, String::new(), move |doc| {
@@ -1149,19 +1157,21 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceAll(
     match_case: jboolean,
     whole_word: jboolean,
     is_regex: jboolean,
-) -> jint {
+    scope_start: jint,
+    scope_end: jint,
+) -> jobjectArray {
     let query_str: String = match env.get_string(&query) {
         Ok(s) => s.into(),
         Err(e) => {
             throw_exception(&mut env, &format!("Invalid query string: {e:?}"));
-            return 0;
+            return std::ptr::null_mut();
         }
     };
     let rep_str: String = match env.get_string(&replacement) {
         Ok(s) => s.into(),
         Err(e) => {
             throw_exception(&mut env, &format!("Invalid replacement string: {e:?}"));
-            return 0;
+            return std::ptr::null_mut();
         }
     };
 
@@ -1169,14 +1179,18 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceAll(
         match_case: match_case == JNI_TRUE,
         whole_word: whole_word == JNI_TRUE,
         is_regex: is_regex == JNI_TRUE,
+        scope_utf16: match (scope_start, scope_end) {
+            (-1, -1) => None,
+            (a, b) => Some((a as usize, b as usize)),
+        },
     };
 
-    let count = with_document(&mut env, handle, 0, move |entry| {
+    let preview = with_document(&mut env, handle, Default::default(), move |entry| {
         let mut doc = entry
             .document
             .write()
             .map_err(|_| "Document lock poisoned")?;
-        SearchEngine::replace_all(
+        SearchEngine::prepare_all(
             &mut doc,
             &query_str,
             &rep_str,
@@ -1185,7 +1199,12 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_searchReplaceAll(
         )
     });
 
-    count as jint
+    // Count followed by at most three (one-based line, original, expanded) triples.
+    let mut fields = vec![preview.count.to_string()];
+    for (line, before, after) in preview.examples {
+        fields.extend([line.to_string(), before, after]);
+    }
+    string_array(&mut env, &fields)
 }
 
 #[unsafe(no_mangle)]

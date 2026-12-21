@@ -807,6 +807,15 @@ class EditorView @JvmOverloads constructor(
         stopFling()
         currentInputConnection?.finishComposingText()
         val doc = document ?: return
+        centerMatch(match)
+        selectionManager.setSelection(match.startUtf16, match.endUtf16, doc.getUtf16Length())
+        notifySelectionChanged()
+        clampScroll()
+        navigation.jumped(from)
+        invalidate()
+    }
+
+    private fun centerMatch(match: DocumentWrapper.Match) {
         val (matchX, matchY) = getCoordinatesForOffset(match.startUtf16)
 
         // Center match vertically in view
@@ -822,13 +831,12 @@ class EditorView @JvmOverloads constructor(
                 scrollXOffset = (matchX - (visibleAreaWidth / 2)).coerceIn(0f, getMaxScrollX())
             }
         }
-
-        selectionManager.setSelection(match.startUtf16, match.endUtf16, doc.getUtf16Length())
-        notifySelectionChanged()
-        clampScroll()
-        navigation.jumped(from)
-        invalidate()
     }
+
+    private val selectedMatch: DocumentWrapper.Match?
+        get() = searchMatches.getOrNull(activeSearchMatchIndex)?.takeIf {
+            it.startUtf16 == selectionManager.minOffset && it.endUtf16 == selectionManager.maxOffset
+        }
 
     fun gotoLine(targetLine1Based: Int, targetCol1Based: Int = 1) {
         if (targetLine1Based < 1 || targetCol1Based < 1) return
@@ -1093,6 +1101,7 @@ class EditorView @JvmOverloads constructor(
         if (wordWrap && w != oldw) recomputeWrapLayout()
         if (anchor != null) restoreViewport(anchor) else clampScroll()
         jumpPreview?.let(::centerJump)
+        if (w > 0 && h > 0 && (w != oldw || h < oldh)) selectedMatch?.let(::centerMatch)
         // Keep a visible caret above a newly opened keyboard, but never jump to an offscreen caret.
         if (oldw == w && h < oldh && isFocused && canEdit) {
             val y = getCoordinatesForOffset(selectionManager.cursorOffset).second - scrollYOffset
@@ -1920,6 +1929,46 @@ class EditorView @JvmOverloads constructor(
         }
     }
 
+    // Search hits are sorted and non-overlapping. Advance once across the viewport,
+    // retaining a multiline hit until its last row and resolving each row only once.
+    private fun drawSearchRows(canvas: Canvas, doc: DocumentWrapper, first: Int, last: Int,
+                               textX: Float, wrapped: Boolean) {
+        if (searchMatches.isEmpty()) return
+        val layout = if (wrapped) wrapLayout else null
+        var index = 0
+        for (row in first..last) {
+            val logical = layout?.getLogicalLineForVisualRow(row)
+            val line = logical?.first ?: row
+            val sub = logical?.second ?: 0
+            val continuation = layout != null && sub + 1 < layout.lineRowCounts.getOrElse(line) { 1 }
+            val columns = layout?.maxCols ?: 0
+            val start = doc.lineColToOffset(line, sub * columns)
+            val end = doc.lineColToOffset(line, if (continuation) (sub + 1) * columns else Int.MAX_VALUE)
+            val y = row * lineHeight - scrollYOffset
+            while (index < searchMatches.size) {
+                val hit = searchMatches[index]
+                if (hit.startUtf16 > end || (continuation && hit.startUtf16 == end)) break
+                val empty = hit.startUtf16 == hit.endUtf16
+                if (hit.endUtf16 > start || (empty && hit.startUtf16 == start)) {
+                    val left = textX + (max(start, hit.startUtf16) - start) * charWidth
+                    val right = when {
+                        empty -> left + dpToPx(2f)
+                        hit.endUtf16 > end && !continuation -> width.toFloat()
+                        else -> textX + (min(end, hit.endUtf16) - start) * charWidth
+                    }
+                    val active = index == activeSearchMatchIndex
+                    canvas.drawRoundRect(left, y, right, y + lineHeight, 4f, 4f,
+                        if (active) activeSearchMatchPaint else searchMatchPaint)
+                    if (active) canvas.drawRoundRect(left, y, right, y + lineHeight, 4f, 4f,
+                        activeSearchMatchBorderPaint)
+                }
+                if (hit.endUtf16 > end) break
+                index++
+            }
+            if (index == searchMatches.size) break
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -1972,43 +2021,10 @@ class EditorView @JvmOverloads constructor(
             val windows = doc.lineWindows(firstVisible, (lastVisible - firstVisible + 1).coerceAtLeast(0),
                 columns.first, columns.last - columns.first + 1)
 
-            // Draw search match highlights
-            if (searchMatches.isNotEmpty()) {
-                for ((idx, match) in searchMatches.withIndex()) {
-                    val (sLine, sCol) = doc.offsetToLineCol(match.startUtf16)
-                    val (eLine, eCol) = doc.offsetToLineCol(match.endUtf16)
+            drawSearchRows(canvas, doc, firstVisible, lastVisible, textStartX, false)
 
-                    if (sLine <= lastVisible && eLine >= firstVisible) {
-                        val isActive = idx == activeSearchMatchIndex
-                        val paint = if (isActive) activeSearchMatchPaint else searchMatchPaint
-
-                        if (sLine == eLine) {
-                            val rectY = (sLine * lineHeight) - scrollYOffset
-                            val rectX1 = textStartX + (sCol * charWidth)
-                            val rectX2 = textStartX + (eCol * charWidth)
-                            val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
-                            canvas.drawRoundRect(rect, 4f, 4f, paint)
-                            if (isActive) {
-                                canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
-                            }
-                        } else {
-                            for (line in max(firstVisible, sLine)..min(lastVisible, eLine)) {
-                                val rectY = (line * lineHeight) - scrollYOffset
-                                val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
-                                val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else width.toFloat()
-                                val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
-                                canvas.drawRoundRect(rect, 4f, 4f, paint)
-                                if (isActive) {
-                                    canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Draw selection highlight
-            if (selectionManager.hasSelection) {
+            // The active match already paints the selected range.
+            if (selectionManager.hasSelection && selectedMatch == null) {
                 val selStart = selectionManager.minOffset
                 val selEnd = selectionManager.maxOffset
                 val (sLine, sCol) = doc.offsetToLineCol(selStart)
@@ -2186,35 +2202,9 @@ class EditorView @JvmOverloads constructor(
             cues.brackets(canvas, doc, textStartX)
             val maxCols = layout.maxCols
 
-            // Draw search matches in wrap mode
-            if (searchMatches.isNotEmpty()) {
-                for ((idx, match) in searchMatches.withIndex()) {
-                    val isActive = idx == activeSearchMatchIndex
-                    val paint = if (isActive) activeSearchMatchPaint else searchMatchPaint
-                    for (vRow in firstVisualRow..lastVisualRow) {
-                        val (lLine, subRow) = layout.getLogicalLineForVisualRow(vRow)
-                        val subRowStartOff = doc.lineColToOffset(lLine, subRow * maxCols)
-                        val subRowEndOff = doc.lineColToOffset(lLine, (subRow + 1) * maxCols)
-                        if (match.startUtf16 < subRowEndOff && match.endUtf16 > subRowStartOff) {
-                            val oStart = max(match.startUtf16, subRowStartOff)
-                            val oEnd = min(match.endUtf16, subRowEndOff)
-                            val col1 = doc.offsetToLineCol(oStart).second - (subRow * maxCols)
-                            val col2 = doc.offsetToLineCol(oEnd).second - (subRow * maxCols)
-                            val rectY = (vRow * lineHeight) - scrollYOffset
-                            val rectX1 = textStartX + (col1 * charWidth)
-                            val rectX2 = textStartX + (col2 * charWidth)
-                            val rect = RectF(rectX1, rectY, rectX2, rectY + lineHeight)
-                            canvas.drawRoundRect(rect, 4f, 4f, paint)
-                            if (isActive) {
-                                canvas.drawRoundRect(rect, 4f, 4f, activeSearchMatchBorderPaint)
-                            }
-                        }
-                    }
-                }
-            }
+            drawSearchRows(canvas, doc, firstVisualRow, lastVisualRow, textStartX, true)
 
-            // Draw selection in wrap mode
-            if (selectionManager.hasSelection) {
+            if (selectionManager.hasSelection && selectedMatch == null) {
                 val selStart = selectionManager.minOffset
                 val selEnd = selectionManager.maxOffset
                 for (vRow in firstVisualRow..lastVisualRow) {

@@ -175,7 +175,9 @@ class MainActivity : AppCompatActivity() {
     lateinit var settingsStore: SettingsStore
 
     // Find / Replace (Spec Section 9)
-    private lateinit var findReplaceBar: View
+    private lateinit var findReplaceBar: FindBar
+    private lateinit var results: SearchResults
+    private lateinit var replacementUndo: ReplacementUndo
     private lateinit var etFindQuery: EditText
     private lateinit var tvMatchCount: TextView
     private lateinit var btnFindPrev: ImageView
@@ -185,10 +187,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etReplaceQuery: EditText
     private lateinit var btnReplaceSingle: Button
     private lateinit var btnReplaceAll: Button
-    private lateinit var btnToggleMatchCase: TextView
-    private lateinit var btnToggleWholeWord: TextView
-    private lateinit var btnToggleRegex: TextView
-    private lateinit var btnCloseFind: ImageView
+    private data class FrozenSelection(
+        val document: DocumentWrapper, val revision: Long, val range: DocumentWrapper.Match
+    )
+    private var frozenSelection: FrozenSelection? = null
+    private var withinSelection = false
 
     // Go to line (Spec Section 8)
     private lateinit var gotoLineBar: View
@@ -687,7 +690,7 @@ class MainActivity : AppCompatActivity() {
                 } else if (gotoLineBar.visibility == View.VISIBLE) {
                     hideGotoLineBar()
                 } else if (isFindBarOpen) {
-                    hideFindBar()
+                    if (!results.back()) hideFindBar()
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -700,6 +703,12 @@ class MainActivity : AppCompatActivity() {
         findReplaceBar = findViewById(R.id.findReplaceBar)
         etFindQuery = findViewById(R.id.etFindQuery)
         tvMatchCount = findViewById(R.id.tvMatchCount)
+        results = SearchResults(this, ::selectMatch)
+        replacementUndo = ReplacementUndo(this)
+        etFindQuery.setOnClickListener {
+            results.compact()
+            focusForInput(etFindQuery)
+        }
         btnFindPrev = findViewById(R.id.btnFindPrev)
         btnFindNext = findViewById(R.id.btnFindNext)
         tvRegexError = findViewById(R.id.tvRegexError)
@@ -707,65 +716,53 @@ class MainActivity : AppCompatActivity() {
         etReplaceQuery = findViewById(R.id.etReplaceQuery)
         btnReplaceSingle = findViewById(R.id.btnReplaceSingle)
         btnReplaceAll = findViewById(R.id.btnReplaceAll)
-        btnToggleMatchCase = findViewById(R.id.btnToggleMatchCase)
-        btnToggleWholeWord = findViewById(R.id.btnToggleWholeWord)
-        btnToggleRegex = findViewById(R.id.btnToggleRegex)
-        btnCloseFind = findViewById(R.id.btnCloseFind)
-
-        btnCloseFind.setOnClickListener {
-            hideFindBar()
+        findViewById<View>(R.id.btnCloseFind).setOnClickListener { hideFindBar() }
+        findViewById<View>(R.id.toggleReplace).setOnClickListener {
+            setReplaceExpanded(!isReplaceModeExpanded)
         }
-
+        findViewById<View>(R.id.findFilters).setOnClickListener { showSearchFilters() }
+        val clear = findViewById<View>(R.id.clearFind)
+        clear.visibility = View.GONE
+        clear.setOnClickListener {
+            etFindQuery.text.clear()
+            focusForInput(etFindQuery)
+        }
+        updateReplacementLabels()
         etReplaceQuery.doAfterTextChanged {
+            updateReplacementLabels()
             if (replacing) requestSearch(currentSearch(), null)
         }
         etFindQuery.doAfterTextChanged {
+            clear.visibility = if (it.isNullOrEmpty()) View.GONE else View.VISIBLE
             if (isFindBarOpen) {
                 executeSearch()
             }
         }
 
-        etFindQuery.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_NEXT ||
-                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            ) {
-                if (event != null && event.isShiftPressed) {
-                    findPrev()
-                } else {
-                    findNext()
-                }
-                true
-            } else {
-                false
+        // Android can insert Shift+Enter before dispatching an editor action.
+        etFindQuery.setOnKeyListener { _, code, event ->
+            if (findReplaceBar.multiline || (code != KeyEvent.KEYCODE_ENTER &&
+                    code != KeyEvent.KEYCODE_NUMPAD_ENTER)) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.isShiftPressed) findPrev() else findNext()
             }
+            true
+        }
+        etFindQuery.setOnEditorActionListener { _, actionId, _ ->
+            if (findReplaceBar.multiline || actionId != EditorInfo.IME_ACTION_NEXT) {
+                return@setOnEditorActionListener false
+            }
+            findNext()
+            true
         }
 
         btnFindNext.setOnClickListener { findNext() }
         btnFindPrev.setOnClickListener { findPrev() }
-        btnCloseFind.setOnClickListener { hideFindBar() }
-
-        btnToggleMatchCase.setOnClickListener {
-            searchMatchCase = !searchMatchCase
-            btnToggleMatchCase.isSelected = searchMatchCase
-            executeSearch()
-        }
-
-        btnToggleWholeWord.setOnClickListener {
-            searchWholeWord = !searchWholeWord
-            btnToggleWholeWord.isSelected = searchWholeWord
-            executeSearch()
-        }
-
-        btnToggleRegex.setOnClickListener {
-            searchIsRegex = !searchIsRegex
-            btnToggleRegex.isSelected = searchIsRegex
-            executeSearch()
-        }
-
         btnReplaceSingle.setOnClickListener { replaceActive() }
         btnReplaceAll.setOnClickListener { replaceAllMatches() }
 
         tabManager.onActiveTabChangedListener = { newTab ->
+            replacementUndo.validate()
             if (!applyingOpen) focusEpoch++
             draftSaveHandler.removeCallbacks(draftSaveRunnable)
             val previous = tabManager.tabs.indexOfFirst { it.document === editorView.document }
@@ -1366,6 +1363,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun updateHeaderUI() {
+        if (::replacementUndo.isInitialized) replacementUndo.validate()
         val current = tabManager.activeTab
         val tabs = tabManager.tabs
         val index = tabManager.activeTabIndex
@@ -1382,9 +1380,9 @@ class MainActivity : AppCompatActivity() {
             dotActiveModified.visibility = View.GONE
             return
         }
-        if (!editorView.isEditable && isReplaceModeExpanded) {
-            isReplaceModeExpanded = false
-            replaceRow.visibility = View.GONE
+        if (isFindBarOpen) {
+            if (!editorView.canEdit && isReplaceModeExpanded) setReplaceExpanded(false)
+            updateSearchActions()
         }
         if (current.isReadOnly && modeHint?.isFocusable != true) dismissModeHint()
         dotActiveModified.showIndicator(current)
@@ -1575,6 +1573,8 @@ class MainActivity : AppCompatActivity() {
         keyDock.applyPalette(palette)
         feedback.applyPalette(palette)
         gotoController.applyPalette(palette)
+        findReplaceBar.applyPalette(palette)
+        results.applyPalette()
         if (!isReaderOpen) applyBarContrast(palette)
         findViewById<View>(R.id.topBar).setBackgroundColor(palette.surface)
         statusBar.setBackgroundColor(palette.surface)
@@ -2185,27 +2185,63 @@ class MainActivity : AppCompatActivity() {
         popup.showAsDropDown(anchor, 0, gap, android.view.Gravity.END)
     }
 
+    private fun updateReplacementLabels() {
+        val delete = etReplaceQuery.text.isEmpty()
+        btnReplaceSingle.text = if (delete) "Delete" else "Replace"
+        btnReplaceAll.text = if (delete) "Delete all" else "Replace all"
+    }
+
+    private fun setReplaceExpanded(expanded: Boolean) {
+        if (expanded && !editorView.canEdit) return
+        if (!expanded && replacing) requestSearch(currentSearch(), null)
+        isReplaceModeExpanded = expanded
+        if (!expanded && etReplaceQuery.hasFocus()) etFindQuery.requestFocus()
+        replaceRow.visibility = if (expanded) View.VISIBLE else View.GONE
+        updateSearchActions()
+    }
+
+    private fun showSearchFilters() {
+        val options = linkedMapOf(
+            "Match case" to searchMatchCase,
+            "Whole word" to searchWholeWord,
+            "Regular expression" to searchIsRegex
+        )
+        if (withinSelection || frozenSelection != null) options["Search within selection"] = withinSelection
+        findReplaceBar.showFilters(options) { label, checked ->
+            when (label) {
+                "Match case" -> searchMatchCase = checked
+                "Whole word" -> searchWholeWord = checked
+                "Regular expression" -> searchIsRegex = checked
+                "Search within selection" -> withinSelection = checked
+            }
+            executeSearch()
+        }
+    }
+
     fun showFindBar(expandReplace: Boolean = false) {
         if (expandReplace && !editorView.canEdit) return
         dismissModeHint()
         if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
-        isFindBarOpen = true
-        isReplaceModeExpanded = expandReplace
-        findReplaceBar.visibility = View.VISIBLE
-        replaceRow.visibility = if (expandReplace) View.VISIBLE else View.GONE
-
-        // Pre-fill selection if available
-        if (editorView.selectionManager.hasSelection) {
-            val selected = editorView.document?.getTextSlice(
-                editorView.selectionManager.minOffset,
-                editorView.selectionManager.length
-            )
-            if (!selected.isNullOrEmpty() && !selected.contains('\n')) {
-                etFindQuery.setText(selected)
-                etFindQuery.selectAll()
+        if (!isFindBarOpen) {
+            val selection = editorView.selectionManager
+            val doc = editorView.document
+            if (selection.hasSelection && doc != null) {
+                frozenSelection = FrozenSelection(doc, doc.getRevision(),
+                    DocumentWrapper.Match(selection.minOffset, selection.maxOffset))
+                // A large selection is a scope, not a query to copy onto the UI thread.
+                if (selection.length <= 4096) {
+                    val selected = doc.getTextSlice(selection.minOffset, selection.length)
+                    if (!selected.isNullOrEmpty() && '\n' !in selected && '\r' !in selected) {
+                        etFindQuery.setText(selected)
+                        etFindQuery.selectAll()
+                    }
+                }
             }
         }
-
+        results.compact()
+        isFindBarOpen = true
+        findReplaceBar.visibility = View.VISIBLE
+        setReplaceExpanded(expandReplace)
         focusForInput(if (expandReplace) etReplaceQuery else etFindQuery)
 
         updateExtraKeyRowVisibility()
@@ -2213,8 +2249,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun hideFindBar() {
-        cancelSearch()
         isFindBarOpen = false
+        cancelSearch()
+        results.reset()
+        findReplaceBar.popup?.dismiss()
+        findReplaceBar.setExpanded(false)
+        frozenSelection = null
+        withinSelection = false
         findReplaceBar.visibility = View.GONE
         editorView.searchMatches = emptyList()
         editorView.activeSearchMatchIndex = -1
@@ -2225,9 +2266,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private data class SearchKey(
-        val document: DocumentWrapper, val revision: Long, val query: String,
-        val matchCase: Boolean, val wholeWord: Boolean, val regex: Boolean
+        val tabId: String, val document: DocumentWrapper, val revision: Long, val query: String,
+        val matchCase: Boolean, val wholeWord: Boolean, val regex: Boolean,
+        val scope: DocumentWrapper.Match?
     )
+
+    private data class SearchOutcome(
+        val matches: List<DocumentWrapper.Match> = emptyList(),
+        val lines: List<ResultLine> = emptyList(),
+        val preview: DocumentWrapper.Preview? = null
+    )
+
+    private val navigationLimit = 1_000
+    private var moreMatches = false
+    private val showSearchProgress = Runnable {
+        if (searchPending) tvMatchCount.text = "…"
+    }
+
+    private fun updateSearchActions() {
+        findReplaceBar.update(editorView.canEdit, isReplaceModeExpanded,
+            searchMatchCase || searchWholeWord || searchIsRegex || withinSelection)
+        val available = currentMatches.isNotEmpty()
+        btnFindPrev.isEnabled = available
+        btnFindNext.isEnabled = available
+        btnReplaceAll.isEnabled = available && editorView.canEdit
+        btnReplaceSingle.isEnabled = btnReplaceAll.isEnabled && currentMatchIndex >= 0
+        for (action in listOf(btnFindPrev, btnFindNext, btnReplaceSingle, btnReplaceAll)) {
+            action.alpha = if (action.isEnabled) 1f else 0.4f
+        }
+    }
 
     private val searchHandler = Handler(Looper.getMainLooper())
     private val searchWorker = LatestTask(searchHandler::post)
@@ -2239,12 +2306,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentSearch(): SearchKey? {
         if (!isFindBarOpen) return null
-        val doc = tabManager.activeTab?.document?.takeIf { it.isValid } ?: return null
+        val tab = tabManager.activeTab ?: return null
+        val doc = tab.document.takeIf { it.isValid } ?: return null
+        val revision = doc.getRevision()
+        val frozen = frozenSelection
+        if (frozen != null && (doc !== frozen.document || revision != frozen.revision)) {
+            findReplaceBar.popup?.dismiss()
+            frozenSelection = null
+            if (doc !== frozen.document) withinSelection = false
+        }
+        if (withinSelection && frozenSelection == null) return null
         val query = etFindQuery.text.toString().ifEmpty { return null }
-        return SearchKey(doc, doc.getRevision(), query, searchMatchCase, searchWholeWord, searchIsRegex)
+        return SearchKey(tab.id, doc, revision, query, searchMatchCase, searchWholeWord, searchIsRegex,
+            if (withinSelection) frozenSelection?.range else null)
     }
 
+    internal var replacementDialog: androidx.appcompat.app.AlertDialog? = null
+        private set
+
     private fun cancelSearch() {
+        val dialog = replacementDialog
+        replacementDialog = null
+        dialog?.dismiss()
+        if (replacing && isFindBarOpen && !isDestroyed && !isFinishing) {
+            Toast.makeText(this, "Search or document changed. Replacement cancelled.", Toast.LENGTH_SHORT).show()
+        }
         searchHandler.removeCallbacksAndMessages(null)
         searchWorker.cancel()
         searchSnapshot?.let {
@@ -2263,18 +2349,33 @@ class MainActivity : AppCompatActivity() {
         requestSearch(key, null)
     }
 
+    private var advanceFrom: Int? = null
+
     private fun requestSearch(key: SearchKey?, replacement: String?, selectFirst: Boolean = true) {
+        val advance = advanceFrom
+        advanceFrom = null
         cancelSearch()
+        results.reset()
         currentMatches = emptyList()
         currentMatchIndex = -1
         editorView.searchMatches = emptyList()
         editorView.activeSearchMatchIndex = -1
         tvRegexError.visibility = View.GONE
-        etFindQuery.setBackgroundResource(R.drawable.bg_search_input)
-        tvMatchCount.text = if (key == null) "0/0" else "…"
-        if (key == null) return
+        findReplaceBar.showError(false)
+        tvMatchCount.text = ""
+        moreMatches = false
+        findViewById<View>(R.id.searchLimit).visibility = View.GONE
+        updateSearchActions()
+        if (key == null) {
+            if (withinSelection && frozenSelection == null) {
+                tvRegexError.text = "Selection changed. Turn off Search within selection or reopen Find."
+                tvRegexError.visibility = View.VISIBLE
+            }
+            return
+        }
         searchKey = key
         searchPending = true
+        searchHandler.postDelayed(showSearchProgress, 250L)
         replacing = replacement != null
         // Coalesce typing, but dispatch an explicit Replace All immediately.
         searchHandler.postDelayed({
@@ -2286,70 +2387,177 @@ class MainActivity : AppCompatActivity() {
             searchSnapshot = snapshot
             searchWorker.submit({
                 if (replacement == null) {
-                    snapshot.findMatches(key.query, key.matchCase, key.wholeWord, key.regex, 1000) to 0
+                    val hits = snapshot.findMatches(key.query, key.matchCase, key.wholeWord,
+                        key.regex, navigationLimit + 1, key.scope)
+                    SearchOutcome(hits, groupMatches(snapshot, hits.take(navigationLimit)))
                 } else {
-                    emptyList<DocumentWrapper.Match>() to snapshot.replaceAll(
-                        key.query, replacement, key.matchCase, key.wholeWord, key.regex
-                    )
+                    SearchOutcome(preview = snapshot.prepareReplacement(
+                        key.query, replacement, key.matchCase, key.wholeWord, key.regex, key.scope
+                    ))
                 }
             }) { result ->
-                searchSnapshot = null
+                searchHandler.removeCallbacks(showSearchProgress)
                 searchPending = false
-                replacing = false
-                snapshot.use {
-                    if (key != currentSearch()) {
-                        executeSearch()
-                        return@submit
-                    }
-                    val (matches, count) = result.getOrElse { error ->
-                        tvRegexError.text = error.message ?: "Search failed"
-                        tvRegexError.visibility = View.VISIBLE
-                        etFindQuery.setBackgroundResource(R.drawable.bg_search_input_error)
-                        tvMatchCount.text = "0"
-                        return@submit
-                    }
-                    if (replacement != null) {
-                        val message = when {
-                            count == 0 -> "No matches found"
-                            !editorView.canEdit ||
-                                !key.document.publishReplacement(key.revision, snapshot) -> "Document changed. Replace All cancelled."
-                            else -> {
-                                // The former match offsets can now span unrelated text.
-                                val selection = editorView.selectionManager
-                                selection.setCursor(selection.minOffset, key.document.getUtf16Length())
-                                editorView.onTextOrSelectionChanged()
-                                "Replaced $count occurrences"
-                            }
-                        }
-                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-                        if (searchKey == key) requestSearch(currentSearch(), null)
-                    } else {
-                        currentMatches = matches
-                        editorView.searchMatches = matches
-                        tvMatchCount.text = if (matches.isEmpty()) "0" else "0/${matches.size}"
-                        if (selectFirst && matches.isNotEmpty()) findNext()
-                    }
+                if (key != currentSearch() || (replacement != null && !canPublish(key, replacement))) {
+                    requestSearch(currentSearch(), null)
+                    return@submit
                 }
+                // Keep the private fork alive only while its confirmation owns it.
+                val preview = result.getOrNull()?.preview
+                if (replacement != null && preview != null && preview.count > 0) {
+                    confirmReplacement(key, replacement, snapshot, preview)
+                    return@submit
+                }
+                searchSnapshot = null
+                snapshot.close()
+                replacing = false
+                val (matches, lines) = result.getOrElse { error ->
+                    tvRegexError.text = error.message?.substringAfterLast("error: ")?.take(180)
+                        ?: "Search failed"
+                    tvRegexError.visibility = View.VISIBLE
+                    findReplaceBar.showError(true)
+                    tvMatchCount.text = ""
+                    return@submit
+                }
+                moreMatches = matches.size > navigationLimit
+                if (moreMatches) findViewById<View>(R.id.searchLimit).visibility = View.VISIBLE
+                currentMatches = if (moreMatches) matches.take(navigationLimit) else matches
+                editorView.searchMatches = currentMatches
+                results.bind(key.document, key.revision, lines)
+                if (selectFirst && matches.isNotEmpty()) {
+                    val next = advance?.let { offset -> currentMatches.indexOfFirst { it.startUtf16 >= offset } }
+                    selectMatch(next?.coerceAtLeast(0) ?: 0)
+                } else updateMatchCount()
             }
         }, if (replacement == null) 100L else 0L)
     }
 
-    fun findNext() {
+    private fun canPublish(key: SearchKey, replacement: String): Boolean {
+        val tab = tabManager.activeTab ?: return false
+        return !isFinishing && !isDestroyed && isReplaceModeExpanded && tab.editable && !tab.isReadOnly &&
+            editorView.canEdit && editorView.validDocument === key.document &&
+            key == currentSearch() && replacement == etReplaceQuery.text.toString()
+    }
+
+    private fun confirmReplacement(
+        key: SearchKey, replacement: String, snapshot: DocumentWrapper, preview: DocumentWrapper.Preview
+    ) {
+        val deletion = replacement.isEmpty()
+        val action = if (deletion) "Delete all" else "Replace all"
+        val doc = key.document
+        fun position(offset: Int): String {
+            val (line, col) = doc.offsetToLineCol(offset)
+            return "${line + 1}:${col + 1}"
+        }
+        fun display(text: String) = if (text.isEmpty()) "(empty)" else
+            "“" + text.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t") + "”"
+        val message = buildString {
+            appendLine(tabManager.activeTab!!.title)
+            appendLine(key.scope?.let { "Selection ${position(it.startUtf16)} – ${position(it.endUtf16)}" }
+                ?: "Entire file")
+            append(if (preview.count == 1) "1 match" else "${preview.count} matches")
+            for (example in preview.examples) {
+                append("\n\nLine ${example.line}   ${display(example.before)} → ${display(example.after)}")
+            }
+            val remaining = preview.count - preview.examples.size
+            if (remaining > 0) append("\n\n+ $remaining more " + if (remaining == 1) "match" else "matches")
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("$action?")
+            .setMessage(message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(action) { clicked, _ ->
+                if (replacementDialog !== clicked || searchSnapshot !== snapshot) return@setPositiveButton
+                replacementDialog = null
+                replacing = false
+                val length = doc.takeIf { it.isValid }?.getUtf16Length() ?: 0
+                val applied = canPublish(key, replacement) && doc.publishReplacement(key.revision, snapshot)
+                searchSnapshot = null
+                snapshot.close()
+                if (!applied) {
+                    Toast.makeText(this, "Search or document changed. Replacement cancelled.", Toast.LENGTH_SHORT).show()
+                    requestSearch(currentSearch(), null)
+                    return@setPositiveButton
+                }
+                resizeScope(doc, doc.getUtf16Length() - length)
+                val selection = editorView.selectionManager
+                selection.setCursor(selection.minOffset, doc.getUtf16Length())
+                editorView.onTextOrSelectionChanged()
+                executeSearch()
+                offerReplacementUndo(key, preview.count, deletion)
+            }.create()
+        replacementDialog = dialog
+        dialog.setOnDismissListener {
+            if (replacementDialog === dialog) {
+                replacementDialog = null
+                replacing = false
+                requestSearch(currentSearch(), null)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun offerReplacementUndo(key: SearchKey, count: Int, deletion: Boolean) {
+        val doc = key.document
+        if (doc.getRevision() == key.revision) return
+        val scope = frozenSelection
+        replacementUndo.show(count, deletion) {
+            val restoreScope = withinSelection && scope != null && frozenSelection === scope
+            if (editorView.undo() && restoreScope && key.scope != null && scope != null) {
+                frozenSelection = scope.copy(revision = doc.getRevision(), range = key.scope)
+                executeSearch()
+            }
+        }
+    }
+
+    private fun updateMatchCount() {
+        val total = when {
+            moreMatches -> "1,000+"
+            currentMatches.size == navigationLimit -> "1,000"
+            else -> currentMatches.size.toString()
+        }
+        tvMatchCount.text = when {
+            currentMatches.isEmpty() -> "No matches"
+            currentMatchIndex < 0 -> if (currentMatches.size == 1) "1 match" else "$total matches"
+            else -> "${currentMatchIndex + 1} of $total"
+        }
+        updateSearchActions()
+        results.sync(currentMatchIndex)
+    }
+
+    fun findNext() = navigateMatch(1)
+
+    fun findPrev() = navigateMatch(-1)
+
+    private fun navigateMatch(step: Int) {
         if (searchKey != currentSearch()) return executeSearch()
         if (currentMatches.isEmpty()) return
-        currentMatchIndex = (currentMatchIndex + 1) % currentMatches.size
-        tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
+        val next = currentMatchIndex + step
+        if (currentMatchIndex >= 0 && next !in currentMatches.indices) {
+            val message = if (step > 0) "Wrapped to beginning" else "Wrapped to end"
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+        selectMatch(when {
+            next < 0 -> currentMatches.lastIndex
+            next > currentMatches.lastIndex -> 0
+            else -> next
+        })
+    }
+
+    private fun selectMatch(index: Int) {
+        if (searchKey != currentSearch()) return executeSearch()
+        if (index !in currentMatches.indices) return
+        currentMatchIndex = index
+        updateMatchCount()
         editorView.activeSearchMatchIndex = currentMatchIndex
         editorView.scrollToMatch(currentMatches[currentMatchIndex])
     }
 
-    fun findPrev() {
-        if (searchKey != currentSearch()) return executeSearch()
-        if (currentMatches.isEmpty()) return
-        currentMatchIndex = if (currentMatchIndex <= 0) currentMatches.lastIndex else currentMatchIndex - 1
-        tvMatchCount.text = "${currentMatchIndex + 1}/${currentMatches.size}"
-        editorView.activeSearchMatchIndex = currentMatchIndex
-        editorView.scrollToMatch(currentMatches[currentMatchIndex])
+    private fun resizeScope(doc: DocumentWrapper, delta: Int) {
+        val frozen = frozenSelection ?: return
+        if (!withinSelection || frozen.document !== doc) return
+        frozenSelection = frozen.copy(revision = doc.getRevision(),
+            range = frozen.range.copy(endUtf16 = frozen.range.endUtf16 + delta))
     }
 
     fun replaceActive() {
@@ -2363,20 +2571,31 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val key = searchKey ?: return
         val activeMatch = currentMatches[currentMatchIndex]
         val query = etFindQuery.text.toString()
         val replacement = etReplaceQuery.text.toString()
 
-        val replaced = currentTab.document.replaceMatch(
-            startUtf16 = activeMatch.startUtf16,
-            endUtf16 = activeMatch.endUtf16,
-            replacement = replacement,
-            query = query,
-            matchCase = searchMatchCase,
-            isRegex = searchIsRegex
-        )
+        val replaced = try {
+            currentTab.document.replaceMatch(
+                startUtf16 = activeMatch.startUtf16,
+                endUtf16 = activeMatch.endUtf16,
+                replacement = replacement,
+                query = query,
+                matchCase = searchMatchCase,
+                isRegex = searchIsRegex
+            )
+        } catch (error: Exception) {
+            tvRegexError.text = error.message?.take(180) ?: "Could not replace this match"
+            tvRegexError.visibility = View.VISIBLE
+            return
+        }
 
         if (replaced != null) {
+            if (key.revision == currentTab.document.getRevision()) return findNext()
+            advanceFrom = activeMatch.startUtf16 + replaced.length +
+                if (activeMatch.startUtf16 == activeMatch.endUtf16) 1 else 0
+            resizeScope(currentTab.document, replaced.length - (activeMatch.endUtf16 - activeMatch.startUtf16))
             editorView.selectionManager.setCursor(
                 activeMatch.startUtf16 + replaced.length, currentTab.document.getUtf16Length()
             )
@@ -2384,15 +2603,12 @@ class MainActivity : AppCompatActivity() {
             updateTitleUI()
             updateStatusUI()
             executeSearch()
+            offerReplacementUndo(key, 1, replacement.isEmpty())
         }
     }
 
     fun replaceAllMatches() {
-        val currentTab = tabManager.activeTab ?: return
-        if (!editorView.canEdit) {
-            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (replacing || !isReplaceModeExpanded || !editorView.canEdit) return
         val key = currentSearch() ?: return
         requestSearch(key, etReplaceQuery.text.toString())
     }
@@ -2498,7 +2714,7 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     if (isFindBarOpen) {
-                        hideFindBar()
+                        if (!results.back()) hideFindBar()
                         return true
                     }
                 }
@@ -2573,6 +2789,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         editorView.hideSelectionActionMode()
         cancelSearch()
+        replacementUndo.dismiss()
         manager.dispose()
         fileInfo?.dialog?.dismiss()
         textTools.close()

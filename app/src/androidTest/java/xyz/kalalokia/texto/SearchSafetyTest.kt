@@ -22,6 +22,119 @@ class SearchSafetyTest {
     private val store = DraftStore(context)
     @Before fun reset() = store.clearAllDrafts()
 
+    @Test fun crossingMatchDoesNotHideContainedHitInFindPreviewOrPublication() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.editorView.document!!.insert(0, "😀bc")
+                a.editorView.selectionManager.setSelection(0, 3, 4)
+                a.showFindBar(true)
+                a.toggleFilter("Regular expression")
+                a.toggleFilter("Search within selection")
+                a.findViewById<EditText>(R.id.etFindQuery).setText("😀bc|(b)")
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("[$1]")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(DocumentWrapper.Match(2, 3), a.currentMatches.single())
+                a.replaceAllMatches()
+            }
+            scenario.confirmReplacement { a, message ->
+                assertEquals("😀bc", a.editorView.document!!.getLine(0))
+                assertTrue(message.contains("1 match"))
+                assertTrue(message.contains("“b” → “[b]”"))
+            }
+            scenario.onActivity { a ->
+                assertEquals("😀[b]c", a.editorView.document!!.getLine(0))
+                a.findViewById<android.view.View>(R.id.undoReplacement).performClick()
+                assertEquals("😀bc", a.editorView.document!!.getLine(0))
+            }
+        }
+    }
+
+    @Test fun selectionIsFrozenBeforeNavigationAndResizesOnlyForScopedEdits() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val prefix = "x".repeat(1001) + "😀"
+            scenario.onActivity { a ->
+                val doc = a.tabManager.activeTab!!.document
+                doc.insert(0, prefix + "x x x")
+                a.editorView.selectionManager.setSelection(prefix.length + 3, prefix.length, doc.getUtf16Length())
+                a.showFindBar(true)
+                a.findViewById<EditText>(R.id.etFindQuery).setText("x")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                a.findNext()
+                a.toggleFilter("Search within selection")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(listOf(prefix.length, prefix.length + 2), a.currentMatches.map { it.startUtf16 })
+                a.findPrev()
+                a.findNext()
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("long")
+                a.replaceActive()
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(prefix.length + 5, a.currentMatches.single().startUtf16)
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("")
+                a.replaceAllMatches()
+            }
+            scenario.confirmReplacement { _, message ->
+                assertTrue(message.contains("Selection 1:1004 – 1:1010"))
+                assertTrue(message.contains("1 match"))
+                assertFalse(message.contains("long"))
+            }
+            scenario.onActivity { a ->
+                val doc = a.tabManager.activeTab!!.document
+                assertEquals(prefix + "long  x", doc.getLine(0))
+                assertTrue(a.currentMatches.isEmpty())
+                doc.undo()
+                a.executeSearch()
+                a.replaceAllMatches()
+                assertEquals(prefix + "long x x", doc.getLine(0))
+                assertTrue(a.currentMatches.isEmpty())
+                assertFalse(a.searchPending)
+            }
+        }
+    }
+
+    @Test fun navigationUsesOneExtraHitWithoutHighlightingIt() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.activeTab!!.document.insert(0, "xy".repeat(1000) + "xz")
+                a.showFindBar(true)
+            }
+            for ((query, label) in listOf(
+                "absent" to "No matches", "z" to "1 of 1", "y" to "1 of 1,000", "x" to "1 of 1,000+"
+            )) {
+                scenario.onActivity { a ->
+                    a.findViewById<EditText>(R.id.etFindQuery).setText(query)
+                    assertFalse(a.findViewById<android.view.View>(R.id.btnFindNext).isEnabled)
+                    assertFalse(a.findViewById<android.view.View>(R.id.btnReplaceAll).isEnabled)
+                }
+                scenario.awaitSearch()
+                scenario.onActivity { a ->
+                    val count = a.findViewById<android.widget.TextView>(R.id.tvMatchCount)
+                    assertEquals(label, count.text.toString())
+                    assertEquals(query == "x", a.findViewById<android.view.View>(R.id.searchLimit).isShown)
+                    assertEquals(query != "absent", a.findViewById<android.view.View>(R.id.btnFindNext).isEnabled)
+                    if (query == "x") {
+                        assertEquals(1000, a.currentMatches.size)
+                        a.findPrev()
+                        assertEquals("1000 of 1,000+", count.text.toString())
+                        assertEquals(1998, a.currentMatches[a.currentMatchIndex].startUtf16)
+                        a.findNext()
+                        assertEquals(label, count.text.toString())
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun currentQueryOnlyAndAtomicReplaceBeyondHighlightLimit() {
         val original = "😀ab12 ".repeat(1300)
         val expected = "😀12ab ".repeat(1300)
@@ -30,7 +143,7 @@ class SearchSafetyTest {
             scenario.onActivity { a ->
                 a.tabManager.activeTab!!.document.insert(0, original)
                 a.showFindBar(true)
-                a.findViewById<android.view.View>(R.id.btnToggleRegex).performClick()
+                a.toggleFilter("Regular expression")
                 val field = a.findViewById<EditText>(R.id.etFindQuery)
                 listOf("(", "absent", "ab", "(ab)(12)").forEach { field.setText(it) }
                 a.findViewById<EditText>(R.id.etReplaceQuery).setText("$2$1")
@@ -41,7 +154,12 @@ class SearchSafetyTest {
                 assertEquals(2, a.currentMatches.first().startUtf16)
                 a.replaceAllMatches()
             }
-            scenario.awaitSearch()
+            scenario.confirmReplacement { a, message ->
+                assertEquals(original, a.editorView.document!!.getLine(0))
+                assertTrue(message.contains("1300 matches"))
+                assertTrue(message.contains("“ab12” → “12ab”"))
+                assertTrue(message.contains("+ 1297 more matches"))
+            }
             scenario.onActivity { a ->
                 val doc = a.tabManager.activeTab!!.document
                 assertEquals(expected, doc.getLine(0))
@@ -59,6 +177,76 @@ class SearchSafetyTest {
             assertEquals(1, restored.restoreDrafts(store))
             assertEquals(expected, restored.activeTab!!.document.getLine(0))
         } finally { restored.closeAllTabs() }
+    }
+
+    @Test fun confirmationRejectsStaleInputsEvenWhenPositiveClickWasQueued() {
+        for (change in listOf("query", "replacement", "regex", "scope", "permission", "edit", "tab", "close")) {
+            store.clearAllDrafts()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    a.editorView.document!!.insert(0, "abc abc")
+                    a.editorView.selectionManager.setSelection(0, 3, 7)
+                    a.showFindBar(true)
+                    a.findViewById<EditText>(R.id.etReplaceQuery).setText("lost")
+                    a.replaceAllMatches()
+                }
+                scenario.awaitSearch()
+                scenario.onActivity { a ->
+                    val dialog = checkNotNull(a.replacementDialog)
+                    dialog.getButton(-1).performClick()
+                    when (change) {
+                        "query" -> a.findViewById<EditText>(R.id.etFindQuery).setText("b")
+                        "replacement" -> a.findViewById<EditText>(R.id.etReplaceQuery).setText("new")
+                        "regex" -> a.toggleFilter("Regular expression")
+                        "scope" -> a.toggleFilter("Search within selection")
+                        "permission" -> a.tabManager.activeTab!!.isReadOnly = true
+                        "edit" -> a.editorView.document!!.insert(0, "!")
+                        "tab" -> a.tabManager.createNewTab(initialText = "other")
+                        "close" -> a.hideFindBar()
+                    }
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.awaitSearch()
+                scenario.onActivity { a ->
+                    assertNull(change, a.replacementDialog)
+                    assertEquals(change, if (change == "edit") "!abc abc" else "abc abc",
+                        a.tabManager.tabs.first().document.getLine(0))
+                    if (change == "tab") assertEquals("other", a.editorView.document!!.getLine(0))
+                }
+            }
+        }
+    }
+
+    @Test fun zeroWidthPreviewAndUndoAreTabSpecific() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.editorView.document!!.insert(0, "a b")
+                a.showFindBar(true)
+                a.toggleFilter("Regular expression")
+                a.findViewById<EditText>(R.id.etFindQuery).setText("\\b")
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("!")
+                a.replaceAllMatches()
+            }
+            scenario.confirmReplacement { _, message ->
+                assertTrue(message.contains("4 matches"))
+                assertTrue(message.contains("(empty) → “!”"))
+            }
+            scenario.onActivity { a ->
+                val original = a.editorView.document!!
+                assertEquals("!a! !b!", original.getLine(0))
+                val undo = a.findViewById<android.view.View>(R.id.undoReplacement)
+                a.tabManager.createNewTab(initialText = "other")
+                undo.performClick()
+                assertEquals("other", a.editorView.document!!.getLine(0))
+                a.tabManager.selectTab(0)
+                undo.performClick()
+                assertEquals("!a! !b!", original.getLine(0))
+                original.undo()
+                assertEquals("a b", original.getLine(0))
+            }
+        }
     }
 
     @Test fun changingTabClosingFindAndEditingInvalidatePendingWork() {

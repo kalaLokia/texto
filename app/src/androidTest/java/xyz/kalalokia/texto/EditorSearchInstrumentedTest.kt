@@ -1,6 +1,11 @@
 package xyz.kalalokia.texto
 
 import android.view.View
+import androidx.core.view.descendants
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import xyz.kalalokia.texto.ui.SearchWorkspace
+import xyz.kalalokia.texto.ui.SearchWorkspace.Mode
 import android.widget.EditText
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -20,6 +25,448 @@ class EditorSearchInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val draftStore = xyz.kalalokia.texto.data.DraftStore(context)
         draftStore.clearAllDrafts()
+    }
+
+    private fun idle() = InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+    private fun MainActivity.rows() = findViewById<RecyclerView>(R.id.searchRows)
+    private fun MainActivity.mode() = findViewById<SearchWorkspace>(R.id.searchWorkspace).mode
+
+    private fun withResults(text: String, query: String, block: (ActivityScenario<MainActivity>) -> Unit) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.activeTab!!.document.insert(0, text)
+                a.showFindBar()
+                a.findViewById<EditText>(R.id.etFindQuery).setText(query)
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(Mode.COMPACT, a.mode())
+                a.findViewById<View>(R.id.tvMatchCount).performClick()
+            }
+            idle()
+            block(scenario)
+        }
+    }
+
+    @Test fun splitUsesAvailableWidthAndHandleDragChangesMode() {
+        withResults("hit\nhit", "hit") { scenario ->
+            scenario.onActivity { a ->
+                val workspace = a.findViewById<SearchWorkspace>(R.id.searchWorkspace)
+                val header = a.findViewById<View>(R.id.resultsHeader)
+                val sideways = workspace.orientation == android.widget.LinearLayout.HORIZONTAL
+                val pane = a.findViewById<View>(R.id.resultsPane)
+                val ratio = if (sideways) pane.width.toFloat() / workspace.width
+                    else pane.height.toFloat() / workspace.height
+                assertEquals(0.4f, ratio, 0.01f)
+                fun drag(start: Float, end: Float) {
+                    fun send(action: Int, coordinate: Float) {
+                        val event = android.view.MotionEvent.obtain(0, 0, action, coordinate, coordinate, 0)
+                        header.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                    send(android.view.MotionEvent.ACTION_DOWN, start)
+                    send(android.view.MotionEvent.ACTION_UP, end)
+                }
+                drag(0f, -500f)
+                assertEquals(Mode.EXPANDED, a.mode())
+                drag(0f, 500f)
+                assertEquals(Mode.SPLIT, a.mode())
+                a.findViewById<EditText>(R.id.etFindQuery).setText("absent")
+                assertEquals(Mode.COMPACT, a.mode())
+                assertEquals(0, a.rows().adapter!!.itemCount)
+                assertFalse(a.findViewById<View>(R.id.tvMatchCount).isEnabled)
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertFalse(a.findViewById<View>(R.id.tvMatchCount).isEnabled)
+                assertEquals(Mode.COMPACT, a.mode())
+            }
+        }
+    }
+
+    @Test fun workspaceStacksNarrowWindowsAndSplitsWideWindows() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val workspace = SearchWorkspace(a, null)
+                val editor = View(a).apply { id = R.id.editorPane }
+                val results = View(a).apply { id = R.id.resultsPane }
+                workspace.addView(editor)
+                workspace.addView(results)
+                workspace.mode = Mode.SPLIT
+                fun measure(w: Int, h: Int) {
+                    fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec(
+                        (dp * a.resources.displayMetrics.density).toInt(), View.MeasureSpec.EXACTLY)
+                    workspace.measure(exact(w), exact(h))
+                    workspace.layout(0, 0, workspace.measuredWidth, workspace.measuredHeight)
+                }
+                measure(900, 360)
+                assertEquals(editor.right, results.left)
+                assertEquals(0.6f, editor.width.toFloat() / workspace.width, 0.01f)
+                measure(410, 700)
+                assertEquals(editor.bottom, results.top)
+                assertEquals(0.4f, results.height.toFloat() / workspace.height, 0.01f)
+                measure(510, 300)
+                assertEquals(editor.bottom, results.top)
+            }
+        }
+    }
+
+    @Test fun deleteAllRequiresConfirmationAndUndoRestoresTheBatch() {
+        val original = "cat cat cat"
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.activeTab!!.document.insert(0, original)
+                a.showFindBar(true)
+                a.findViewById<EditText>(R.id.etFindQuery).setText("cat")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals("Delete", a.findViewById<TextView>(R.id.btnReplaceSingle).text.toString())
+                val all = a.findViewById<TextView>(R.id.btnReplaceAll)
+                assertEquals("Delete all", all.text.toString())
+                all.performClick()
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                val dialog = checkNotNull(a.replacementDialog)
+                assertEquals("Delete all", dialog.getButton(-1).text.toString())
+                dialog.getButton(-2).performClick()
+            }
+            idle()
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertNull(a.replacementDialog)
+                assertEquals(original, a.editorView.document!!.getLine(0))
+                assertEquals(3, a.currentMatches.size)
+                a.replaceAllMatches()
+            }
+            scenario.confirmReplacement { a, message ->
+                assertTrue(message.contains(a.tabManager.activeTab!!.title))
+                assertTrue(message.contains("Entire file"))
+                assertTrue(message.contains("3 matches"))
+                assertTrue(message.contains("“cat” → (empty)"))
+                assertEquals(original, a.editorView.document!!.getLine(0))
+            }
+            scenario.onActivity { a ->
+                assertEquals("  ", a.editorView.document!!.getLine(0))
+                assertEquals("Deleted 3 matches", a.findViewById<TextView>(R.id.replacementMessage).text.toString())
+                a.findViewById<View>(R.id.undoReplacement).performClick()
+                assertEquals(original, a.editorView.document!!.getLine(0))
+                assertNull(a.findViewById<View>(R.id.undoReplacement))
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { assertEquals(3, it.currentMatches.size) }
+        }
+    }
+
+    @Test fun undoCountdownPausesOnTouchAndExpiryLeavesHistoryIntact() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.editorView.document!!.insert(0, "text")
+                a.showFindBar(true)
+                a.findViewById<EditText>(R.id.etFindQuery).setText("text")
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("new")
+                a.replaceAllMatches()
+            }
+            scenario.confirmReplacement()
+            lateinit var button: View
+            var remaining = 0
+            fun touch(action: Int) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val event = android.view.MotionEvent.obtain(now, now, action, 4f, 4f, 0)
+                button.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            scenario.onActivity { a ->
+                button = a.findViewById(R.id.undoReplacement)
+                touch(android.view.MotionEvent.ACTION_DOWN)
+                val progress = a.findViewById<android.widget.ProgressBar>(R.id.undoCountdown)
+                assertTrue(progress.max >= 5000)
+                remaining = progress.progress
+            }
+            android.os.SystemClock.sleep(300)
+            scenario.onActivity { a ->
+                assertEquals(remaining, a.findViewById<android.widget.ProgressBar>(R.id.undoCountdown).progress)
+                touch(android.view.MotionEvent.ACTION_CANCEL)
+            }
+            android.os.SystemClock.sleep(remaining + 250L)
+            scenario.onActivity { a ->
+                assertNull(a.findViewById<View>(R.id.undoReplacement))
+                button.performClick()
+                assertEquals("new", a.editorView.document!!.getLine(0))
+                assertTrue(a.editorView.undo())
+                assertEquals("text", a.editorView.document!!.getLine(0))
+            }
+        }
+    }
+
+    @Test fun singleCaptureDoesNotTreatTheContextWindowAsEndOfFile() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.editorView.document!!.insert(0, "abc")
+                a.showFindBar(true)
+                a.toggleFilter("Regular expression")
+                a.findViewById<EditText>(R.id.etFindQuery).setText("ab$|(a)")
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("${'$'}{1}x")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(1, a.currentMatches.single().endUtf16)
+                a.findViewById<View>(R.id.btnReplaceSingle).performClick()
+                assertEquals("axbc", a.editorView.document!!.getLine(0))
+                assertEquals(View.GONE, a.findViewById<View>(R.id.tvRegexError).visibility)
+                a.findViewById<View>(R.id.undoReplacement).performClick()
+                assertEquals("abc", a.editorView.document!!.getLine(0))
+            }
+        }
+    }
+
+    @Test fun singleReplaceAdvancesPastInsertedMatchesAndOldButtonCannotUndoNewEdit() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.editorView.document!!.insert(0, "a a")
+                a.showFindBar(true)
+                a.findViewById<EditText>(R.id.etFindQuery).setText("a")
+                a.findViewById<EditText>(R.id.etReplaceQuery).setText("aa")
+            }
+            scenario.awaitSearch()
+            lateinit var old: View
+            scenario.onActivity { a ->
+                a.replaceActive()
+                old = a.findViewById(R.id.undoReplacement)
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(3, a.currentMatches[a.currentMatchIndex].startUtf16)
+                a.replaceActive()
+                old.performClick()
+                assertEquals("aa aa", a.editorView.document!!.getLine(0))
+                val newer = a.findViewById<View>(R.id.undoReplacement)
+                a.editorView.document!!.insert(0, "!")
+                newer.performClick()
+                assertEquals("!aa aa", a.editorView.document!!.getLine(0))
+                assertNull(a.findViewById<View>(R.id.undoReplacement))
+            }
+        }
+    }
+
+    @Test fun groupedRowsNavigateOccurrencesAndBackUnwindsOneLevel() {
+        withResults("hit hit\nother\nhit", "hit") { scenario ->
+            scenario.onActivity { a ->
+                assertEquals(Mode.SPLIT, a.mode())
+                assertEquals(2, a.rows().adapter!!.itemCount)
+                assertTrue(a.rows().findViewHolderForAdapterPosition(0)!!.itemView.isSelected)
+                a.findNext()
+                assertEquals(1, a.currentMatchIndex)
+                assertEquals(4, a.editorView.selectionManager.minOffset)
+                assertEquals("2 of 3", a.findViewById<TextView>(R.id.tvMatchCount).text.toString())
+                a.findViewById<View>(R.id.resizeResults).performClick()
+            }
+            idle()
+            scenario.onActivity { a ->
+                assertEquals(Mode.EXPANDED, a.mode())
+                assertFalse(a.editorView.isShown)
+                a.rows().findViewHolderForAdapterPosition(1)!!.itemView.performClick()
+                assertEquals(Mode.SPLIT, a.mode())
+                assertEquals(2, a.currentMatchIndex)
+                assertEquals(2, a.editorView.activeSearchMatchIndex)
+                assertEquals(14, a.editorView.selectionManager.minOffset)
+                a.findViewById<View>(R.id.resizeResults).performClick()
+                a.onBackPressedDispatcher.onBackPressed()
+                assertEquals(Mode.SPLIT, a.mode())
+                a.onBackPressedDispatcher.onBackPressed()
+                assertEquals(Mode.COMPACT, a.mode())
+                assertTrue(a.isFindBarOpen)
+                assertEquals("hit", a.findViewById<EditText>(R.id.etFindQuery).text.toString())
+                a.onBackPressedDispatcher.onBackPressed()
+                assertFalse(a.isFindBarOpen)
+            }
+        }
+    }
+
+    @Test fun virtualizedResultsKeepScrollAndSynchronizeOffscreenNavigation() {
+        withResults("hit\n".repeat(1001), "hit") { scenario ->
+            scenario.onActivity { a ->
+                val list = a.rows()
+                assertEquals(1000, list.adapter!!.itemCount)
+                assertTrue(list.childCount in 1..40)
+                (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(420, 0)
+            }
+            idle()
+            scenario.onActivity { a ->
+                a.findViewById<View>(R.id.closeResults).performClick()
+                assertEquals(Mode.COMPACT, a.mode())
+                a.findViewById<View>(R.id.tvMatchCount).performClick()
+            }
+            idle()
+            scenario.onActivity { a ->
+                assertNotNull(a.rows().findViewHolderForAdapterPosition(420))
+                a.findPrev()
+            }
+            idle()
+            scenario.onActivity { a ->
+                assertTrue(a.rows().findViewHolderForAdapterPosition(999)!!.itemView.isSelected)
+                assertEquals(999, a.currentMatchIndex)
+                a.findViewById<View>(R.id.etFindQuery).performClick()
+                assertEquals(Mode.COMPACT, a.mode())
+                a.findViewById<View>(R.id.tvMatchCount).performClick()
+                a.findViewById<View>(R.id.btnCloseFind).performClick()
+                assertFalse(a.isFindBarOpen)
+                assertEquals(0, a.rows().adapter!!.itemCount)
+            }
+        }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun longPressActionsUseOriginalTextAndActiveHit() {
+        val line = "one " + "😀".repeat(2000) + " ONE"
+        withResults("before\r\n$line\r\nafter", "one") { scenario ->
+            scenario.onActivity { it.findNext() }
+            fun action(index: Int) {
+                idle()
+                scenario.onActivity { a ->
+                    val row = a.rows().findViewHolderForAdapterPosition(0)!!.itemView as android.view.ViewGroup
+                    assertTrue((row.getChildAt(2) as TextView).text.length < 110)
+                    assertTrue(row.performLongClick())
+                }
+                idle()
+                scenario.onActivity {
+                    val menu = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                        .mapNotNull { root -> root.findViewById<android.widget.ListView>(android.R.id.list) }
+                        .lastOrNull() ?: android.view.inspector.WindowInspector.getGlobalWindowViews()
+                        .flatMap { root -> (root as android.view.ViewGroup).descendants.toList() }
+                        .filterIsInstance<android.widget.ListView>().last()
+                    menu.performItemClick(menu.getChildAt(index), index, menu.getItemIdAtPosition(index))
+                }
+                idle()
+            }
+            fun clipboard(expected: String) = scenario.onActivity { a ->
+                val clipboard = a.getSystemService(android.content.ClipboardManager::class.java)
+                assertEquals(expected, clipboard.primaryClip!!.getItemAt(0).text.toString())
+            }
+            action(0)
+            clipboard(line)
+            action(1)
+            clipboard("ONE")
+            action(3)
+            action(3)
+            scenario.onActivity { a -> assertEquals(listOf(1), a.tabManager.activeTab!!.document.bookmarks()) }
+            action(2)
+            scenario.onActivity { a ->
+                assertEquals(8, a.editorView.selectionManager.minOffset)
+                assertEquals(line.length + 2, a.editorView.selectionManager.length)
+            }
+        }
+    }
+
+    @Test fun filtersOpenAboveFindWithoutStealingQueryFocus() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { it.showFindBar() }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { a ->
+                a.findViewById<View>(R.id.findFilters).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { a ->
+                val bar = a.findViewById<xyz.kalalokia.texto.ui.FindBar>(R.id.findReplaceBar)
+                val popup = checkNotNull(bar.popup)
+                val content = popup.contentView
+                val coords = IntArray(2)
+                content.getLocationOnScreen(coords)
+                val bottom = coords[1] + content.height
+                bar.getLocationOnScreen(coords)
+                assertTrue(content.height >= a.findViewById<View>(R.id.findFilters).height)
+                assertTrue(bottom <= coords[1])
+                assertTrue(a.findViewById<View>(R.id.etFindQuery).hasFocus())
+                popup.dismiss()
+            }
+        }
+    }
+
+    @Test fun compactFiltersAndReplacePreserveFieldsAndRespectViewMode() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.tabManager.activeTab!!.document
+                doc.insert(0, "cat Cat cats cat")
+                a.editorView.selectionManager.setSelection(0, 3, doc.getUtf16Length())
+                a.showFindBar()
+                assertEquals("cat", a.findViewById<EditText>(R.id.etFindQuery).text.toString())
+                a.toggleFilter("Match case")
+                a.toggleFilter("Whole word")
+                val toggle = a.findViewById<View>(R.id.toggleReplace)
+                toggle.performClick()
+                assertEquals("Hide Replace", toggle.contentDescription)
+                val replacement = a.findViewById<EditText>(R.id.etReplaceQuery)
+                replacement.setText("dog")
+                toggle.performClick()
+                toggle.performClick()
+                assertEquals("dog", replacement.text.toString())
+                assertTrue(a.findViewById<View>(R.id.findFilters).isSelected)
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(listOf(0, 13), a.currentMatches.map { it.startUtf16 })
+                val field = a.findViewById<EditText>(R.id.etFindQuery)
+                field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)
+                assertEquals(1, a.currentMatchIndex)
+                val enter = android.view.KeyEvent.KEYCODE_ENTER
+                val shift = android.view.KeyEvent.META_SHIFT_ON
+                field.dispatchKeyEvent(android.view.KeyEvent(0, 0, 0, enter, 0, shift))
+                field.dispatchKeyEvent(android.view.KeyEvent(0, 0, 1, enter, 0, shift))
+                assertEquals(0, a.currentMatchIndex)
+                a.findViewById<View>(R.id.clearFind).performClick()
+                assertTrue(field.text.isEmpty())
+                assertTrue(a.currentMatches.isEmpty())
+                a.switchToViewMode()
+                assertFalse(a.isReplaceModeExpanded)
+                assertFalse(a.findViewById<View>(R.id.toggleReplace).isEnabled)
+            }
+        }
+    }
+
+    @Test fun multilineFieldsPreserveLiteralBreaksAndReplaceAcrossLines() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.tabManager.activeTab!!.document
+                doc.insert(0, "a\nb a\nb")
+                a.editorView.selectionManager.setSelection(0, 3, doc.getUtf16Length())
+                a.showFindBar(true)
+                val query = a.findViewById<EditText>(R.id.etFindQuery)
+                assertTrue(query.text.isEmpty())
+                val expand = a.findViewById<View>(R.id.findMultiline)
+                expand.performClick()
+                val replacement = a.findViewById<EditText>(R.id.etReplaceQuery)
+                for (field in listOf(query, replacement)) {
+                    assertTrue(field.maxLines > 1)
+                    field.requestFocus()
+                    field.setText("a")
+                    field.setSelection(1)
+                    field.dispatchKeyEvent(android.view.KeyEvent(0, android.view.KeyEvent.KEYCODE_ENTER))
+                    field.dispatchKeyEvent(android.view.KeyEvent(1, android.view.KeyEvent.KEYCODE_ENTER))
+                    field.append(if (field === query) "b" else "c")
+                }
+                expand.performClick()
+                assertEquals("a\nb", query.text.toString())
+                assertEquals("a\nc", replacement.text.toString())
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertEquals(2, a.currentMatches.size)
+                a.replaceActive()
+                assertEquals("a\nc a\nb", a.tabManager.activeTab!!.document.getTextSlice(0, 7))
+            }
+        }
     }
 
     @Test
@@ -63,27 +510,27 @@ class EditorSearchInstrumentedTest {
         scenario.onActivity { activity ->
 
             val tvCount = activity.findViewById<TextView>(R.id.tvMatchCount)
-            assertEquals("1/3", tvCount.text.toString())
+            assertEquals("1 of 3", tvCount.text.toString())
             assertEquals(3, activity.currentMatches.size)
             assertEquals(0, activity.currentMatchIndex)
 
             // Next match
             activity.findNext()
-            assertEquals("2/3", tvCount.text.toString())
+            assertEquals("2 of 3", tvCount.text.toString())
             assertEquals(1, activity.currentMatchIndex)
 
             activity.findNext()
-            assertEquals("3/3", tvCount.text.toString())
+            assertEquals("3 of 3", tvCount.text.toString())
             assertEquals(2, activity.currentMatchIndex)
 
             // Wrap around
             activity.findNext()
-            assertEquals("1/3", tvCount.text.toString())
+            assertEquals("1 of 3", tvCount.text.toString())
             assertEquals(0, activity.currentMatchIndex)
 
             // Prev match (wrap backwards)
             activity.findPrev()
-            assertEquals("3/3", tvCount.text.toString())
+            assertEquals("3 of 3", tvCount.text.toString())
             assertEquals(2, activity.currentMatchIndex)
         }
 
@@ -100,8 +547,7 @@ class EditorSearchInstrumentedTest {
             tab.document.insert(0, "host=10.0.0.1\nhost=10.0.0.2")
 
             activity.showFindBar(expandReplace = false)
-            val btnRegex = activity.findViewById<TextView>(R.id.btnToggleRegex)
-            btnRegex.performClick()
+            activity.toggleFilter("Regular expression")
             assertTrue(activity.searchIsRegex)
 
             val etFind = activity.findViewById<EditText>(R.id.etFindQuery)
@@ -116,7 +562,9 @@ class EditorSearchInstrumentedTest {
 
             assertEquals(View.VISIBLE, tvRegexError.visibility)
             assertTrue(tvRegexError.text.toString().contains("unclosed", ignoreCase = true))
-            assertEquals("0", tvCount.text.toString())
+            assertEquals("", tvCount.text.toString())
+            assertFalse(activity.findViewById<View>(R.id.btnFindNext).isEnabled)
+            assertFalse(activity.findViewById<View>(R.id.btnReplaceAll).isEnabled)
 
             // Valid regex
             etFind.setText("""\d+\.\d+\.\d+\.\d+""")
@@ -127,7 +575,7 @@ class EditorSearchInstrumentedTest {
             val tvCount = activity.findViewById<TextView>(R.id.tvMatchCount)
 
             assertEquals(View.GONE, tvRegexError.visibility)
-            assertEquals("1/2", tvCount.text.toString())
+            assertEquals("1 of 2", tvCount.text.toString())
             assertEquals(2, activity.currentMatches.size)
         }
 
@@ -154,7 +602,7 @@ class EditorSearchInstrumentedTest {
         scenario.onActivity { activity ->
             val tab = activity.tabManager.activeTab!!
 
-            assertEquals("1/3", activity.findViewById<TextView>(R.id.tvMatchCount).text.toString())
+            assertEquals("1 of 3", activity.findViewById<TextView>(R.id.tvMatchCount).text.toString())
 
             // Replace active match
             activity.replaceActive()
@@ -163,7 +611,7 @@ class EditorSearchInstrumentedTest {
             // Replace all remaining
             activity.replaceAllMatches()
         }
-        scenario.awaitSearch()
+        scenario.confirmReplacement()
         scenario.onActivity { activity ->
             val tab = activity.tabManager.activeTab!!
             assertEquals("item_B item_B item_B", tab.document.getLine(0)!!)
@@ -221,4 +669,27 @@ internal fun ActivityScenario<MainActivity>.awaitSearch() {
         android.os.SystemClock.sleep(5)
     }
     fail("Search did not complete")
+}
+
+internal fun MainActivity.toggleFilter(name: String) {
+    val bar = findViewById<xyz.kalalokia.texto.ui.FindBar>(R.id.findReplaceBar)
+    bar.findViewById<View>(R.id.findFilters).performClick()
+    val popup = checkNotNull(bar.popup)
+    val list = (popup.contentView as android.widget.ScrollView).getChildAt(0) as android.widget.LinearLayout
+    (0 until list.childCount).map { list.getChildAt(it) }.filterIsInstance<android.widget.CheckBox>()
+        .single { it.text == name }.performClick()
+    popup.dismiss()
+}
+
+internal fun ActivityScenario<MainActivity>.confirmReplacement(
+    checkPreview: (MainActivity, String) -> Unit = { _, _ -> }
+) {
+    awaitSearch()
+    onActivity { a ->
+        val dialog = checkNotNull(a.replacementDialog)
+        checkPreview(a, dialog.findViewById<TextView>(android.R.id.message)!!.text.toString())
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+    }
+    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    awaitSearch()
 }

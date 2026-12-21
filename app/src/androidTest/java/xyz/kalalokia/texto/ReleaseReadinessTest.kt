@@ -180,7 +180,7 @@ class ReleaseReadinessTest {
                     assertTrue(a.editorView.selectionManager.hasSelection)
                     if (all) a.replaceAllMatches() else a.replaceActive()
                 }
-                scenario.awaitSearch()
+                if (all) scenario.confirmReplacement() else scenario.awaitSearch()
                 scenario.onActivity { a ->
                     a.hideFindBar()
                     assertFalse(a.editorView.selectionManager.hasSelection)

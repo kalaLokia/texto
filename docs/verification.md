@@ -92,7 +92,7 @@ adb -s "$ANDROID_SERIAL" logcat -d -s TextoBench SearchBench SyntaxBench
 - **Files** use local cache files with 1,000-byte ASCII lines including LF. Caches may be warm. Open ends at the first matching draw callback. Save ends when polling observes the clean revision. The test verifies the complete saved bytes.
 - **File info statistics** uses the same LF fixture. Expand the sheet to request words and grapheme counts. The detached statistics test times counting with a concurrent live edit and verifies rejection of the outdated result. The timing excludes sheet rendering. Check cached display latency and scrolling separately on hardware.
 - **Line-ending conversion** uses a detached copy of the same LF fixture. The test inserts text in the live document and rejects publication against the older revision. The `TextoBench` log includes elapsed time and the insert duration. These timings exclude drawing and do not measure scroll smoothness.
-- **Search** measures native work through JNI separately from Find UI latency. A marker at EOF exercises a rare match. Literal search timings do not predict worst-case regex cancellation.
+- **Search** measures native work through JNI separately from Find UI latency. A marker at EOF exercises a rare match. For the same literal query, `scan` and `prepare` measure search and private replacement preparation with examples in milliseconds. `publishUs` measures only the verified buffer swap in microseconds. No dialog or user decision time is included. Exclude run 0 as warm-up. Literal search timings do not predict worst-case regex cancellation.
 - **Syntax** uses 500,000 lines of 200 bytes each. A language change clears lexer state before navigation. Add `-e mixed true` to skip settling before scrolling. Frame intervals and time spent drawing measure different things.
 
 Rebuild without the property to return to normal debug Rust. For comparisons, hold the device, profile and fixture constant and report variation across repeated runs.
@@ -264,3 +264,22 @@ The final candidate passed 23 JVM and 190 emulator tests. Lint reported
 Recents ordering on Undo and a Settings assertion before resume. Both
 checks passed on the rerun. Manual checks included opening from Gboard,
 creating a draft, pinning, selection, Grid, Recents, search, clear and Back.
+
+## Phase 8 search and replacement
+
+Run `SearchSafetyTest` and `SearchPerformanceTest` with `-e largeFiles true`
+and optimized Rust. The disposable Pixel 9a emulator (API 37, ARM64) gave
+the following results for 100 MB after one warm-up and five measured runs.
+The EOF search includes the 100 ms debounce. The other rows use 100 literal
+matches and exclude user decision time.
+
+| Workload | Median | Range |
+| --- | ---: | ---: |
+| Find UI to EOF | 160 ms | 151–164 ms |
+| Native literal scan through JNI | 19 ms | 18–22 ms |
+| Prepare private replacement with examples | 20 ms | 19–22 ms |
+| Publish prepared replacement through JNI | 127 µs | 116–147 µs |
+
+The original EOF median was 146 ms. The new median was 9.6% higher and
+below the 200 ms target. Publication measures the revision-checked swap.
+The subsequent Find refresh and editor redraw are outside that timer.

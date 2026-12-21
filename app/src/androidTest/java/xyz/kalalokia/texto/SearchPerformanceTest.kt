@@ -33,7 +33,21 @@ class SearchPerformanceTest {
                         val rare = measure { assertEquals(size * 1000000, doc.findMatches(tail).single().startUtf16) }
                         val frequent = measure { assertEquals(1000, doc.findMatches("xxx").size) }
                         val multi = measure { assertEquals(size, doc.findMatches("x\ntarget").size) }
-                        val replace = measure { assertEquals(size, doc.replaceAll("target", "new")) }
+                        val scan = measure { assertEquals(size, doc.findMatches("target").size) }
+                        val revision = doc.getRevision()
+                        val prepare: Long
+                        val publishUs: Long
+                        doc.forkDraft().use { draft ->
+                            prepare = measure {
+                                val preview = draft.prepareReplacement("target", "new", false, false, false, null)
+                                assertEquals(size, preview.count)
+                                assertEquals(minOf(3, size), preview.examples.size)
+                            }
+                            assertEquals(revision, doc.getRevision())
+                            val start = android.os.SystemClock.elapsedRealtimeNanos()
+                            assertTrue(doc.publishReplacement(revision, draft))
+                            publishUs = (android.os.SystemClock.elapsedRealtimeNanos() - start) / 1000
+                        }
                         assertEquals(size * 999997 + tail.length, doc.getUtf16Length())
                         assertEquals("new", doc.getTextSlice(999000, 3))
                         val undo = measure { doc.undo() }
@@ -42,7 +56,7 @@ class SearchPerformanceTest {
                         val peak = File("/proc/self/status").useLines { lines ->
                             lines.first { it.startsWith("VmHWM:") }.substringAfter(':').trim()
                         }
-                        Log.i("SearchBench", "MB=$size run=$run absent=$absent rare=$rare frequent=$frequent multi=$multi replace=$replace undo=$undo peak=$peak")
+                        Log.i("SearchBench", "MB=$size run=$run absent=$absent rare=$rare frequent=$frequent multi=$multi scan=$scan prepare=$prepare publishUs=$publishUs undo=$undo peak=$peak")
                     }
                 }
             }

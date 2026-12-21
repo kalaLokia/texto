@@ -11,6 +11,7 @@ name = "editor_core"
 jni = "0.21"
 ropey = "1.6"
 regex = "1.11"
+regex-automata = { version = "0.4", default-features = false, features = ["meta", "syntax"] }
 regex-syntax = "0.8"
 encoding_rs = "0.8"
 memmap2 = "0.9"
