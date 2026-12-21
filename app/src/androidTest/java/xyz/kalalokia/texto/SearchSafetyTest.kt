@@ -22,6 +22,19 @@ class SearchSafetyTest {
     private val store = DraftStore(context)
     @Before fun reset() = store.clearAllDrafts()
 
+    @Test(timeout = 10000) fun longGreedyRunCrossingSelectionIsSkippedInFindAndReplace() {
+        val line = "a " + "a".repeat(1_048_576)
+        val scope = DocumentWrapper.Match(0, line.length / 2)
+        DocumentWrapper.fromText(line).use { doc ->
+            assertEquals(
+                listOf(DocumentWrapper.Match(0, 1)),
+                doc.findMatches("a+", isRegex = true, scope = scope)
+            )
+            assertEquals(1, doc.prepareReplacement("a+", "x", false, false, true, scope).count)
+            assertEquals("x" + line.drop(1), doc.getLine(0))
+        }
+    }
+
     @Test fun crossingMatchDoesNotHideContainedHitInFindPreviewOrPublication() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()

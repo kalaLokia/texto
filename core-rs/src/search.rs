@@ -111,6 +111,29 @@ impl SearchEngine {
         }
     }
 
+    // Every suffix of a greedy single-character run either reaches the
+    // original end or is too short to match. Captures don't change that.
+    fn greedy_run(hir: &regex_syntax::hir::Hir) -> bool {
+        use regex_syntax::hir::{Hir, HirKind};
+        fn uncaptured(mut h: &Hir) -> &Hir {
+            while let HirKind::Capture(c) = h.kind() {
+                h = &c.sub;
+            }
+            h
+        }
+        let HirKind::Repetition(rep) = uncaptured(hir).kind() else {
+            return false;
+        };
+        rep.greedy
+            && match uncaptured(&rep.sub).kind() {
+                HirKind::Class(_) => true,
+                HirKind::Literal(lit) => {
+                    std::str::from_utf8(&lit.0).is_ok_and(|s| s.chars().count() == 1)
+                }
+                _ => false,
+            }
+    }
+
     fn scan(
         rope: &Rope,
         query: &str,
@@ -124,15 +147,19 @@ impl SearchEngine {
             return Ok(false);
         }
         let re = Self::build_regex(query, options)?;
-        let (width, max_lf) = if options.is_regex {
+        let (width, max_lf, greedy_run) = if options.is_regex {
             let hir = regex_syntax::ParserBuilder::new()
                 .case_insensitive(!options.match_case)
                 .build()
                 .parse(query)
                 .map_err(|e| e.to_string())?;
-            (hir.properties().maximum_len(), Self::max_lf(&hir))
+            (
+                hir.properties().maximum_len(),
+                Self::max_lf(&hir),
+                Self::greedy_run(&hir),
+            )
         } else {
-            (Some(query.len().saturating_mul(4)), None)
+            (Some(query.len().saturating_mul(4)), None, false)
         };
         let len = rope.len_bytes();
         let boundary = |byte: usize| rope.char_to_byte(rope.byte_to_char(byte.min(len)));
@@ -158,6 +185,9 @@ impl SearchEngine {
         };
         let mut next = 0;
         let mut previous_end = None;
+        // Charge only overlapping rescans, across all windows. Allow a few
+        // full passes even on large documents, with a floor for small scopes.
+        let mut retry_bytes = (16 * 1024 * 1024).max(len.saturating_mul(4));
         loop {
             if cancelled() {
                 return Ok(false);
@@ -223,10 +253,16 @@ impl SearchEngine {
                 if b > end {
                     // Reject this occurrence without consuming later starts in the selection.
                     // A literal needs the same number of scalars at every start.
-                    if !options.is_regex || a == end {
+                    if !options.is_regex || greedy_run || a == end {
                         return Ok(!cancelled());
                     }
                     next = a + m.as_str().chars().next().unwrap().len_utf8();
+                    // An unbounded alternative can inspect the entire suffix
+                    // even when the chosen match itself is short.
+                    let cost = width.unwrap_or(right - next).min(right - next);
+                    retry_bytes = retry_bytes.checked_sub(cost).ok_or(
+                        "Too many overlapping matches at selection end. Limit pattern repetition.",
+                    )?;
                     continue;
                 }
                 next = if m.is_empty() {
@@ -664,6 +700,43 @@ mod tests {
             doc.undo();
             assert_eq!(doc.to_string(), text);
         }
+    }
+
+    #[test]
+    fn long_line_crossing_run_is_excluded_from_find_and_replace() {
+        let n = 1 << 20;
+        let original = format!("a {}", "a".repeat(n));
+        let mut doc = Document::from_text(&original);
+        let opts = SearchOptions {
+            is_regex: true,
+            scope_utf16: Some((0, n / 2)),
+            ..Default::default()
+        };
+        let hits = SearchEngine::find_matches(doc.rope(), "a+", &opts, 10, None).unwrap();
+        assert_eq!(
+            hits,
+            [SearchMatch {
+                start_utf16: 0,
+                end_utf16: 1
+            }]
+        );
+        let preview = SearchEngine::prepare_all(&mut doc, "(a+)", "x", &opts, None).unwrap();
+        assert_eq!(preview.count, 1);
+        assert_eq!(doc.to_string(), original.replacen('a', "x", 1));
+    }
+
+    #[test]
+    fn excessive_overlap_returns_an_error_without_partial_replacement() {
+        let original = format!("b {}", "a".repeat(65536));
+        let mut doc = Document::from_text(&original);
+        let opts = SearchOptions {
+            is_regex: true,
+            scope_utf16: Some((0, 32768)),
+            ..Default::default()
+        };
+        let result = SearchEngine::prepare_all(&mut doc, "a+|b", "x", &opts, None);
+        assert!(result.err().unwrap().contains("overlap"));
+        assert_eq!(doc.to_string(), original);
     }
 
     #[test]
