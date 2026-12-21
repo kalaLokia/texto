@@ -6,6 +6,10 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageButton
+import android.widget.EditText
+import androidx.core.animation.doOnEnd
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -16,6 +20,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -27,21 +32,10 @@ import kotlin.reflect.KMutableProperty0
 import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.data.WrappedLines
 import xyz.kalalokia.texto.data.SettingsStore
-import xyz.kalalokia.texto.data.ReaderPreferences
+import xyz.kalalokia.texto.ui.SettingsCategory as Category
 import xyz.kalalokia.texto.theme.EditorTheme
 
 class SettingsActivity : AppCompatActivity() {
-
-    private enum class Category(val row: Int, val title: Int, val summary: Int, val icon: Int) {
-        APPEARANCE(R.id.categoryAppearance, R.string.appearance, R.string.appearance_summary, R.drawable.ic_appearance),
-        EDITOR(R.id.categoryEditor, R.string.editor, R.string.editor_summary, R.drawable.ic_editor),
-        KEYBOARD(R.id.categoryKeyboard, R.string.keyboard, R.string.keyboard_summary, R.drawable.ic_keyboard),
-        TABS(R.id.categoryTabs, R.string.tabs_navigation, R.string.tabs_summary, R.drawable.ic_tabs),
-        FILES(R.id.categoryFiles, R.string.files_recovery, R.string.files_summary, R.drawable.ic_files),
-        READER(R.id.categoryReader, R.string.markdown_reader, R.string.reader_summary, R.drawable.ic_reader),
-        ADVANCED(R.id.categoryAdvanced, R.string.advanced, R.string.advanced_summary, R.drawable.ic_settings),
-        ABOUT(R.id.categoryAbout, R.string.about, R.string.about_summary, R.drawable.ic_about)
-    }
 
     private lateinit var settingsStore: SettingsStore
     private lateinit var palette: EditorTheme
@@ -50,6 +44,170 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var back: OnBackPressedCallback
     private var category: Category? = null
     private var indexY = 0
+
+    private lateinit var pane: ScrollView
+    private lateinit var field: EditText
+    private val wide get() = resources.configuration.screenWidthDp >= 720
+    private var searching = false
+    private var resultsY = 0
+    private var searchOrigin: Category? = null
+    private var originY = 0
+    private var generation = 0
+
+    private fun indexPosition() = when {
+        searching -> indexY
+        wide -> pane.scrollY
+        category == null -> scroll.scrollY
+        else -> indexY
+    }
+
+    private fun setupSearch(state: Bundle?) {
+        pane = findViewById(R.id.categoryPane)
+        field = findViewById(R.id.settingsQuery)
+        searching = state?.getBoolean("search") == true
+        resultsY = state?.getInt("resultsY") ?: 0
+        originY = state?.getInt("originY") ?: 0
+        searchOrigin = Category.entries.firstOrNull { it.name == state?.getString("origin") }
+        field.setText(state?.getString("query").orEmpty())
+        field.setSelection(field.length())
+        field.doAfterTextChanged {
+            if (searching && category == null) {
+                generation++
+                findViewById<View>(R.id.settingsClear).isVisible = field.length() > 0
+                content.removeAllViews()
+                showResults()
+                scroll.scrollTo(0, 0)
+            }
+        }
+        findViewById<View>(R.id.settingsClear).setOnClickListener {
+            field.text.clear()
+            focusSearch()
+        }
+        findViewById<View>(R.id.settingsSearch).setOnClickListener {
+            indexY = indexPosition()
+            searchOrigin = category
+            originY = scroll.scrollY
+            category = null
+            searching = true
+            render(0)
+            focusSearch()
+        }
+        field.setOnEditorActionListener { _, _, _ ->
+            hideKeyboard()
+            true
+        }
+    }
+
+    private fun focusSearch() {
+        field.requestFocus()
+        field.post {
+            if (field.isShown) WindowCompat.getInsetsController(window, field).show(WindowInsetsCompat.Type.ime())
+        }
+    }
+
+    private fun hideKeyboard() {
+        WindowCompat.getInsetsController(window, field).hide(WindowInsetsCompat.Type.ime())
+    }
+
+    private fun renderSearchBar(results: Boolean) {
+        val box = findViewById<View>(R.id.settingsSearchBox)
+        box.isVisible = results
+        findViewById<View>(R.id.settingsTitle).isVisible = !results
+        findViewById<ImageButton>(R.id.settingsSearch).apply {
+            isVisible = !searching && (wide || category == null)
+            setColorFilter(palette.textPrimary)
+        }
+        val clear = findViewById<ImageButton>(R.id.settingsClear)
+        clear.isVisible = results && field.length() > 0
+        if (!results) return
+        field.setTextColor(palette.textPrimary)
+        field.setHintTextColor(palette.textSecondary)
+        box.background = GradientDrawable().apply {
+            cornerRadius = dp(24).toFloat()
+            setColor(palette.surfacePopup)
+        }
+        clear.background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(palette.textSecondary)
+        }, dp(11))
+        clear.setColorFilter(palette.surface)
+    }
+
+    private fun showResults() {
+        val matches = SettingsSearch.results(field.text.toString()) { getString(it) }
+        if (matches.isEmpty()) {
+            heading(R.string.settings_empty)
+            note(R.string.settings_retry)
+            return
+        }
+        group {
+            matches.forEach { entry ->
+                val result = row(View.NO_ID, entry.label) {
+                    resultsY = scroll.scrollY
+                    hideKeyboard()
+                    field.clearFocus()
+                    category = entry.category
+                    render(0, entry.target)
+                }
+                result.tag = entry.target
+                result.findViewById<TextView>(R.id.settingSummary).apply {
+                    isVisible = true
+                    setTextColor(palette.textSecondary)
+                    val path = listOfNotNull(entry.category.title, entry.section)
+                        .joinToString(" › ") { getString(it) }
+                    text = listOfNotNull(path, currentValue(entry)).joinToString(" · ")
+                }
+            }
+        }
+    }
+
+    private fun currentValue(entry: SettingEntry): String? {
+        val value = entry.value(settingsStore)
+        return when (entry.target) {
+            R.id.rowTheme -> if (settingsStore.theme.uppercase() in setOf("FOLLOW_SYSTEM", "SYSTEM"))
+                getString(R.string.follow_system, palette.displayName) else palette.displayName
+            R.id.rowReaderTheme -> settingsStore.readerTheme?.let { EditorTheme.resolve(this, it).displayName }
+                ?: getString(R.string.follow_editor)
+            R.id.privateDrafts -> getString(R.string.draft_explanation)
+            R.id.rowWrappedLines -> resources.getStringArray(R.array.wrapped_line_choices)[settingsStore.wrappedLines.ordinal]
+            else -> if (value is Boolean) getString(if (value) R.string.setting_on else R.string.setting_off)
+                else value?.toString()
+        }
+    }
+
+    private fun reveal(id: Int) {
+        val target = content.findViewById<View>(id) ?: return
+        val rect = android.graphics.Rect()
+        target.getDrawingRect(rect)
+        content.offsetDescendantRectToMyCoords(target, rect)
+        scroll.scrollTo(0, (rect.centerY() - scroll.height / 2).coerceAtLeast(0))
+        val glow = 0x44B39DDB.toInt().toDrawable()
+        glow.setBounds(0, 0, target.width, target.height)
+        target.overlay.add(glow)
+        android.animation.ObjectAnimator.ofInt(glow, "alpha", 68, 0).apply {
+            duration = 1500
+            doOnEnd { target.overlay.remove(glow) }
+            start()
+        }
+    }
+
+    private fun index(list: LinearLayout, selected: Category?) {
+        Category.entries.chunked(4).forEach { categories ->
+            group(parent = list) {
+                for (item in categories) {
+                    val control = row(item.row, item.title, item.summary, item.icon) {
+                        indexY = indexPosition()
+                        category = item
+                        render(0)
+                    }
+                    if (item == selected) {
+                        control.isSelected = true
+                        control.setBackgroundColor(palette.accentBg)
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,26 +219,47 @@ class SettingsActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.settingsRoot)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            root.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            root.setPadding(bars.left, bars.top, bars.right, maxOf(ime.bottom, bars.bottom))
             insets
         }
         findViewById<ImageButton>(R.id.btnSettingsBack).setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
         back = onBackPressedDispatcher.addCallback(this, enabled = false) {
+            if (searching) {
+                if (category != null) {
+                    category = null
+                    render(resultsY)
+                } else {
+                    hideKeyboard()
+                    searching = false
+                    field.text.clear()
+                    category = searchOrigin
+                    render(if (wide) originY else indexY)
+                }
+                return@addCallback
+            }
             val from = category
             category = null
-            render(indexY)
+            render(if (wide) 0 else indexY)
             if (!scroll.isInTouchMode && from != null) findViewById<View>(from.row).requestFocus()
         }
         category = Category.entries.firstOrNull { it.name == savedInstanceState?.getString("category") }
         indexY = savedInstanceState?.getInt("indexY") ?: 0
-        render(savedInstanceState?.getInt("pageY") ?: 0)
+        setupSearch(savedInstanceState)
+        val savedPage = savedInstanceState?.getInt("pageY") ?: 0
+        render(if (!wide && category == null && !searching) indexY else savedPage)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("category", category?.name)
-        outState.putInt("indexY", indexY)
+        outState.putInt("indexY", indexPosition())
+        outState.putBoolean("search", searching)
+        outState.putString("query", field.text.toString())
+        outState.putInt("resultsY", resultsY)
+        outState.putString("origin", searchOrigin?.name)
+        outState.putInt("originY", originY)
         outState.putInt("pageY", scroll.scrollY)
         super.onSaveInstanceState(outState)
     }
@@ -92,15 +271,18 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-    private fun render(y: Int = scroll.scrollY) {
-        val page = category
-        back.isEnabled = page != null
+    private fun render(y: Int = scroll.scrollY, target: Int? = null) {
+        val request = ++generation
+        val results = searching && category == null
+        val split = wide && !searching
+        val page = category ?: if (split) Category.APPEARANCE else null
+        back.isEnabled = category != null || searching
         palette = EditorTheme.resolve(this, settingsStore.theme, settingsStore.systemDarkAmoled)
         findViewById<View>(R.id.settingsRoot).setBackgroundColor(palette.pageBackground)
         findViewById<View>(R.id.settingsTopBar).setBackgroundColor(palette.surface)
         findViewById<ImageButton>(R.id.btnSettingsBack).setColorFilter(palette.textPrimary)
         findViewById<TextView>(R.id.settingsTitle).apply {
-            setText(page?.title ?: R.string.menu_settings)
+            setText(if (results) R.string.settings_search else page?.title ?: R.string.menu_settings)
             setTextColor(palette.textPrimary)
             ViewCompat.setAccessibilityHeading(this, true)
             ViewCompat.setAccessibilityPaneTitle(content, text)
@@ -109,34 +291,44 @@ class SettingsActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = palette == EditorTheme.LIGHT
             isAppearanceLightNavigationBars = palette == EditorTheme.LIGHT
         }
-        findViewById<ImageButton>(R.id.readerOptions).apply {
-            visibility = if (page == Category.READER) View.VISIBLE else View.GONE
+        findViewById<ImageButton>(R.id.settingsOptions).apply {
+            val scope = page?.reset
+            visibility = if (scope != null) View.VISIBLE else View.GONE
+            if (scope == null) return@apply
+            contentDescription = getString(R.string.category_options, getString(page.title))
             setColorFilter(palette.textPrimary)
             setOnClickListener {
                 android.widget.PopupMenu(this@SettingsActivity, it).apply {
-                    menu.add(R.string.reader_reset)
+                    menu.add(R.string.settings_reset)
                     setOnMenuItemClickListener {
-                        settingsStore.readerPreferences = ReaderPreferences()
-                        render()
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle(getString(R.string.reset_category, getString(page.title)))
+                            .setMessage(R.string.reset_scope)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.reset_confirm) { _, _ ->
+                                settingsStore.reset(scope)
+                                render()
+                            }
+                            .show()
                         true
                     }
                     show()
                 }
             }
         }
+        renderSearchBar(results)
+        val list = findViewById<LinearLayout>(R.id.categoryList)
+        val paneY = if (pane.isVisible && split) pane.scrollY else indexY
+        pane.isVisible = split
+        list.removeAllViews()
         content.removeAllViews()
+        scroll.isFillViewport = page == Category.ABOUT
+        if (split) {
+            index(list, page)
+            pane.doOnNextLayout { if (generation == request) pane.scrollTo(0, paneY) }
+        }
         when (page) {
-            null -> Category.entries.chunked(4).forEach { categories ->
-                group {
-                    for (item in categories) {
-                        row(item.row, item.title, item.summary, item.icon) {
-                            indexY = scroll.scrollY
-                            category = item
-                            render(0)
-                        }
-                    }
-                }
-            }
+            null -> if (results) showResults() else index(content, null)
             Category.APPEARANCE -> appearance()
             Category.EDITOR -> editor()
             Category.KEYBOARD -> group {
@@ -144,13 +336,13 @@ class SettingsActivity : AppCompatActivity() {
                 val enabled = settingsStore.extraKeysEnabled
                 toggle(R.id.switchSecondRow, R.string.second_row, settingsStore::secondRowEnabled) { render() }
                 findViewById<View>(R.id.switchSecondRow).isEnabled = enabled
-                if (settingsStore.secondRowEnabled) {
+                if (settingsStore.secondRowEnabled || searching) {
                     row(R.id.rowTopKeyCustomizer, R.string.top_keys) {
                         startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java)
                             .putExtra(KeyRowCustomizerActivity.TOP_ROW, true))
                     }.apply {
-                        isEnabled = enabled
-                        alpha = if (enabled) 1f else 0.45f
+                        isEnabled = enabled && settingsStore.secondRowEnabled
+                        alpha = if (isEnabled) 1f else 0.45f
                     }
                 }
                 row(R.id.quickTools, R.string.quickTools) {
@@ -222,7 +414,7 @@ class SettingsActivity : AppCompatActivity() {
                     choice(R.id.rowDefaultEnding, R.string.default_ending, R.id.defaultEndingValue,
                         settingsStore.defaultLineEnding) { chooseDefaultEnding() }
                 }
-                heading(R.string.private_drafts)
+                heading(R.string.private_drafts).id = R.id.privateDrafts
                 note(R.string.draft_explanation)
             }
             Category.READER -> reader()
@@ -233,12 +425,23 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 note(R.string.battery_notice)
                 group(R.string.integration) {
-                    row(R.id.rowTerminalCli, R.string.terminal_cli, R.string.terminal_summary, click = ::showTerminalCliDialog)
+                    row(R.id.rowTerminalCli, R.string.terminal_cli, R.string.terminal_summary) {
+                        startActivity(Intent(this@SettingsActivity, OfflineHelpActivity::class.java))
+                    }
+                }
+                group {
+                    row(R.id.rowTips, R.string.tips_title, R.string.tips_summary) {
+                        startActivity(Intent(this@SettingsActivity, OfflineHelpActivity::class.java)
+                            .putExtra(OfflineHelpActivity.TIPS, true))
+                    }
                 }
             }
             Category.ABOUT -> about()
         }
-        scroll.doOnNextLayout { scroll.scrollTo(0, y) }
+        scroll.doOnNextLayout {
+            if (generation != request) return@doOnNextLayout
+            if (target != null) reveal(target) else scroll.scrollTo(0, y)
+        }
     }
 
     private fun reader() {
@@ -285,13 +488,15 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun appearance() {
+        content.addView(editorSample(settingsStore, palette))
         val follow = settingsStore.theme.uppercase() in setOf("FOLLOW_SYSTEM", "SYSTEM")
         val name = if (follow) getString(R.string.follow_system, palette.displayName) else palette.displayName
         group {
             choice(R.id.rowTheme, R.string.theme, R.id.tvThemeValue, name) { showThemeDialog() }
-            if (follow) toggle(R.id.switchSystemDarkAmoled, R.string.system_amoled, settingsStore::systemDarkAmoled) {
+            if (follow || searching) toggle(R.id.switchSystemDarkAmoled, R.string.system_amoled, settingsStore::systemDarkAmoled) {
                 render()
             }
+            if (!follow && searching) findViewById<View>(R.id.switchSystemDarkAmoled).isEnabled = false
         }
         group {
             choice(R.id.rowFontFamily, R.string.font_family, R.id.tvFontFamilyValue, settingsStore.fontFamily,
@@ -321,14 +526,84 @@ class SettingsActivity : AppCompatActivity() {
     private fun about() {
         val info = packageManager.getPackageInfo(packageName, 0)
         val build = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+        content.addView(ImageView(this).apply {
+            setImageDrawable(applicationInfo.loadIcon(packageManager))
+            setColorFilter(0xFF30204A.toInt())
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFFCFBAFF.toInt())
+            }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(80), dp(80)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(20)
+        })
         note(R.string.app_name).apply {
             textSize = 24f
             gravity = Gravity.CENTER
             setTextColor(palette.textPrimary)
         }
-        note(R.string.version_build, info.versionName.orEmpty(), build).gravity = Gravity.CENTER
-        note(R.string.about_description).setTextColor(palette.textPrimary)
-        note(R.string.draft_explanation)
+        note(R.string.version_build, info.versionName.orEmpty(), build).apply {
+            id = R.id.aboutVersion
+            val copy = {
+                copyHelpText(getString(R.string.copy_version), text.toString())
+                android.widget.Toast.makeText(context, R.string.help_copied, android.widget.Toast.LENGTH_SHORT).show()
+                true
+            }
+            setOnLongClickListener { copy() }
+            ViewCompat.addAccessibilityAction(this, getString(R.string.copy_version)) { _, _ -> copy() }
+            gravity = Gravity.CENTER
+        }
+        if (isPrerelease(info.versionName.orEmpty())) {
+            note(R.string.about_beta).apply {
+                id = R.id.aboutBeta
+                setTextColor(palette.onAccent)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(palette.accent)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            }
+        }
+        note(R.string.about_description).apply {
+            setPadding(dp(12), dp(28), dp(12), dp(4))
+            textSize = 18f
+            setTextColor(palette.textPrimary)
+        }
+        note(R.string.about_summary_text)
+        fun line(label: Int, icon: Int) = note(label).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(56)
+            compoundDrawablePadding = dp(14)
+            val image = requireNotNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(context, icon)).mutate()
+            image.setTint(palette.accent)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(image, null, null, null)
+        }
+        line(R.string.about_recovery, R.drawable.ic_lock)
+        fun link(key: Int, label: Int, icon: Int, open: () -> Unit) {
+            line(label, icon).apply {
+                id = key
+                textSize = 16f
+                setTextColor(palette.textPrimary)
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener { open() }
+            }
+        }
+        link(R.id.aboutGitHub, R.string.about_github, R.drawable.ic_repository) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/kalaLokia/texto".toUri()))
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(this, R.string.about_no_browser, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        link(R.id.aboutLicenses, R.string.licenses_title, R.drawable.ic_file_info) {
+            startActivity(Intent(this, OfflineHelpActivity::class.java).putExtra(OfflineHelpActivity.LICENSES, true))
+        }
+        content.addView(View(this), LinearLayout.LayoutParams(1, dp(24), 1f))
         note(R.string.developer_credit).apply {
             id = R.id.tvSettingsSignature
             gravity = Gravity.CENTER
@@ -344,15 +619,13 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(this, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun heading(label: Int) {
-        note(label).apply {
-            setTextColor(palette.accent)
-            ViewCompat.setAccessibilityHeading(this, true)
-        }
+    private fun heading(label: Int) = note(label).apply {
+        setTextColor(palette.accent)
+        ViewCompat.setAccessibilityHeading(this, true)
     }
 
-    private fun group(label: Int? = null, rows: LinearLayout.() -> Unit) {
-        if (content.childCount > 0) content.addView(View(this), 1, dp(16))
+    private fun group(label: Int? = null, parent: LinearLayout = content, rows: LinearLayout.() -> Unit) {
+        if (parent.childCount > 0) parent.addView(View(this), 1, dp(16))
         if (label != null) heading(label)
         val group = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -363,7 +636,7 @@ class SettingsActivity : AppCompatActivity() {
             clipToOutline = true
             rows()
         }
-        content.addView(group)
+        parent.addView(group)
     }
 
     private fun LinearLayout.addRow(view: View) {
@@ -420,62 +693,6 @@ class SettingsActivity : AppCompatActivity() {
         toggle.setText(label)
         toggle.bindSetting(preference, palette, changed)
         addRow(toggle)
-    }
-
-    private fun showTerminalCliDialog() {
-        val script = """
-INSTALL_PATH="${'$'}{PREFIX:-/data/local/tmp}/bin/texto"
-[ ! -d "${'$'}{PREFIX:-/data/local/tmp}/bin" ] && INSTALL_PATH="${'$'}{PREFIX:-/data/local/tmp}/texto"
-
-cat << 'EOF' > "${'$'}INSTALL_PATH"
-#!/bin/sh
-# 'texto' CLI - Universal launcher for Android terminals & Termux
-if [ ${'$'}# -eq 0 ]; then
-  am start -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-  exit 0
-fi
-for arg in "${'$'}@"; do
-  if [ "${'$'}arg" = "." ]; then
-    am start -a android.intent.action.VIEW -d "file://${'$'}(pwd)" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-    continue
-  fi
-  TARGET=${'$'}(realpath "${'$'}arg" 2>/dev/null || echo "${'$'}(pwd)/${'$'}arg")
-  if [ -d "${'$'}TARGET" ]; then
-    am start -a android.intent.action.VIEW -d "file://${'$'}TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-  else
-    [ ! -e "${'$'}TARGET" ] && touch "${'$'}TARGET" 2>/dev/null
-    which termux-open >/dev/null 2>&1 && termux-open --send "${'$'}TARGET" 2>/dev/null || \
-    am start -a android.intent.action.VIEW -d "file://${'$'}TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-  fi
-done
-EOF
-chmod +x "${'$'}INSTALL_PATH"
-[ -z "${'$'}PREFIX" ] && alias texto="${'$'}INSTALL_PATH"
-        """.trimIndent()
-
-        val message = """
-Run 'texto' from any terminal (Termux, ADB, or local shell)!
-
-Commands:
-• texto <file>     Open or create file
-• texto .          Open text files in current directory
-• texto            Open Texto app
-
-Installation:
-• Termux: Tap 'Copy Script', paste, and hit Enter (installs to ${'$'}PREFIX/bin/texto).
-• Standard Terminal / ADB: Tap 'Copy Script', paste, and hit Enter (installs to /data/local/tmp/texto with an alias).
-        """.trimIndent()
-
-        AlertDialog.Builder(this)
-            .setTitle("Terminal CLI (Termux & ADB)")
-            .setMessage(message)
-            .setPositiveButton("Copy Script") { _, _ ->
-                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("texto CLI setup", script))
-                android.widget.Toast.makeText(this, "CLI setup script copied to clipboard", android.widget.Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 
     private fun showFontSizeDialog() {

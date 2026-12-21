@@ -1,5 +1,9 @@
 package xyz.kalalokia.texto.data
 
+import xyz.kalalokia.texto.R
+import xyz.kalalokia.texto.ui.SettingsSearch
+import xyz.kalalokia.texto.ui.isPrerelease
+import xyz.kalalokia.texto.ui.TerminalSetup
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -7,6 +11,79 @@ import org.junit.Test
 class SettingsStoreTest {
 
     private lateinit var store: SettingsStore
+
+    @Test fun betaBadgeUsesVersionNotBuildMetadata() {
+        listOf("1.0.0", "1.0.0+build-42", "1.2.3+beta").forEach { assertFalse(it, isPrerelease(it)) }
+        listOf("1.0.0-beta.2", "1.1.0-alpha01+build", "1.2.0RC1").forEach { assertTrue(it, isPrerelease(it)) }
+    }
+
+    @Test fun advancedRemembersEnvironmentAndResetsOnlyItsOwnPreferences() {
+        val storage = InMemorySettingsStorage()
+        val initial = SettingsStore(storage)
+        assertFalse(initial.adbInstructions)
+        initial.adbInstructions = true
+        initial.keepScreenOn = true
+        initial.fullscreenMode = true
+        initial.wordWrap = true
+        val reopened = SettingsStore(storage)
+        reopened.reset(SettingsStore.ResetScope.APPEARANCE)
+        assertTrue(reopened.adbInstructions)
+        reopened.reset(SettingsStore.ResetScope.ADVANCED)
+        assertFalse(initial.adbInstructions)
+        assertFalse(initial.fullscreenMode)
+        assertFalse(initial.keepScreenOn)
+        assertTrue(initial.wordWrap)
+    }
+
+    @Test fun terminalInstructionsKeepShellPathsExamplesAndAliasSeparate() {
+        val termux = TerminalSetup.TERMUX
+        val adb = TerminalSetup.ADB
+        assertEquals("\$PREFIX/bin/texto", termux.destination)
+        assertEquals("/data/local/tmp/texto", adb.destination)
+        val launcher = "#!/system/bin/sh\n# example"
+        val local = termux.script(launcher)
+        assertTrue(local.contains("dir=\"\$PREFIX/bin\""))
+        assertTrue(local.contains("|| dir=\"\$PREFIX\""))
+        assertFalse(local.contains("alias texto"))
+        val remote = adb.script(launcher)
+        assertFalse(remote.contains("PREFIX"))
+        assertTrue(remote.contains("dir=/data/local/tmp"))
+        assertTrue(remote.endsWith("alias texto='/data/local/tmp/texto'"))
+        for (script in listOf(local, remote)) {
+            assertTrue(script.contains("dest=\"\$dir/texto\""))
+            assertTrue(script.contains("\n$launcher\nTEXTO_LAUNCHER\n"))
+        }
+        assertEquals(listOf("texto", "texto notes.txt", "texto .", "texto a.txt b.txt", "texto \"My Notes.txt\""),
+            TerminalSetup.examples.map { it.first })
+    }
+
+    @Test fun searchSuggestionsAliasesAndRanking() {
+        fun matches(query: String) = SettingsSearch.results(query) {
+            when (it) {
+                R.string.theme -> "Theme"
+                R.string.font_size -> "Font size"
+                R.string.font_family -> "Font family"
+                R.string.use_spaces -> "Use spaces"
+                R.string.indentation -> "Indentation"
+                R.string.appearance -> "Appearance"
+                else -> ""
+            }
+        }.map { it.target }
+        assertEquals(listOf(R.id.rowFontSize, R.id.switchWordWrap, R.id.switchExtraKeys, R.id.switchPositions),
+            matches(" "))
+        for ((query, expected) in listOf(
+            "night" to R.id.rowTheme, "BLACK" to R.id.rowTheme, "zoom" to R.id.rowFontSize,
+            "resume" to R.id.switchPositions, "spaces" to R.id.switchUseSpaces,
+            "windows" to R.id.rowDefaultEnding, " CRLF " to R.id.rowDefaultEnding,
+            "gestures" to R.id.rowTips, "bookmark" to R.id.rowTips,
+            "termux" to R.id.rowTerminalCli, "adb" to R.id.rowTerminalCli,
+            "physical keyboard" to R.id.hardwareShortcuts, "version" to R.id.aboutVersion,
+            "license" to R.id.aboutLicenses, "autosave" to R.id.privateDrafts, "backup" to R.id.privateDrafts
+        )) assertEquals(query, expected, matches(query).first())
+        assertEquals(4, matches("appearance").size)
+        assertEquals(2, matches("font").size)
+        assertTrue(matches("nothing here").isEmpty())
+    }
 
     @Test fun readerDefaultsBoundsSharedStorageAndIsolatedReset() {
         val storage = InMemorySettingsStorage()
@@ -23,6 +100,32 @@ class SettingsStoreTest {
         assertEquals(ReaderPreferences(), settings.readerPreferences)
         assertEquals(22f, settings.fontSizeSp)
         assertTrue(settings.wordWrap)
+    }
+
+    @Test fun categoryResetsOnlyRemoveOwnedChoices() {
+        val storage = InMemorySettingsStorage()
+        val updated = SettingsStore(storage)
+        updated.theme = "LIGHT"
+        updated.wordWrap = true
+        updated.keyRowKeys = emptyList()
+        updated.tabStripEnabled = false
+        updated.rememberRecents = false
+        updated.readerWrap = true
+        updated.fullscreenMode = true
+        updated.hasShownEditHint = true
+        val observer = SettingsStore(storage)
+        fun changed() = listOf(
+            observer.theme == "LIGHT", observer.wordWrap, observer.keyRowKeys.isEmpty(),
+            !observer.tabStripEnabled, !observer.rememberRecents, observer.readerWrap, observer.fullscreenMode
+        )
+        val expected = MutableList(7) { true }
+        assertEquals(expected, changed())
+        SettingsStore.ResetScope.entries.forEachIndexed { index, scope ->
+            updated.reset(scope)
+            expected[index] = false
+            assertEquals(scope.name, expected, changed())
+            assertTrue(observer.hasShownEditHint)
+        }
     }
 
     @Before

@@ -18,9 +18,9 @@
     <string name="markdown_reader">Markdown Reader</string>
     <string name="reader_summary">Theme, text size, spacing and code wrapping</string>
     <string name="advanced">Advanced</string>
-    <string name="advanced_summary">Fullscreen, screen timeout and Terminal CLI</string>
+    <string name="advanced_summary">Display, Terminal CLI and tips</string>
     <string name="about">About</string>
-    <string name="about_summary">Version and developer</string>
+    <string name="about_summary">Version, GitHub and licenses</string>
     <string name="display">Display</string>
     <string name="indentation">Indentation</string>
     <string name="theme">Theme</string>
@@ -75,4 +75,34 @@
     <string name="editor_zoom_reset">%1$.1f sp   ·   Reset</string>
     <string name="quickTools">Quick tools</string>
     <string name="hardwareShortcuts">Hardware shortcuts</string>
+    <string name="category_options">%1$s options</string>
+    <string name="reset_category">Reset %1$s to defaults?</string>
+    <string name="reset_scope">Only preferences in this category will change. Documents, private drafts and recent history will stay intact.</string>
+    <string name="reset_confirm">Reset</string>
+    <string name="settings_reset">Reset to defaults</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_clear">Clear search</string>
+    <string name="settings_empty">No settings found</string>
+    <string name="settings_retry">Try another name or keyword.</string>
+    <string name="reader_text_size">Text size</string>
+    <item type="id" name="editorSample" />
+    <item type="id" name="privateDrafts" />
+    <item type="id" name="aboutVersion" />
+    <string name="setting_on">On</string>
+    <string name="setting_off">Off</string>
+    <string name="tips_title">Tips and gestures</string>
+    <string name="tips_summary">Shortcuts for tabs, reading and editing</string>
+    <string name="copy_version">Copy version and build</string>
+    <string name="help_copied">Copied ✓</string>
+    <item type="id" name="rowTips" />
+    <item type="id" name="tipsQuery" />
+    <item type="id" name="cliTermux" />
+    <item type="id" name="cliAdb" />
+    <item type="id" name="cliPreview" />
+    <item type="id" name="cliScript" />
+    <item type="id" name="cliCopy" />
+    <item type="id" name="cliSheetCopy" />
+    <item type="id" name="cliDestination" />
+    <item type="id" name="cliTrouble" />
+    <string name="tips_search">Search tips</string>
 </resources>

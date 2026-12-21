@@ -178,7 +178,7 @@ object MarkdownHtmlRenderer {
             """.trimIndent()
         } else ""
 
-        return """
+        val header = """
             <!DOCTYPE html>
             <html>
             <head>
@@ -191,10 +191,17 @@ object MarkdownHtmlRenderer {
               $mermaidScriptTag
             </head>
             <body>
-              ${codeControls(bodyHtml)}
+        """.trimIndent()
+        val footer = """
               $mermaidInitScript
             </body>
             </html>
         """.trimIndent()
+        val content = codeControls(bodyHtml)
+        return buildString(header.length + content.length + footer.length) {
+            append(header)
+            append(content)
+            append(footer)
+        }
     }
 }

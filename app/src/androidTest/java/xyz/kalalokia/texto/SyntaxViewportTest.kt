@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto
 
+import androidx.core.view.doOnPreDraw
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -18,10 +19,19 @@ class SyntaxViewportTest {
         DraftStore(instrumentation.targetContext).clearAllDrafts()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
+            val laidOut = CountDownLatch(1)
             scenario.onActivity { a ->
                 a.tabManager.createNewTab("large.rs", "fn ".repeat(100000) + "\n" + "more\n".repeat(500))
+                a.switchToViewMode()
                 val view = a.editorView
                 view.wordWrap = false
+                // A resize cancels any pending hold. Start after the new tab is laid out.
+                view.doOnPreDraw { laidOut.countDown() }
+                view.invalidate()
+            }
+            assertTrue(laidOut.await(5, TimeUnit.SECONDS))
+            scenario.onActivity { a ->
+                val view = a.editorView
                 view.navigation.configure(true, false)
                 view.navigation.insets(0, 0)
                 val time = android.os.SystemClock.uptimeMillis()

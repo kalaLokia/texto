@@ -453,6 +453,7 @@ class EditorView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (isFocused && isEditable) startCursorBlink()
         if (wordWrap) recomputeWrapLayout()
         syntax = SyntaxViewport { affected ->
             val layout = wrapLayout
@@ -467,6 +468,7 @@ class EditorView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        stopCursorBlink()
         navigation.reset()
         selectionDrag.finish(false)
         cancelGutterHold()
@@ -876,6 +878,8 @@ class EditorView @JvmOverloads constructor(
     // Cursor blink logic
     private var isCursorVisible: Boolean = true
     private val blinkHandler = Handler(Looper.getMainLooper())
+    // This handler only posts cursor callbacks (message code zero).
+    internal val hasPendingCursorBlink get() = blinkHandler.hasMessages(0)
     private val blinkRunnable = object : Runnable {
         override fun run() {
             if (isFocused && isEditable) {
@@ -1480,7 +1484,7 @@ class EditorView @JvmOverloads constructor(
         ensureCursorVisible()
         notifySelectionChanged()
         if (changed) onDocumentModifiedListener?.invoke()
-        resetCursorBlink()
+        startCursorBlink()
         invalidate()
     }
 
@@ -2397,19 +2401,13 @@ class EditorView @JvmOverloads constructor(
     private fun startCursorBlink() {
         blinkHandler.removeCallbacks(blinkRunnable)
         isCursorVisible = true
-        blinkHandler.postDelayed(blinkRunnable, 500)
+        if (isAttachedToWindow) blinkHandler.postDelayed(blinkRunnable, 500)
     }
 
     private fun stopCursorBlink() {
         blinkHandler.removeCallbacks(blinkRunnable)
         isCursorVisible = false
         invalidate()
-    }
-
-    private fun resetCursorBlink() {
-        blinkHandler.removeCallbacks(blinkRunnable)
-        isCursorVisible = true
-        blinkHandler.postDelayed(blinkRunnable, 500)
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {

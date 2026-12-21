@@ -6,6 +6,12 @@ import xyz.kalalokia.texto.markdown.MarkdownHtmlRenderer
 import xyz.kalalokia.texto.theme.EditorTheme
 
 class MarkdownHtmlRendererTest {
+    @Test fun largeBodyPreservesCodeIndentationAndTrailingWhitespace() {
+        val body = "<pre><code>" + (" ".repeat(1023) + "\n").repeat(5120) + "  end  </code></pre>"
+        val html = MarkdownHtmlRenderer.generateHtml(body, false, EditorTheme.LIGHT, 17f)
+        assertEquals(body, html.substringAfter("<body>").substringBefore("</body>").trim())
+    }
+
     @Test fun copyTargetsOnlyCodeBlocksAndPreservesEscapedLanguage() {
         val body = """<p><code>inline</code></p><div class="code"><pre><code class="language-c&amp;c">a &lt; b</code></pre></div><div class="code"><pre><code>two</code></pre></div>"""
         val html = MarkdownHtmlRenderer.generateHtml(body, false, EditorTheme.LIGHT, 17f)

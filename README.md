@@ -12,11 +12,11 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 
 ### Core Principles
 
-- **Speed First:** Instant cold start, sub-second 100 MB file loading, and 60/120 fps smooth scrolling.
+- **Performance goals** include sub-second local 100 MB opens and smooth scrolling on 60 and 120 Hz displays. See the [emulator results and hardware gaps](docs/phase-10-verification.md).
 - **Lightweight & Efficient:** Minimal dependencies and lean native binaries optimized via LTO and R8.
-- **Phone-First UX:** Slim top chrome, dual-pill tab switcher, docked bottom find/replace bar within thumb reach, and docked go-to-line bar.
+- **Phone-First UX:** Slim top chrome, joined tab strip, docked bottom find/replace bar within thumb reach, and docked go-to-line bar.
 - **Draft recovery** restores the last published draft after restart. Only an explicit save updates a source file.
-- **Configurable:** Fully customizable extra key row, syntax themes, line numbers, word wrap, and formatting settings.
+- **Configurable:** Customizable key rows, syntax themes, line numbers, word wrap, and formatting settings.
 
 ---
 
@@ -31,22 +31,19 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 ### 📱 Phone-First Interface
 - **Dual View / Edit Modes:** Quick one-tap toggle between viewing (read-only posture with no virtual keyboard) and editing.
 - **Intelligent Mode Defaulting:** Files opened from external sources (File Manager, Share sheet, or `texto` CLI) default to **View Mode** to prevent accidental keyboard popups, while files created or opened within the app default to **Edit Mode**.
-- **Read-Only Protection:** Non-writable or protected files automatically open with a lock indicator and hide the edit toggle, preventing accidental modifications.
-- **Compact Dual-Pill Header:** Shows the active file pill and adjacent tab pill, with an interactive tab count chip and middle ellipsis for long file names.
-- **Dropdown Tab Switcher:** Slide-down panel from the header with tab count, drag-and-drop reordering, individual close buttons, stationary file titles with middle ellipsis, and full absolute POSIX paths (`/storage/emulated/0/...`) with smooth marquee scrolling for long paths.
-- **Right-Aligned Status Bar:** Tappable items for cursor position (`Ln`, `Col`) / selection character count, file encoding, line endings, and syntax highlighter.
+- **Read-only files** show a lock. Tap it for details and guidance on saving a copy.
+- **Tabs** keep their own mode, selection and reading position. Swipe the joined strip or tap the count to manage tabs, reorder files and browse recent documents.
+- **Navigation** includes a position indicator, an optional edge scrubber and a temporary Return action after large jumps. Hold a line number to toggle a bookmark.
+- **Settings** has eight searchable categories and a two-pane layout on wide displays. Preview Appearance and Reader changes independently. Each preference category can be reset separately.
 
-### ⌨️ Terminal-Style Extra Key Row
-- Scrollable accessory bar docked directly above the virtual keyboard in edit mode.
-- Sticky `Ctrl` and `Alt` modifier keys with single-tap toggle and double-tap persistent lock.
-- Navigation and editing keys: Arrow keys (`←`, `↑`, `↓`, `→`), `Home`, `End`, `Del` (forward delete), `PgUp`, `PgDn`, `Undo`, `Redo`, and `Find`.
-- **Customizable:** Show, hide, and drag-and-drop reorder buttons (including optional programming symbols) via the Key Row Customizer in Settings.
+### ⌨️ Extra keys and line tools
+- Customize the main row, optional second row and quick tools under Keyboard. The wrench stays in reach while the keys scroll.
+- Tap Ctrl, Alt or Shift for one key, double-tap to lock and tap again to release. Combine Shift with movement to extend a selection.
 
-### 🔍 Find, Replace & Go To Line
-- **Bottom Find Bar:** Non-intrusive bottom search bar docked above the keyboard.
-- **Regex & Plain Search:** Regex search and replace with capture group replacement (`$1`), case sensitivity, and whole-word toggles.
-- **Snapshot search** scans a consistent copy-on-write view of the text. The Find bar shows up to 1,000 matches. Replace All processes every match and can be undone in one step.
-- **Docked Go to Line:** Jump to `line` or `line:col` with instantaneous bounds validation.
+### 🔍 Find, Replace & Go to Line
+- Use literal or regular expression search, case and whole-word filters, multiline queries and a fixed selection scope. Tap the count for grouped results alongside the document.
+- Find navigates up to 1,000 matches. Replace All prepares the full set, including matches beyond the display limit. Review the count, scope and examples before confirming. Undo reverts the change in one step.
+- Tap the cursor position to preview a line or `line:column` and browse bookmarks.
 
 ### 🎨 Syntax Highlighting & Themes
 - Built-in lightweight, line-based lexers for common formats:
@@ -56,30 +53,15 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 
 ### 📖 Mobile Markdown Reader (with Offline Mermaid)
 - **Full-Screen Reader:** Read `.md` and `.markdown` documents in an elegant, mobile-optimized typography layout.
-- **Intuitive Entry Points:**
-  - **Long-press on Eye Toggle:** Long press the View segment while viewing an eligible Markdown file (with haptic tick) to open the Reader.
-  - **Overflow Menu:** Tap `"Read as Markdown"` at the top of the overflow menu's action group (works across Edit, View, and Read-Only files).
-  - **Live Buffer Support:** Opening from Edit mode renders live unsaved edits immediately while hiding the virtual keyboard.
-- **Dedicated Container Scrolling:**
-  - Tables (`.tbl`), fenced code blocks (`.code`), and Mermaid diagrams (`.mermaid`) scroll horizontally in dedicated containers with `-webkit-overflow-scrolling: touch` and subtle edge fades, ensuring the main document never scrolls sideways.
-- **Dedicated Dark / Light Reader Theme Toggle:**
-  - Instant theme switcher in the Reader top bar (Sun / Moon icon) to toggle between Dark and Light reading modes on the fly.
-  - Reader-specific: changes only the Markdown reading surface and Reader bar without modifying the underlying editor theme or app settings.
-- **Offline Mermaid Integration:**
-  - Bundled offline `mermaid.min.js` renders diagrams at natural size without any network access.
-  - Resilient error handling: syntax errors in diagrams render a clean `"Diagram error: <message>"` notice with the source, keeping the rest of the page intact.
-- **Seamless State & Scroll Restoration:**
-  - Exiting the Reader (via Close button, Android Back button, or system back gesture) restores the exact tab, mode, scroll position, cursor offset, and selection bounds.
-  - In-memory per-tab scroll memory resumes reading position if document revision is unchanged.
-  - Fast-path Edit button switches directly to editing mode.
-- **Sandboxed Security & Zero White Flash:**
-  - Sandboxed WebView with file/content access disabled, network loads blocked, and external links routed via system browser.
-  - Background color is injected from the active editor theme before loading, preventing white flashes in Dark and AMOLED Black modes.
+- Hold the mode icon on writable Markdown or choose **Read as Markdown** from the menu, including for read-only files. Reader uses the current text, including unsaved edits, up to 5 MiB.
+- Browse headings in Contents and search the rendered text. Follow the editor theme or set a separate theme, text size, line spacing and code wrapping.
+- Copy labeled code blocks and zoom diagrams. Mermaid renders offline. A failed diagram shows a local error with expandable source.
+- Close Reader or use Back to return to the previous editor mode and selection. A recent diagram page can be reused for 15 seconds when the document and reading preferences still match.
 
 ### 📄 Encoding & Line Endings
-- Encoding detection and conversion for **UTF-8**, **UTF-16 LE**, **UTF-16 BE**, and **Latin-1 (Windows-1252)**.
-- Reopen files with a selected encoding or convert in-place.
-- Line ending preservation and conversion: **LF** (Unix/macOS), **CRLF** (Windows), and **CR** (Classic Mac).
+- Encoding detection and conversion for **UTF-8**, **UTF-16 LE**, **UTF-16 BE**, and **Windows-1252**.
+- Reopen with a selected encoding or convert the working document. Only an explicit save updates the source.
+- Preserve mixed endings or explicitly normalize to **LF** (Unix/macOS), **CRLF** (Windows), and **CR** (Classic Mac).
 
 ---
 
@@ -226,7 +208,7 @@ Canvas draws from one cached page keyed by document, revision and language. The 
 
 Stateful lexers store a checkpoint every 128 lines. A local edit invalidates the affected region. When the new lexer state matches the old state beyond the edit, the remaining unchanged checkpoints are reusable. Line structure changes invalidate the suffix. Undo, redo, Replace All and language changes reset the index. Wrapped layout updates reuse unaffected line counts after a single insertion or deletion. Width changes and multiple revisions require a full layout. Full layouts count ASCII lines directly in rope chunks when LF or CRLF separates lines. Other inputs use the general Unicode path.
 
-Find waits 100 ms after a query change. Replace All starts immediately. A dedicated worker searches a detached rope and checks for cancellation while scanning. Changing the query, options, active document or revision invalidates older results. Closing Find cancels pending work. Replace All builds a private rope, shares long unchanged ranges and publishes one undoable edit only if the live document is still writable and at the captured revision. The same draft scheduling applies as for typing.
+Find waits 100 ms after a query change. Replace All starts preparing a preview immediately. A dedicated worker searches a detached rope and checks for cancellation while scanning. Changing the query, options, active document or revision invalidates older results. Closing Find cancels pending work. Replace All builds a private rope, shares long unchanged ranges and, after confirmation, publishes one undoable edit only if the live document is still writable and at the captured revision. The same draft scheduling applies as for typing.
 
 The scanner uses 128 KiB windows plus overlap based on the pattern's byte or newline bounds. An unbounded expression can require a contiguous scan. Texto reports an error if a window would exceed 128 MiB. Cancellation is cooperative and cannot interrupt a single regex engine call.
 
@@ -348,49 +330,20 @@ Gradle builds the matching native libraries automatically in separate debug and 
 
 ## Terminal Integration (`texto` CLI)
 
-Texto can be launched directly from **Termux** or any Android terminal, mirroring the familiar `code <file>` workflow of VS Code.
+Open **Settings → Advanced → Terminal CLI**. Choose Termux or ADB shell, tap **View script** and review the launcher and destination. **Copy setup script** copies plain text. Texto never runs the script or checks installation status.
 
-### Commands
+- **Termux** — Paste into Termux and press Enter. The launcher normally goes to `$PREFIX/bin/texto`. If the bin directory is missing, use the printed `$PREFIX/texto` path. For private files, choose Texto when prompted. Use a shared folder such as Download for directories.
+- **ADB shell** — On your computer, enter `adb shell` first. Paste into the device shell and press Enter. The `texto` alias lasts for that session. Use `/data/local/tmp/texto` in future shells.
 
 | Command | Action |
 |---------|--------|
-| `texto <file>` | Opens the specified file (or creates it if it doesn't exist yet) |
-| `texto .` | Opens all text files in the current working directory as tabs |
-| `texto` | Brings Texto to the foreground |
-| `texto file1 file2` | Opens multiple files across tabs |
+| `texto` | Launch Texto |
+| `texto notes.txt` | Open or create a file |
+| `texto .` | Open up to ten supported files in the current directory |
+| `texto a.txt b.txt` | Open multiple files |
+| `texto "My Notes.txt"` | Open a filename containing spaces |
 
-### 1-Step Setup (Termux, ADB & Local Terminal)
-
-In Texto, navigate to **Settings** → **Terminal CLI (Termux & ADB)** and tap **Copy Script**, then paste into your terminal:
-
-```bash
-INSTALL_PATH="${PREFIX:-/data/local/tmp}/bin/texto"
-[ ! -d "${PREFIX:-/data/local/tmp}/bin" ] && INSTALL_PATH="${PREFIX:-/data/local/tmp}/texto"
-
-cat << 'EOF' > "$INSTALL_PATH"
-#!/bin/sh
-if [ $# -eq 0 ]; then
-  am start -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-  exit 0
-fi
-for arg in "$@"; do
-  if [ "$arg" = "." ]; then
-    am start -a android.intent.action.VIEW -d "file://$(pwd)" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-    continue
-  fi
-  TARGET=$(realpath "$arg" 2>/dev/null || echo "$(pwd)/$arg")
-  if [ -d "$TARGET" ]; then
-    am start -a android.intent.action.VIEW -d "file://$TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-  else
-    [ ! -e "$TARGET" ] && touch "$TARGET" 2>/dev/null
-    which termux-open >/dev/null 2>&1 && termux-open --send "$TARGET" 2>/dev/null || \
-    am start -a android.intent.action.VIEW -d "file://$TARGET" -t "text/*" -n xyz.kalalokia.texto/.ui.MainActivity > /dev/null 2>&1
-  fi
-done
-EOF
-chmod +x "$INSTALL_PATH"
-[ -z "$PREFIX" ] && alias texto="$INSTALL_PATH"
-```
+Review and paste the new script to update the launcher. To remove it, delete only the launcher at the printed path and close the shell. **Show troubleshooting** covers missing commands, permissions and shared storage. **Settings → Advanced → Tips and gestures** also works offline.
 
 ---
 
@@ -402,15 +355,23 @@ chmod +x "$INSTALL_PATH"
 | **Replace** | `Ctrl + H` |
 | **Go to Line** | `Ctrl + G` |
 | **Select Line** | `Ctrl + L` |
-| **Save** | `Ctrl + S` |
+| **Open** | `Ctrl + O` |
+| **Save / Save as** | `Ctrl + S` / `Ctrl + Shift + S` |
 | **New Tab** | `Ctrl + T` |
 | **Close Tab** | `Ctrl + W` |
 | **Next / Previous Tab** | `Ctrl + Tab` / `Ctrl + Shift + Tab` |
 | **Next / Previous Match** | `F3` / `Shift + F3` |
-| **Undo / Redo** | `Ctrl + Z` / `Ctrl + Y` |
+| **Undo / Redo** | `Ctrl + Z` / `Ctrl + Shift + Z` or `Ctrl + Y` |
+| **Move by word** | `Ctrl` or `Alt` with `←` or `→` |
+| **Extend selection** | `Shift` with a movement key |
+| **Indent / Outdent** | `Tab` / `Shift + Tab` |
+
+Search hardware shortcuts under **Settings → Keyboard** by action or key combination.
 
 ---
 
 ## License & Credits
 
 Created by **kalaLokia**.
+
+Open **Settings → About** and hold the version to copy the installed version and build number. **Third-party licenses** lets you search the [bundled notices](app/src/main/assets/notices.json) offline. See the [verification guide](docs/verification.md#offline-notices) when updating dependencies.

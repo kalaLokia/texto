@@ -2,6 +2,8 @@
 
 Run commands from the repository root after installing the [build prerequisites](../README.md#prerequisites). Use synthetic files. **Instrumentation clears Texto’s private drafts.** Use a disposable emulator and check its serial before installing or running tests.
 
+See the [Phase 10 release report](phase-10-verification.md) for the tested devices, baseline comparison and open release checks.
+
 ## Routine checks
 
 ```sh
@@ -38,6 +40,12 @@ Check the runner’s final test count and failures. Inspect logcat for crashes, 
 | Blank editor | Launch with no recovery or pending external open. Verify Gboard and a single “Start typing…” prompt at line 1, column 1. Type and undo in wrapped and unwrapped drafts. Empty files in View and read-only modes must have no typing prompt. |
 | Mode hints | On first writable external open, check “Tap to edit” under the pencil. Use a Markdown file first to check the combined Reader hint. Open another file before timeout and verify no stale message. |
 | Settings index | Check two groups of four categories. Scroll the index at 200% scale, open Advanced, recreate the activity and return with Back. Verify the previous position and repeat with the toolbar arrow. Confirm that Keyboard opens key customization and Advanced opens the Terminal CLI instructions. |
+| Settings previews and panes | Change the Appearance font, size and theme. Check the syntax sample, gutter and current line. Choose an independent Reader theme and change its size and spacing. Resize across 720 dp and confirm the category and detail remain usable with separate scrolling on wide screens. |
+| Settings search | Scroll the index, open Search and check keyboard focus, four suggestions, Clear and the no-match state. Try zoom, CRLF, backup and physical keyboard. Open a result, change a value, recreate and go Back twice. Check the refreshed value, query and both scroll positions. Reopen Search with an empty field. The TextoSettings log reports query-to-pre-draw p95 for 40 inputs in EditorSettingsInstrumentedTest. |
+| Advanced and Tips | Enable Fullscreen and Keep screen on. Check transient system bars, header, editor status, extra keys and keyboard insets. Reverse both choices. Search for Tips, filter by bookmark and Shift, then hold the version in About and check the copied build number. |
+| Terminal CLI | On a disposable emulator, check Termux first, then select ADB shell and recreate. Compare location, script and all five example copies as plain text. Check the horizontal preview, session alias, fallback path, update, removal and expandable storage help. Never paste or execute the script during verification. Run BugFixesVerificationInstrumentedTest#testTerminalCliIntegration for synthetic file and directory intents. |
+| About and notices | Check the version and build against the installed APK. Try both long-press and the accessibility copy action. Verify no reset, no Beta badge on stable versions and no clipped credit at 200% font scale. With networking off, search for ropey, Apache-2.0 and a copyright holder. Open a notice, rotate and dismiss it. Check that the filter survives. |
+| Category resets | On a disposable install, customize both key rows, disable the tab strip and choose a separate Reader theme. Open Keyboard → Reset to defaults and cancel. Verify both layouts survive. Confirm the reset, reopen Settings and check the default keys, unchanged strip and Reader choices. Reset Files and recovery and verify recent entries, positions and private drafts remain. Check that About has no reset. |
 | Shared preferences | Change Word wrap and Line numbers in overflow. Visit Editor settings, reverse both using the row labels and return. Check overflow, canvas, backward selection and reading position. Toggle Fullscreen and verify the header and status insets with Gboard shown and hidden. Change the Reader theme independently and restore Follow editor. |
 | Overflow | With Gboard open and closed, try New, Find, Replace and Go to line. Keep a backward selection across an emoji while toggling wrap and line numbers. Verify both changes persist, the menu remains open and Back or an outside tap dismisses it. At 200% font scale scroll to Settings. Check document format access with the status bar hidden. |
 | Header modes | Tap the lock to inspect copy instructions. Hold the mode icon in Edit and View on a writable Markdown file. Closing Reader should restore the original mode without a second toggle. |
@@ -314,3 +322,14 @@ run waits 32 seconds, covering the former 30-second timeout and the current
 15-second diagram cache. For queue and
 stale-result coverage, run LatestTaskTest and
 MarkdownReaderInstrumentedTest.onlyLatestReaderCanPublishAfterSwitchCloseAndReopen.
+
+## Offline notices
+
+Run `./gradlew :app:verifyNotices` after resolving release dependencies and fetching the locked Cargo crates. This compares the catalog against distinct Android release modules and normal Cargo dependency trees for both Android ABIs, verifies the bundled Mermaid digest, and checks for missing notice bodies or duplicate source URLs. Run `EditorSettingsInstrumentedTest` to verify the packaged asset and navigation.
+
+Maintain [notices.json](../app/src/main/assets/notices.json) when dependencies change. Each entry references a shared body in `texts`. Preserve copyright and attribution lines. Review the actual terms when changing versions. The verification task checks the inventory and cannot determine legal completeness.
+
+- Android entries use the release runtime module coordinates and Apache 2.0 text. Check updated POMs and packaged NOTICE files.
+- Rust entries use license and copyright files in the resolved crates. Where MIT is a choice, the catalog generally includes MIT. Preserve additional Unicode and WHATWG terms. The jni-sys macros use the corresponding jni-sys repository license.
+- Reproduce the WebView 58 compatible Reader bundle from the [Mermaid 10.9.1 distribution](https://registry.npmjs.org/mermaid/-/mermaid-10.9.1.tgz) with `python3 tools/prepare-mermaid.py path/to/dist/mermaid.min.js path/to/esbuild` from the repository root. The script verifies the original digest and requires esbuild 0.25.12. Compare the printed digest with `mermaidSha256` in the notices catalog and run `ReleaseReadinessTest` on both old and current WebViews. No Node tooling is needed for normal Android builds. For updates, review the [release lockfile](https://github.com/mermaid-js/mermaid/blob/v10.9.1/pnpm-lock.yaml) starting at packages/mermaid. The catalog includes the production dependency tree except type declarations. Some modules may be omitted by the bundler. Verify package archive integrity before extracting notices. Use the micromark repository license for its workspace packages and include the dagre-d3 and graphlib notices for dagre-d3-es.
+- Check the [Tabler Icons attribution](https://github.com/tabler/tabler-icons/blob/main/LICENSE) when replacing the related vector resources.

@@ -2,6 +2,7 @@ package xyz.kalalokia.texto.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 enum class ReaderSpacing(val label: String, val multiplier: Float) {
     COMPACT("Compact", 1.4f), COMFORTABLE("Comfortable", 1.6f), RELAXED("Relaxed", 1.8f)
@@ -17,6 +18,7 @@ data class ReaderPreferences(
 enum class WrappedLines { AUTOMATIC, PLAIN, BANDS, ARROWS }
 
 interface SettingsStorage {
+    fun remove(keys: Set<String>)
     fun getBoolean(key: String, defValue: Boolean): Boolean
     fun putBoolean(key: String, value: Boolean)
     fun getFloat(key: String, defValue: Float): Float
@@ -30,6 +32,10 @@ interface SettingsStorage {
 class SharedPrefsSettingsStorage(context: Context) : SettingsStorage {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("texto_settings", Context.MODE_PRIVATE)
+
+    override fun remove(keys: Set<String>) {
+        prefs.edit { keys.forEach { remove(it) } }
+    }
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean =
         prefs.getBoolean(key, defValue)
@@ -62,6 +68,10 @@ class SharedPrefsSettingsStorage(context: Context) : SettingsStorage {
 
 class InMemorySettingsStorage : SettingsStorage {
     private val data = mutableMapOf<String, Any>()
+
+    override fun remove(keys: Set<String>) {
+        data.keys.removeAll(keys)
+    }
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean =
         data[key] as? Boolean ?: defValue
@@ -128,40 +138,40 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
 
     var indentGuides: Boolean
-        get() = storage.getBoolean("indent_guides", false)
+        get() = storage.getBoolean(KEY_INDENT_GUIDES, false)
         set(value) {
-            storage.putBoolean("indent_guides", value)
+            storage.putBoolean(KEY_INDENT_GUIDES, value)
             notifyChanged()
         }
 
     var highlightTrailingSpaces: Boolean
-        get() = storage.getBoolean("highlight_trailing_spaces", false)
+        get() = storage.getBoolean(KEY_HIGHLIGHT_TRAILING_SPACES, false)
         set(value) {
-            storage.putBoolean("highlight_trailing_spaces", value)
+            storage.putBoolean(KEY_HIGHLIGHT_TRAILING_SPACES, value)
             notifyChanged()
         }
 
     var edgeScrubber: Boolean
-        get() = storage.getBoolean("edge_scrubber", true)
+        get() = storage.getBoolean(KEY_EDGE_SCRUBBER, true)
         set(value) {
-            storage.putBoolean("edge_scrubber", value)
+            storage.putBoolean(KEY_EDGE_SCRUBBER, value)
             notifyChanged()
         }
 
     var scrubberLeft: Boolean
-        get() = storage.getBoolean("scrubber_left", false)
+        get() = storage.getBoolean(KEY_SCRUBBER_LEFT, false)
         set(value) {
-            storage.putBoolean("scrubber_left", value)
+            storage.putBoolean(KEY_SCRUBBER_LEFT, value)
             notifyChanged()
         }
 
     var wrappedLines: WrappedLines
         get() {
-            val name = storage.getString("wrapped_lines", WrappedLines.AUTOMATIC.name)
+            val name = storage.getString(KEY_WRAPPED_LINES, WrappedLines.AUTOMATIC.name)
             return WrappedLines.entries.firstOrNull { it.name == name } ?: WrappedLines.AUTOMATIC
         }
         set(value) {
-            storage.putString("wrapped_lines", value.name)
+            storage.putString(KEY_WRAPPED_LINES, value.name)
             notifyChanged()
         }
 
@@ -208,16 +218,16 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
 
     var gridTabs: Boolean
-        get() = storage.getBoolean("gridTabs", false)
-        set(value) = storage.putBoolean("gridTabs", value)
+        get() = storage.getBoolean(KEY_GRID_TABS, false)
+        set(value) = storage.putBoolean(KEY_GRID_TABS, value)
 
     var rememberPosition: Boolean
-        get() = storage.getBoolean("rememberPosition", true)
-        set(value) = storage.putBoolean("rememberPosition", value)
+        get() = storage.getBoolean(KEY_REMEMBER_POSITION, true)
+        set(value) = storage.putBoolean(KEY_REMEMBER_POSITION, value)
 
     var rememberRecents: Boolean
-        get() = storage.getBoolean("rememberRecents", true)
-        set(value) = storage.putBoolean("rememberRecents", value)
+        get() = storage.getBoolean(KEY_REMEMBER_RECENTS, true)
+        set(value) = storage.putBoolean(KEY_REMEMBER_RECENTS, value)
 
     var tabStripEnabled: Boolean
         get() = storage.getBoolean(KEY_TAB_STRIP_ENABLED, true)
@@ -256,17 +266,17 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
 
     var readerSize: Int
-        get() = storage.getInt("reader_size", 17).coerceIn(12, 28)
-        set(value) = storage.putInt("reader_size", value.coerceIn(12, 28))
+        get() = storage.getInt(KEY_READER_SIZE, 17).coerceIn(12, 28)
+        set(value) = storage.putInt(KEY_READER_SIZE, value.coerceIn(12, 28))
 
     var readerSpacing: ReaderSpacing
-        get() = ReaderSpacing.entries.firstOrNull { it.name == storage.getString("reader_spacing", "") }
+        get() = ReaderSpacing.entries.firstOrNull { it.name == storage.getString(KEY_READER_SPACING, "") }
             ?: ReaderSpacing.COMFORTABLE
-        set(value) = storage.putString("reader_spacing", value.name)
+        set(value) = storage.putString(KEY_READER_SPACING, value.name)
 
     var readerWrap: Boolean
-        get() = storage.getBoolean("reader_wrap", false)
-        set(value) = storage.putBoolean("reader_wrap", value)
+        get() = storage.getBoolean(KEY_READER_WRAP, false)
+        set(value) = storage.putBoolean(KEY_READER_WRAP, value)
 
     var readerPreferences: ReaderPreferences
         get() = ReaderPreferences(readerTheme, readerSize, readerSpacing, readerWrap)
@@ -291,6 +301,10 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var adbInstructions: Boolean
+        get() = storage.getBoolean(KEY_ADB_INSTRUCTIONS, false)
+        set(value) = storage.putBoolean(KEY_ADB_INSTRUCTIONS, value)
+
     var keepScreenOn: Boolean
         get() = storage.getBoolean(KEY_KEEP_SCREEN_ON, false)
         set(value) {
@@ -313,33 +327,33 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
 
     var extraKeysEnabled: Boolean
-        get() = storage.getBoolean("extra_keys_enabled", true)
+        get() = storage.getBoolean(KEY_EXTRA_KEYS_ENABLED, true)
         set(value) {
-            storage.putBoolean("extra_keys_enabled", value)
+            storage.putBoolean(KEY_EXTRA_KEYS_ENABLED, value)
             notifyChanged()
         }
 
     var secondRowEnabled: Boolean
-        get() = storage.getBoolean("second_row_enabled", false)
+        get() = storage.getBoolean(KEY_SECOND_ROW_ENABLED, false)
         set(value) {
-            storage.putBoolean("second_row_enabled", value)
+            storage.putBoolean(KEY_SECOND_ROW_ENABLED, value)
             notifyChanged()
         }
 
     var quickTools: List<String>
-        get() = storage.getString("quick_tools", "").split(",").takeIf {
+        get() = storage.getString(KEY_QUICK_TOOLS, "").split(",").takeIf {
             it.size == 5 && it.distinct().size == 5 && it.all(QUICK_OPTIONS::contains)
         } ?: DEFAULT_TOOLS
         set(value) {
-            storage.putString("quick_tools", value.joinToString(","))
+            storage.putString(KEY_QUICK_TOOLS, value.joinToString(","))
             notifyChanged()
         }
 
     var topRowKeys: List<String>
-        get() = storage.getString("top_row_keys", DEFAULT_TOP_ROW.joinToString(","))
+        get() = storage.getString(KEY_TOP_ROW_KEYS, DEFAULT_TOP_ROW.joinToString(","))
             .takeIf { it.isNotEmpty() }?.split(",").orEmpty()
         set(value) {
-            storage.putString("top_row_keys", value.joinToString(","))
+            storage.putString(KEY_TOP_ROW_KEYS, value.joinToString(","))
             notifyChanged()
         }
 
@@ -357,7 +371,40 @@ class SettingsStore(private val storage: SettingsStorage) {
         onSettingsChangedListener?.invoke()
     }
 
+    enum class ResetScope(vararg keys: String) {
+        APPEARANCE(KEY_THEME, KEY_SYSTEM_DARK_AMOLED, KEY_FONT_FAMILY, KEY_FONT_SIZE_SP),
+        EDITOR(KEY_SHOW_LINE_NUMBERS, KEY_SHOW_STATUS_BAR, KEY_WORD_WRAP, KEY_HIGHLIGHT_CURRENT_LINE,
+            KEY_SHOW_WHITESPACE, KEY_HIGHLIGHT_TRAILING_SPACES, KEY_INDENT_GUIDES, KEY_TAB_WIDTH, KEY_USE_SPACES_FOR_TAB),
+        KEYBOARD(KEY_EXTRA_KEYS_ENABLED, KEY_SECOND_ROW_ENABLED, KEY_KEY_ROW_KEYS, KEY_TOP_ROW_KEYS, KEY_QUICK_TOOLS),
+        TABS(KEY_TAB_STRIP_ENABLED, KEY_GRID_TABS, KEY_EDGE_SCRUBBER, KEY_SCRUBBER_LEFT, KEY_WRAPPED_LINES),
+        FILES(KEY_OPEN_IN_VIEW_MODE, KEY_REMEMBER_POSITION, KEY_REMEMBER_RECENTS, KEY_DEFAULT_ENCODING, KEY_DEFAULT_LINE_ENDING),
+        READER(KEY_READER_THEME, KEY_READER_SIZE, KEY_READER_SPACING, KEY_READER_WRAP),
+        ADVANCED(KEY_FULLSCREEN_MODE, KEY_KEEP_SCREEN_ON, KEY_ADB_INSTRUCTIONS);
+
+        val ownedKeys = keys.toSet()
+    }
+
+    fun reset(scope: ResetScope) {
+        storage.remove(scope.ownedKeys)
+        notifyChanged()
+    }
+
     companion object {
+        private const val KEY_INDENT_GUIDES = "indent_guides"
+        private const val KEY_HIGHLIGHT_TRAILING_SPACES = "highlight_trailing_spaces"
+        private const val KEY_EDGE_SCRUBBER = "edge_scrubber"
+        private const val KEY_SCRUBBER_LEFT = "scrubber_left"
+        private const val KEY_WRAPPED_LINES = "wrapped_lines"
+        private const val KEY_GRID_TABS = "gridTabs"
+        private const val KEY_REMEMBER_POSITION = "rememberPosition"
+        private const val KEY_REMEMBER_RECENTS = "rememberRecents"
+        private const val KEY_READER_SIZE = "reader_size"
+        private const val KEY_READER_SPACING = "reader_spacing"
+        private const val KEY_READER_WRAP = "reader_wrap"
+        private const val KEY_EXTRA_KEYS_ENABLED = "extra_keys_enabled"
+        private const val KEY_SECOND_ROW_ENABLED = "second_row_enabled"
+        private const val KEY_QUICK_TOOLS = "quick_tools"
+        private const val KEY_TOP_ROW_KEYS = "top_row_keys"
         const val KEY_SHOW_LINE_NUMBERS = "show_line_numbers"
         const val KEY_SHOW_STATUS_BAR = "show_status_bar"
         const val KEY_WORD_WRAP = "word_wrap"
@@ -376,6 +423,7 @@ class SettingsStore(private val storage: SettingsStorage) {
         const val KEY_READER_THEME = "reader_theme"
         const val KEY_TAB_WIDTH = "tab_width"
         const val KEY_USE_SPACES_FOR_TAB = "use_spaces_for_tab"
+        private const val KEY_ADB_INSTRUCTIONS = "adb_instructions"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         const val KEY_DEFAULT_ENCODING = "default_encoding"
         const val KEY_DEFAULT_LINE_ENDING = "default_line_ending"

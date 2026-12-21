@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -117,4 +118,45 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+}
+
+// Explicit release check. Keep dependency resolution and Cargo out of Settings startup.
+tasks.register("verifyNotices") {
+    group = "verification"
+    description = "Compare offline notices with the release classpath, native crates and bundled Mermaid"
+    val assets = file("src/main/assets")
+    val core = file("../core-rs")
+    val runtime = configurations.named("releaseRuntimeClasspath")
+    doLast {
+        val data = groovy.json.JsonSlurper().parse(assets.resolve("notices.json")) as Map<*, *>
+        val entries = (data["entries"] as List<*>).map { it as Map<*, *> }
+        val texts = data["texts"] as Map<*, *>
+        check(entries.all { !(texts[it["text"]] as? String).isNullOrBlank() })
+        check(entries.distinctBy { it["source"] }.size == entries.size) { "Duplicate notice sources" }
+        fun verify(group: String, expected: Set<String>) {
+            val listed = entries.filter { it["group"] == group }.map { "${it["name"]}:${it["version"]}" }.toSet()
+            check(expected == listed) {
+                "$group notices missing ${expected - listed}, obsolete ${listed - expected}"
+            }
+        }
+        verify("Android", runtime.get().resolvedConfiguration.resolvedArtifacts.map {
+            it.moduleVersion.id.toString()
+        }.toSet())
+        val crates = mutableSetOf<String>()
+        for (target in listOf("aarch64-linux-android", "x86_64-linux-android")) {
+            val process = ProcessBuilder("${System.getenv("HOME")}/.cargo/bin/cargo", "tree",
+                "--offline", "--locked", "--target", target, "--edges", "normal", "--prefix", "none",
+                "--no-dedupe", "--format", "{p}").directory(core).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+            process.inputStream.bufferedReader().useLines { lines ->
+                lines.drop(1).forEach { crates.add(it.substringBefore(" (").replace(" v", ":")) }
+            }
+            check(process.waitFor() == 0) { "Could not resolve Cargo dependencies for $target" }
+        }
+        verify("Rust", crates)
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(assets.resolve("markdown/mermaid.min.js").readBytes())
+        check(digest.joinToString("") { "%02x".format(it) } == data["mermaidSha256"]) {
+            "Mermaid changed. Review the bundled library and dependency notices."
+        }
+    }
 }

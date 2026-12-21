@@ -95,6 +95,7 @@ class ReleaseReadinessTest {
             }
             val deadline = SystemClock.elapsedRealtime() + 15000
             var rendered = false
+            var details = ""
             while (!rendered && SystemClock.elapsedRealtime() < deadline) {
                 val done = CountDownLatch(1)
                 scenario.onActivity { a ->
@@ -102,14 +103,15 @@ class ReleaseReadinessTest {
                     assertTrue(view.settings.blockNetworkLoads)
                     if (view.settings.javaScriptEnabled && view.progress == 100) {
                         view.evaluateJavascript("""
-                            !!document.querySelector('pre.mermaid svg') &&
+                            (!!document.querySelector('pre.mermaid svg') &&
                             document.querySelectorAll('.diagram-error-msg').length === 1 &&
                             document.querySelectorAll('svg').length === 1 &&
                             !document.querySelector('svg .error-text') &&
                             !document.querySelector('.diagram-error details').open &&
                             document.querySelector('.diagram-error pre').textContent.includes('invalid diagram') &&
-                            document.body.innerText.includes('Last paragraph')
+                            document.body.innerText.includes('Last paragraph')) || document.body.innerText.slice(0, 500)
                         """.trimIndent()) {
+                            details = it
                             rendered = it == "true"
                             done.countDown()
                         }
@@ -118,7 +120,7 @@ class ReleaseReadinessTest {
                 assertTrue(done.await(3, TimeUnit.SECONDS))
                 if (!rendered) SystemClock.sleep(75)
             }
-            assertTrue("Expected an offline SVG and a readable diagram error", rendered)
+            assertTrue("Expected an offline SVG and a readable diagram error: $details", rendered)
             val controls = java.util.concurrent.CompletableFuture<String>()
             scenario.onActivity { a ->
                 a.readerWebView!!.evaluateJavascript("""
@@ -218,15 +220,34 @@ class ReleaseReadinessTest {
         }
     }
 
+    @Test fun closingFocusedEditorReleasesBlinkCallback() {
+        lateinit var editor: xyz.kalalokia.texto.editor.EditorView
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                editor = a.editorView
+                assertTrue(editor.requestFocus())
+                editor.insertTextAtCursor("blink")
+                assertTrue(editor.hasPendingCursorBlink)
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertFalse(editor.isAttachedToWindow)
+            assertFalse(editor.hasPendingCursorBlink)
+        }
+    }
+
     @Test fun readerAcceptsExactlyFiveMiBAndRejectsOneMoreByte() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
             scenario.onActivity { a ->
                 val tab = a.tabManager.createNewTab("large.md", ("a".repeat(1023) + "\n").repeat(5120))
                 assertEquals(5L * 1024 * 1024, tab.document.getByteLength())
-                a.openMarkdownReader()
-                assertTrue(a.isReaderOpen)
-                a.closeMarkdownReader()
+                repeat(3) {
+                    a.openMarkdownReader()
+                    assertTrue(a.isReaderOpen)
+                    a.closeMarkdownReader()
+                }
                 tab.document.insert(tab.document.getUtf16Length(), "!")
                 assertEquals(5L * 1024 * 1024 + 1, tab.document.getByteLength())
                 a.openMarkdownReader()

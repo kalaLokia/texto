@@ -351,7 +351,7 @@ class ExtraKeysTest {
             val insets = androidx.core.view.WindowInsetsCompat.Builder()
                 .setInsets(ime, androidx.core.graphics.Insets.of(0, 0, 0, root.height - height))
                 .setVisible(ime, true).build()
-            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root, insets)
+            a.applyEditorInsets(root, insets)
             val wrench = a.findViewById<View>(R.id.keyTools)
             wrench.performClick()
             root.measure(View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY),
@@ -363,7 +363,7 @@ class ExtraKeysTest {
             assertTrue(quick.isShown && main.isShown && wrench.isShown)
             assertTrue(quick.width in 1 until root.width)
             assertTrue(kotlin.math.abs(quick.height - wrench.height) <= 1)
-            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root,
+            a.applyEditorInsets(root,
                 androidx.core.view.WindowInsetsCompat.Builder().setVisible(ime, false).build())
             assertTrue(a.findViewById<View>(R.id.topBar).isShown)
         }
@@ -377,8 +377,12 @@ class ExtraKeysTest {
             val tools = activity.findViewById<View>(R.id.keyTools)
             val dock = activity.findViewById<View>(R.id.keyDock)
             // Exercise layout even on an emulator configured with a physical keyboard.
-            dock.visibility = View.VISIBLE
-            top.visibility = View.VISIBLE
+            val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+            activity.applyEditorInsets(activity.findViewById(R.id.rootLayout),
+                androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(ime, androidx.core.graphics.Insets.of(0, 0, 0, 300))
+                    .setVisible(ime, true).build())
+            assertTrue(dock.isShown && top.isShown)
             dock.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.AT_MOST))
             dock.layout(0, 0, 640, dock.measuredHeight)

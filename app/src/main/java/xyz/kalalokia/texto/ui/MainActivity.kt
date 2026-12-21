@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
     private var fileInfo: FileInfoSheet? = null
     private val positionWorker = LatestTask(Handler(Looper.getMainLooper())::post)
     private val readerWorker = LatestTask(Handler(Looper.getMainLooper())::post)
-    private var readerRequest = 0L
+    @Volatile private var readerRequest = 0L
     private var readerStarted = false
     private var retainedDiagram: RenderKey? = null
     private var displayedSource: ReaderSource? = null
@@ -357,24 +357,7 @@ class MainActivity : AppCompatActivity() {
         rootLayout.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
             if (bottom != oldBottom) updateKeyboardSpace(rootLayout)
         }
-        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { view, insets ->
-            val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
-            editorView.navigation.insets(gestures.left - sysInsets.left, gestures.right - sysInsets.right)
-            isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-            updateExtraKeyRowVisibility()
-
-            view.setPadding(
-                sysInsets.left,
-                sysInsets.top,
-                sysInsets.right,
-                max(sysInsets.bottom, imeInsets.bottom)
-            )
-            updateKeyboardSpace(view)
-            insets
-        }
-
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout, ::applyEditorInsets)
         val returnButton = findViewById<Button>(R.id.returnToPosition)
         returnButton.setOnClickListener { editorView.navigation.goBack() }
         editorView.navigation.onReturnChanged = { line ->
@@ -1629,6 +1612,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            @Suppress("DEPRECATION")
+            val flag = WindowManager.LayoutParams.FLAG_FULLSCREEN
+            window.setFlags(if (settingsStore.fullscreenMode) flag else 0, flag)
+        }
         if (settingsStore.fullscreenMode) {
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
             insetsController.systemBarsBehavior =
@@ -1638,6 +1626,24 @@ class MainActivity : AppCompatActivity() {
         }
         updateHeaderUI()
         editorView.invalidate()
+    }
+
+    internal fun applyEditorInsets(view: View, insets: WindowInsetsCompat): WindowInsetsCompat {
+        val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
+        val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        val gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
+        editorView.navigation.insets(gestures.left - sysInsets.left, gestures.right - sysInsets.right)
+        isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+        updateExtraKeyRowVisibility()
+
+        view.setPadding(
+            sysInsets.left,
+            sysInsets.top,
+            sysInsets.right,
+            max(sysInsets.bottom, imeInsets.bottom)
+        )
+        updateKeyboardSpace(view)
+        return insets
     }
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
@@ -3032,6 +3038,7 @@ class MainActivity : AppCompatActivity() {
         if (page == null) {
             readerWorker.submit({
                 val body = document.toMarkdownHtml()
+                if (request != readerRequest) throw java.util.concurrent.CancellationException()
                 val mermaid = MarkdownHtmlRenderer.hasMermaid(body)
                 val html = MarkdownHtmlRenderer.generateHtml(body, mermaid, theme,
                     key.prefs.size.toFloat(), key.prefs.spacing.multiplier, key.prefs.wrap)

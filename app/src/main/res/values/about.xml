@@ -1,0 +1,19 @@
+<resources>
+    <string name="about_beta">Beta</string>
+    <string name="about_summary_text">Write notes, edit code and read Markdown, from quick drafts to large files.</string>
+    <string name="about_recovery">Texto keeps private recovery drafts. Your original file changes only when you save.</string>
+    <string name="about_github">View on GitHub</string>
+    <string name="about_no_browser">No app available to open the repository.</string>
+    <string name="licenses_title">Third-party licenses</string>
+    <string name="licenses_search">Search libraries and licenses</string>
+    <string name="licenses_loading">Loading notices…</string>
+    <string name="licenses_empty">No matching notices</string>
+    <string name="licenses_error">Could not read the bundled notices.</string>
+    <item type="id" name="aboutBeta"/>
+    <item type="id" name="aboutGitHub"/>
+    <item type="id" name="aboutLicenses"/>
+    <item type="id" name="licenseQuery"/>
+    <item type="id" name="licenseList"/>
+    <item type="id" name="licenseStatus"/>
+    <item type="id" name="licenseText"/>
+</resources>

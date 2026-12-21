@@ -41,14 +41,37 @@ class MarkdownReaderInstrumentedTest {
         DraftStore(context).clearAllDrafts()
     }
 
-    private fun ActivityScenario<MainActivity>.until(condition: (MainActivity) -> Boolean) {
-        repeat(200) {
+    private fun ActivityScenario<MainActivity>.until(attempts: Int = 200, condition: (MainActivity) -> Boolean) {
+        repeat(attempts) {
             var ready = false
             onActivity { ready = condition(it) }
             if (ready) return
             Thread.sleep(40)
         }
         fail("Reader condition timed out")
+    }
+
+    @Test fun fiveMiBArticleFinishesLoadingAfterCancelledOpen() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val line = "a short sentence. ".repeat(56) + "end paragraph.\n\n"
+                val tab = a.tabManager.createNewTab("limit.md", line.repeat(5120))
+                assertEquals(5L * 1024 * 1024, tab.document.getByteLength())
+                a.openMarkdownReader()
+                a.closeMarkdownReader()
+                a.openMarkdownReader()
+            }
+            scenario.until(attempts = 750) {
+                it.findViewById<View>(R.id.btnReaderFind).isEnabled &&
+                    (it.readerWebView?.contentHeight ?: 0) > 1000
+            }
+            scenario.onActivity { a ->
+                assertTrue(a.isReaderOpen)
+                a.closeMarkdownReader()
+                assertEquals(5L * 1024 * 1024, a.editorView.document!!.getByteLength())
+            }
+        }
     }
 
     @Test fun switchingDocumentsWithinDiagramCacheWindowUsesFreshWebView() {
@@ -121,7 +144,7 @@ class MarkdownReaderInstrumentedTest {
                             const tools = document.querySelector('.block-tools');
                             if (tools.querySelector('span').textContent !== 'kotlin') return null;
                             const r = tools.querySelector('a').getBoundingClientRect();
-                            return [(r.x + r.width/2)*devicePixelRatio, (r.y + r.height/2)*devicePixelRatio];
+                            return [(r.left + r.width/2)*devicePixelRatio, (r.top + r.height/2)*devicePixelRatio];
                         })()
                     """.trimIndent()) { point.complete(it) }
                 }
@@ -585,20 +608,20 @@ class MarkdownReaderInstrumentedTest {
                     assertEquals(17, store.readerSize)
                     a.findViewById<View>(R.id.readerWrap).performClick()
                     assertTrue(store.readerWrap)
-                    a.findViewById<View>(R.id.readerOptions).performClick()
+                }
+                scenario.openResetConfirmation()
+                assertTrue(store.readerWrap)
+                val font = store.fontSizeSp
+                val theme = store.theme
+                scenario.onActivity {
+                    WindowInspector.getGlobalWindowViews().firstNotNullOf {
+                        it.findViewById<View>(android.R.id.button1)
+                    }.performClick()
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                scenario.onActivity { a ->
-                    val font = store.fontSizeSp
-                    val theme = store.theme
-                    val menu = WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
-                        .flatMap { it.descendants.filterIsInstance<ListView>().toList() }
-                        .first { it.adapter.getItem(0).toString() == a.getString(R.string.reader_reset) }
-                    menu.performItemClick(menu.getChildAt(0), 0, menu.adapter.getItemId(0))
-                    assertEquals(ReaderPreferences(), store.readerPreferences)
-                    assertEquals(theme, store.theme)
-                    assertEquals(font, store.fontSizeSp)
-                }
+                assertEquals(ReaderPreferences(), store.readerPreferences)
+                assertEquals(theme, store.theme)
+                assertEquals(font, store.fontSizeSp)
             }
         } finally {
             store.readerPreferences = original
