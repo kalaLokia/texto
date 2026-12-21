@@ -81,7 +81,29 @@ impl Bookmarks {
     }
 
     pub fn remap(&mut self, from: &Rope, to: &Rope, mapping: &ReplacementMap, reverse: bool) {
-        if self.is_empty() || mapping.runs.is_empty() {
+        if self.is_empty() {
+            return;
+        }
+        if let Some((first, maps)) = &mapping.lines {
+            let map = &maps[reverse as usize];
+            let delta = maps[!reverse as usize].len() as isize - map.len() as isize;
+            Arc::make_mut(&mut self.positions).retain(|_, line| {
+                if *line < *first {
+                    return true;
+                }
+                if let Some(&dest) = map.get(*line - first) {
+                    if dest < 0 {
+                        return false;
+                    }
+                    *line = *first + dest as usize;
+                } else {
+                    *line = line.saturating_add_signed(delta);
+                }
+                *line < to.len_lines()
+            });
+            return;
+        }
+        if mapping.runs.is_empty() {
             return;
         }
         Arc::make_mut(&mut self.positions).retain(|_, line| {
@@ -185,6 +207,9 @@ pub(crate) struct Splice {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReplacementMap {
     runs: Vec<Run>,
+    // Absolute source and destination lines within a reordered block.
+    lines: Option<(usize, [Vec<i32>; 2])>,
+    cursor_utf16: [usize; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,6 +227,23 @@ impl Run {
 }
 
 impl ReplacementMap {
+    pub fn cursor(&self, rope: &Rope, redo: bool) -> usize {
+        rope.utf16_cu_to_char(self.cursor_utf16[redo as usize].min(rope.len_utf16_cu()))
+    }
+
+    pub fn lines(first: usize, count: usize, origins: Vec<i32>, cursor_utf16: [usize; 2]) -> Self {
+        let mut forward = vec![-1; count];
+        for (dest, &old) in origins.iter().enumerate() {
+            if old >= 0 {
+                forward[old as usize] = dest as i32;
+            }
+        }
+        Self {
+            lines: Some((first, [forward, origins])),
+            cursor_utf16,
+            ..Self::default()
+        }
+    }
     pub fn replace(&mut self, a: usize, b: usize, bytes: usize) -> Result<(), String> {
         let len = [b - a, bytes];
         let mut dest = a;

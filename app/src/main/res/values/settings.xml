@@ -1,4 +1,9 @@
 <resources>
+    <string name="second_row">Second row</string>
+    <string name="top_keys">Top row</string>
+    <string name="main_keys">Main row</string>
+    <string name="toggle_tools">Quick tools</string>
+    <string name="keyboard_modifiers">Tap Ctrl, Alt or Shift once for the next key. Double-tap to lock and tap again to release.</string>
     <string name="settings_back">Back</string>
     <string name="appearance">Appearance</string>
     <string name="appearance_summary">Theme, font and text size</string>
@@ -68,4 +73,6 @@
         <item>Continuation arrows</item>
     </string-array>
     <string name="editor_zoom_reset">%1$.1f sp   ·   Reset</string>
+    <string name="quickTools">Quick tools</string>
+    <string name="hardwareShortcuts">Hardware shortcuts</string>
 </resources>

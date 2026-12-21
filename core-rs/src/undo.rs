@@ -296,8 +296,8 @@ impl UndoManager {
             match edit {
                 Edit::Swap(previous, mapping) => {
                     self.marks.remap(rope, &previous, &mapping, true);
+                    final_cursor = mapping.cursor(&previous, false);
                     redo_edits.push(Edit::Swap(std::mem::replace(rope, previous), mapping));
-                    final_cursor = 0;
                 }
                 Edit::Insert { char_offset, text } => {
                     let len = text.chars().count();
@@ -340,8 +340,8 @@ impl UndoManager {
             match edit {
                 Edit::Swap(previous, mapping) => {
                     self.marks.remap(rope, &previous, &mapping, false);
+                    final_cursor = mapping.cursor(&previous, true);
                     undo_edits.push(Edit::Swap(std::mem::replace(rope, previous), mapping));
-                    final_cursor = 0;
                 }
                 Edit::Insert { char_offset, text } => {
                     let splice = self.marks.prepare(rope, char_offset, char_offset);

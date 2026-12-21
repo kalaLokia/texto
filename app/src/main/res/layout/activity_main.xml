@@ -299,11 +299,42 @@
     <include layout="@layout/layout_goto_line_bar" />
 
     <!-- Extra Key Row (Directly above soft keyboard when open) -->
-    <xyz.kalalokia.texto.editor.ExtraKeyRow
-        android:id="@+id/extraKeyRow"
+    <LinearLayout
+        android:id="@+id/keyDock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:visibility="gone" />
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <xyz.kalalokia.texto.editor.ExtraKeyRow
+            android:id="@+id/topKeyRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <xyz.kalalokia.texto.editor.ExtraKeyRow
+            android:id="@+id/quickKeyRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <xyz.kalalokia.texto.editor.ExtraKeyRow
+                android:id="@+id/extraKeyRow"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <ImageButton
+                android:id="@+id/keyTools"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/toggle_tools"
+                android:src="@drawable/ic_wrench" />
+        </LinearLayout>
+    </LinearLayout>
 
     </LinearLayout>
 

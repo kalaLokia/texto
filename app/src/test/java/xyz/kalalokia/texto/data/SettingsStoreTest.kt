@@ -14,6 +14,31 @@ class SettingsStoreTest {
         store = SettingsStore(inMemoryStorage)
     }
 
+    @Test fun upgradePreservesPopulatedAndIntentionallyEmptyLayouts() {
+        val storage = InMemorySettingsStorage()
+        val settings = SettingsStore(storage)
+        assertTrue(settings.extraKeysEnabled)
+        assertFalse(settings.secondRowEnabled)
+        assertEquals(listOf("Tab", "Ctrl", "Alt", "Undo", "Redo", "←", "↑", "↓", "→", "Home", "End", "Del"),
+            settings.keyRowKeys)
+        assertEquals(listOf("{", "}", "[", "]", "(", ")", "/", "#"), settings.topRowKeys)
+        storage.putString(SettingsStore.KEY_KEY_ROW_KEYS, "Alt,/,Ctrl,Tab")
+        settings.secondRowEnabled = true
+        settings.topRowKeys = listOf("Shift", "#")
+        settings.extraKeysEnabled = false
+        val upgraded = SettingsStore(storage)
+        assertFalse(upgraded.extraKeysEnabled)
+        assertEquals(listOf("Alt", "/", "Ctrl", "Tab"), upgraded.keyRowKeys)
+        upgraded.secondRowEnabled = false
+        assertEquals(listOf("Shift", "#"), SettingsStore(storage).topRowKeys)
+        storage.putString(SettingsStore.KEY_KEY_ROW_KEYS, "")
+        upgraded.topRowKeys = emptyList()
+        upgraded.secondRowEnabled = true
+        upgraded.extraKeysEnabled = true
+        assertEquals(emptyList<String>(), SettingsStore(storage).keyRowKeys)
+        assertEquals(emptyList<String>(), SettingsStore(storage).topRowKeys)
+    }
+
     @Test
     fun canvasSettingsAreIndependentAndPersist() {
         val storage = InMemorySettingsStorage()
@@ -117,6 +142,19 @@ class SettingsStoreTest {
         store.keyRowKeys = listOf("Tab", "Ctrl", "/", "{", "}")
         assertEquals(listOf("Tab", "Ctrl", "/", "{", "}"), store.keyRowKeys)
         assertTrue(callbackFired)
+    }
+
+    @Test
+    fun quickToolsAreIndependentAndRejectInvalidLayouts() {
+        store.keyRowKeys = emptyList()
+        store.quickTools = SettingsStore.DEFAULT_TOOLS.reversed()
+        assertEquals("Duplicate", store.quickTools.first())
+        store.quickTools = List(5) { "Move up" }
+        assertEquals(SettingsStore.DEFAULT_TOOLS, store.quickTools)
+        store.quickTools = SettingsStore.DEFAULT_TOOLS.take(4) + "Delete lines"
+        assertEquals(SettingsStore.DEFAULT_TOOLS, store.quickTools)
+        assertTrue(store.keyRowKeys.isEmpty())
+        assertFalse(SettingsStore.ALL_AVAILABLE_KEYS.any { it.startsWith("Save") })
     }
 
     @Test

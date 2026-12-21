@@ -123,8 +123,31 @@ class SettingsActivity : AppCompatActivity() {
             Category.APPEARANCE -> appearance()
             Category.EDITOR -> editor()
             Category.KEYBOARD -> group {
-                row(R.id.rowKeyRowCustomizer, R.string.extra_keys, R.string.extra_keys_summary) {
+                toggle(R.id.switchExtraKeys, R.string.extra_keys, settingsStore::extraKeysEnabled) { render() }
+                val enabled = settingsStore.extraKeysEnabled
+                toggle(R.id.switchSecondRow, R.string.second_row, settingsStore::secondRowEnabled) { render() }
+                findViewById<View>(R.id.switchSecondRow).isEnabled = enabled
+                if (settingsStore.secondRowEnabled) {
+                    row(R.id.rowTopKeyCustomizer, R.string.top_keys) {
+                        startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java)
+                            .putExtra(KeyRowCustomizerActivity.TOP_ROW, true))
+                    }.apply {
+                        isEnabled = enabled
+                        alpha = if (enabled) 1f else 0.45f
+                    }
+                }
+                row(R.id.quickTools, R.string.quickTools) {
+                    startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java)
+                        .putExtra(KeyRowCustomizerActivity.TOOLS, true))
+                }
+                row(R.id.hardwareShortcuts, R.string.hardwareShortcuts) {
+                    showShortcuts(this@SettingsActivity, palette)
+                }
+                row(R.id.rowKeyRowCustomizer, R.string.main_keys, R.string.keyboard_modifiers) {
                     startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java))
+                }.apply {
+                    isEnabled = enabled
+                    alpha = if (enabled) 1f else 0.45f
                 }
             }
             Category.TABS -> {

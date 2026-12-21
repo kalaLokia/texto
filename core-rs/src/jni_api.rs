@@ -1492,3 +1492,29 @@ pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_restoreFileStyle(
         Ok(())
     })
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_kalalokia_texto_core_NativeLib_stageTool(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    command: JString,
+    low: jint,
+    high: jint,
+    width: jint,
+) -> jintArray {
+    let Ok(command) = env.get_string(&command) else {
+        return std::ptr::null_mut();
+    };
+    let name: String = command.into();
+    let result = with_doc_write(&mut env, handle, None, |doc| {
+        Ok(crate::tools::stage(
+            doc,
+            &name,
+            low as usize,
+            high as usize,
+            width,
+        ))
+    });
+    int_array(&mut env, result.as_slice().as_flattened())
+}

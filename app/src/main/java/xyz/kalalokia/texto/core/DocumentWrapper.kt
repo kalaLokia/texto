@@ -373,6 +373,9 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     // Only a detached search snapshot owns this one-shot cancellation flag.
     internal fun cancelSearch() = NativeLib.cancelSearch(handle)
 
+    internal fun stageTool(command: String, low: Int, high: Int, width: Int): IntArray =
+        NativeLib.stageTool(handle, command, low, high, width)
+
     internal fun publishReplacement(revision: Long, prepared: DocumentWrapper): Boolean {
         checkValid()
         prepared.checkValid()

@@ -10,6 +10,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import xyz.kalalokia.texto.data.DraftStore
+import xyz.kalalokia.texto.data.SettingsStore
+import xyz.kalalokia.texto.editor.ExtraKeyRow
 import xyz.kalalokia.texto.ui.MainActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -17,15 +19,32 @@ import java.util.concurrent.TimeUnit
 class InteractionPerformanceTest {
     @Test fun noteInputAndFiveTabs() {
         val large = InstrumentationRegistry.getArguments().getString("largeFiles") == "true"
-        val store = DraftStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val twoRows = InstrumentationRegistry.getArguments().getString("twoRows") == "true"
+        val settings = SettingsStore(context)
+        val original = settings.secondRowEnabled
+        val enabled = settings.extraKeysEnabled
+        val mainLayout = settings.keyRowKeys
+        val topLayout = settings.topRowKeys
+        val store = DraftStore(context)
         store.clearAllDrafts()
         try {
+            if (twoRows) {
+                settings.keyRowKeys = SettingsStore.DEFAULT_KEY_ROW_KEYS
+                settings.topRowKeys = SettingsStore.DEFAULT_TOP_ROW
+                settings.extraKeysEnabled = true
+                settings.secondRowEnabled = true
+            }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.awaitFileTasks()
                 scenario.onActivity { activity ->
                     repeat(4) { activity.tabManager.createNewTab("Note $it") }
                     assertEquals(5, activity.tabManager.tabs.size)
                     activity.switchToEditMode()
+                }
+                if (twoRows) {
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    android.os.SystemClock.sleep(700)
                 }
                 // Time from dispatch through the first draw traversal with the expected state.
                 fun sample(action: (MainActivity) -> Unit, matches: (MainActivity) -> Boolean): Long {
@@ -61,9 +80,40 @@ class InteractionPerformanceTest {
                     val times = (1..count).map(event)
                     Log.i("InteractionBench", "$name us=${times.joinToString(",")}")
                 }
+                lateinit var main: ExtraKeyRow
+                lateinit var top: ExtraKeyRow
+                var mainKey: View? = null
+                var topKey: View? = null
+                if (twoRows) scenario.onActivity { a ->
+                    main = a.findViewById(R.id.extraKeyRow)
+                    top = a.findViewById(R.id.topKeyRow)
+                    assertTrue(main.isShown && top.isShown)
+                    mainKey = main.findViewWithTag(main.currentKeys.first())
+                    topKey = top.findViewWithTag(top.currentKeys.first())
+                }
+                if (twoRows) {
+                    fun toggle(open: Boolean) = sample({ it.findViewById<View>(R.id.keyTools).performClick() }) {
+                        it.findViewById<View>(R.id.quickKeyRow).isShown == open
+                    }
+                    Log.i("InteractionBench", "toolsFirst us=${toggle(true)}")
+                    toggle(false)
+                    measure("toolsRepeat") { toggle(true).also { toggle(false) } }
+                }
                 measure("type") { i ->
                     sample({ assertTrue(input.commitText("x", 1)) }) {
                         it.editorView.selectionManager.cursorOffset == i + 1
+                    }
+                }
+                if (twoRows) {
+                    scenario.onActivity {
+                        assertSame(mainKey, main.findViewWithTag<View>(main.currentKeys.first()))
+                        assertSame(topKey, top.findViewWithTag<View>(top.currentKeys.first()))
+                        assertTrue(main.canScrollHorizontally(1))
+                    }
+                    val step = (32 * context.resources.displayMetrics.density).toInt()
+                    measure("keyScroll") { i ->
+                        val x = if (i % 2 == 0) step else 0
+                        sample({ main.scrollTo(x, 0) }) { main.scrollX == x }
                     }
                 }
                 measure("caret") { i ->
@@ -109,6 +159,12 @@ class InteractionPerformanceTest {
                 }
             }
         } finally {
+            if (twoRows) {
+                settings.keyRowKeys = mainLayout
+                settings.topRowKeys = topLayout
+                settings.secondRowEnabled = original
+                settings.extraKeysEnabled = enabled
+            }
             store.awaitIdle()
             store.clearAllDrafts()
         }

@@ -1,4 +1,7 @@
 <resources>
+    <item type="id" name="switchExtraKeys" />
+    <item type="id" name="switchSecondRow" />
+    <item type="id" name="rowTopKeyCustomizer" />
     <item type="id" name="switchLineNumbers" />
     <item type="id" name="switchStatusBar" />
     <item type="id" name="switchWordWrap" />
@@ -42,4 +45,6 @@
     <item type="id" name="switchTrailingSpaces" />
     <item type="id" name="rowWrappedLines" />
     <item type="id" name="wrappedLinesValue" />
+    <item type="id" name="quickTools" />
+    <item type="id" name="hardwareShortcuts" />
 </resources>

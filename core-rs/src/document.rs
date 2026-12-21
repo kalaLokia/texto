@@ -319,6 +319,27 @@ impl Document {
         self.publish_buffer(expected, next, endings, mapping)
     }
 
+    pub(crate) fn stage_tool(
+        &mut self,
+        start: usize,
+        end: usize,
+        replacement: Rope,
+        map: ReplacementMap,
+        preserves_endings: bool,
+    ) -> bool {
+        let mut rope = self.rope.clone();
+        let suffix = rope.split_off(end);
+        rope.remove(start..);
+        rope.append(replacement);
+        rope.append(suffix);
+        let endings = if preserves_endings {
+            self.undo_mgr.endings
+        } else {
+            Endings::from_rope(&rope, self.undo_mgr.endings.preferred)
+        };
+        self.publish_buffer(self.revision, rope, endings, Arc::new(map))
+    }
+
     pub(crate) fn prepared_buffer(&self) -> (Rope, Endings, Arc<ReplacementMap>) {
         (
             self.rope.clone(),

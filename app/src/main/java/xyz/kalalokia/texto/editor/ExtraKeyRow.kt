@@ -4,8 +4,10 @@ import android.content.Context
 import xyz.kalalokia.texto.theme.EditorTheme
 import android.util.AttributeSet
 import android.view.Gravity
-import android.view.View
-import android.widget.Button
+import xyz.kalalokia.texto.R
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.AppCompatButton
+import androidx.core.graphics.withTranslation
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
@@ -24,189 +26,242 @@ class ExtraKeyRow @JvmOverloads constructor(
     var onKeyAction: ((KeyAction) -> Unit)? = null
     var onInsertText: ((String) -> Unit)? = null
 
-    var ctrlState: ModifierState = ModifierState.OFF
-        private set
-    var altState: ModifierState = ModifierState.OFF
-        private set
+    private class Modifiers {
+        val states = mutableMapOf("Ctrl" to ModifierState.OFF, "Alt" to ModifierState.OFF, "Shift" to ModifierState.OFF)
+        var lastKey = ""
+        var lastTap = 0L
+        val rows = mutableListOf<ExtraKeyRow>()
+
+        fun update(key: String, state: ModifierState) {
+            if (states[key] == state) return
+            states[key] = state
+            rows.forEach { row -> row.buttons[key]?.let { row.styleKey(it, state) } }
+        }
+    }
+
+    private var modifiers = Modifiers().also { it.rows.add(this) }
+    internal var preview = false
+    private val buttons = mutableMapOf<String, KeyButton>()
+
+    // Overlay the lock so toggling a modifier never shifts neighboring keys.
+    private inner class KeyButton(context: Context) : AppCompatButton(context, null, android.R.attr.buttonStyleSmall) {
+        var lock: android.graphics.drawable.Drawable? = null
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            lock?.let { icon ->
+                canvas.withTranslation((width - dp(13)).toFloat(), dp(2).toFloat()) { icon.draw(this) }
+            }
+        }
+    }
+    val ctrlState get() = modifiers.states.getValue("Ctrl")
+    val altState get() = modifiers.states.getValue("Alt")
+    val shiftState get() = modifiers.states.getValue("Shift")
+
+    internal fun bindTo(main: ExtraKeyRow) {
+        modifiers.rows.remove(this)
+        modifiers = main.modifiers
+        modifiers.rows.add(this)
+        onKeyAction = { main.onKeyAction?.invoke(it) }
+        onInsertText = { main.onInsertText?.invoke(it) }
+    }
 
     private val container = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dpToPx(4), dpToPx(2), dpToPx(4), dpToPx(2))
+        setPadding(dp(4), dp(2), 0, dp(2))
     }
-
-    private var btnCtrl: Button? = null
-    private var btnAlt: Button? = null
 
     var currentKeys: List<String> = emptyList()
         private set
 
-    enum class KeyAction {
-        TAB,
-        ARROW_LEFT,
-        ARROW_RIGHT,
-        ARROW_UP,
-        ARROW_DOWN,
-        HOME,
-        END,
-        FORWARD_DELETE,
-        PAGE_UP,
-        PAGE_DOWN,
-        UNDO,
-        REDO,
-        FIND
+    enum class KeyAction(val label: String, val icon: Int = 0) {
+        TAB("Tab", R.drawable.ic_tab_key),
+        ARROW_LEFT("←"), ARROW_RIGHT("→"), ARROW_UP("↑"), ARROW_DOWN("↓"),
+        HOME("Home"), END("End"), FORWARD_DELETE("Del"), PAGE_UP("PgUp"), PAGE_DOWN("PgDn"),
+        UNDO("Undo", R.drawable.ic_undo), REDO("Redo", R.drawable.ic_redo), FIND("Find", R.drawable.ic_find),
+        INDENT("Indent", R.drawable.ic_indent), OUTDENT("Outdent", R.drawable.ic_outdent),
+        SELECT_LINE("Select line", R.drawable.ic_select_line), COPY("Copy", R.drawable.ic_copy_value),
+        PASTE("Paste", R.drawable.ic_paste),
+        REPLACE("Replace"), GOTO("Go to line"), READER("Markdown Reader"), WRAP("Toggle word wrap"),
+        BOOKMARK("Toggle bookmark"), PREVIOUS("Previous tab"), NEXT("Next tab"), MANAGER("Tab manager"),
+        UP("Move up", R.drawable.ic_move_up), DOWN("Move down", R.drawable.ic_move_down),
+        DUPLICATE("Duplicate", R.drawable.ic_duplicate), MORE("More", R.drawable.ic_more_tools),
+        COPY_LINES("Copy lines", R.drawable.ic_copy_value), ABOVE("Insert above", R.drawable.ic_above),
+        BELOW("Insert below", R.drawable.ic_below), JOIN("Join lines", R.drawable.ic_join),
+        COMMENT("Toggle comment", R.drawable.ic_comment), TRIM("Trim line ends", R.drawable.ic_trim),
+        CASE("Change case", R.drawable.ic_case), SORT("Sort lines", R.drawable.ic_sort),
+        UNIQUE("Remove duplicates", R.drawable.ic_unique), CONVERT("Tabs and spaces", R.drawable.ic_spaces),
+        DELETE("Delete lines", R.drawable.ic_delete_lines)
     }
 
-    private var lastCtrlClickTime = 0L
-    private var lastAltClickTime = 0L
-    val doubleTapTimeoutMs = 500L
-
     private var palette = EditorTheme.DARK
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var dragging = false
+
+    init {
+        isHorizontalScrollBarEnabled = false
+        isHorizontalFadingEdgeEnabled = true
+        setFadingEdgeLength(dp(14))
+        setBackgroundColor(palette.surface)
+        addView(container, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        configureKeys(xyz.kalalokia.texto.data.SettingsStore.DEFAULT_KEY_ROW_KEYS)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                dragging = false
+            }
+            android.view.MotionEvent.ACTION_MOVE -> if (!dragging && kotlin.math.abs(event.x - downX) > slop) {
+                dragging = true
+                // Also suppress the tap on short rows that cannot scroll.
+                container.cancelPendingInputEvents()
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+        val intercepted = super.onInterceptTouchEvent(event)
+        return intercepted || (dragging && event.actionMasked == android.view.MotionEvent.ACTION_MOVE)
+    }
 
     fun applyPalette(value: EditorTheme) {
         palette = value
         setBackgroundColor(value.surface)
-        for (index in 0 until container.childCount) {
-            styleKey(container.getChildAt(index) as Button, ModifierState.OFF)
-        }
-        updateModifierButtonStyles()
-    }
-
-    init {
-        isHorizontalScrollBarEnabled = false
-        setBackgroundColor(palette.surface)
-        addView(
-            container,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-        )
-        configureKeys(xyz.kalalokia.texto.data.SettingsStore.DEFAULT_KEY_ROW_KEYS)
+        buttons.forEach { (key, button) -> styleKey(button, state(key)) }
     }
 
     fun configureKeys(keys: List<String>) {
-        currentKeys = keys
+        if (keys == currentKeys) return
+        currentKeys = keys.toList()
         container.removeAllViews()
-        btnCtrl = null
-        btnAlt = null
-
+        buttons.clear()
         for (key in keys) {
-            when (key) {
-                "Tab" -> addKeyButton("Tab") { onKeyAction?.invoke(KeyAction.TAB) }
-                "Ctrl" -> {
-                    btnCtrl = addKeyButton("Ctrl") {
-                        handleCtrlClick()
+            val action = KeyAction.entries.firstOrNull { it.label == key }
+            val icon = if (key == "Shift") R.drawable.ic_shift else action?.icon ?: 0
+            val button = KeyButton(context).apply {
+                tag = key
+                text = if (icon == 0) key else ""
+                textSize = if (key in listOf("←", "↑", "↓", "→")) 19f else 13f
+                isAllCaps = false
+                isSingleLine = true
+                minHeight = 0
+                minimumHeight = 0
+                minWidth = dp(44)
+                minimumWidth = dp(44)
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = false
+                setPadding(dp(8), 0, dp(8), 0)
+                tooltipText = name(key)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply {
+                    marginEnd = dp(4)
+                }
+                setOnClickListener {
+                    if (preview) return@setOnClickListener
+                    when {
+                        key in modifiers.states -> tapModifier(key)
+                        action != null -> onKeyAction?.invoke(action)
+                        else -> onInsertText?.invoke(key)
                     }
                 }
-                "Alt" -> {
-                    btnAlt = addKeyButton("Alt") {
-                        handleAltClick()
-                    }
-                }
-                "←" -> addKeyButton("←") { onKeyAction?.invoke(KeyAction.ARROW_LEFT) }
-                "↑" -> addKeyButton("↑") { onKeyAction?.invoke(KeyAction.ARROW_UP) }
-                "↓" -> addKeyButton("↓") { onKeyAction?.invoke(KeyAction.ARROW_DOWN) }
-                "→" -> addKeyButton("→") { onKeyAction?.invoke(KeyAction.ARROW_RIGHT) }
-                "Home" -> addKeyButton("Home") { onKeyAction?.invoke(KeyAction.HOME) }
-                "End" -> addKeyButton("End") { onKeyAction?.invoke(KeyAction.END) }
-                "Del" -> addKeyButton("Del") { onKeyAction?.invoke(KeyAction.FORWARD_DELETE) }
-                "PgUp" -> addKeyButton("PgUp") { onKeyAction?.invoke(KeyAction.PAGE_UP) }
-                "PgDn" -> addKeyButton("PgDn") { onKeyAction?.invoke(KeyAction.PAGE_DOWN) }
-                "Undo" -> addKeyButton("Undo") { onKeyAction?.invoke(KeyAction.UNDO) }
-                "Redo" -> addKeyButton("Redo") { onKeyAction?.invoke(KeyAction.REDO) }
-                "Find" -> addKeyButton("Find") { onKeyAction?.invoke(KeyAction.FIND) }
-                else -> {
-                    // Symbol or custom key
-                    addKeyButton(key) { onInsertText?.invoke(key) }
+                setOnFocusChangeListener { v, focused ->
+                    styleKey(this, state(key))
+                    if (focused) v.requestRectangleOnScreen(android.graphics.Rect(0, 0, v.width, v.height))
                 }
             }
+            buttons[key] = button
+            styleKey(button, state(key))
+            container.addView(button)
         }
-        updateModifierButtonStyles()
     }
 
-    private fun addKeyButton(label: String, onClick: (View) -> Unit): Button {
-        val btn = Button(context, null, android.R.attr.buttonStyleSmall).apply {
-            text = label
-            textSize = 12f
-            isAllCaps = false
-            styleKey(this, ModifierState.OFF)
-            minHeight = 0
-            minimumHeight = dpToPx(36)
-            setPadding(dpToPx(10), 0, dpToPx(10), 0)
-            isFocusable = false
-            isFocusableInTouchMode = false
-
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dpToPx(36)
-            ).apply {
-                marginEnd = dpToPx(4)
-            }
-            layoutParams = lp
-
-            setOnClickListener(onClick)
-        }
-        container.addView(btn)
-        return btn
+    private fun name(key: String) = when (key) {
+        "←" -> "Left"
+        "→" -> "Right"
+        "↑" -> "Up"
+        "↓" -> "Down"
+        "PgUp" -> "Page up"
+        "PgDn" -> "Page down"
+        "Del" -> "Delete forward"
+        else -> key
     }
 
-    private fun handleCtrlClick() {
+    private fun state(key: String) = modifiers.states[key] ?: ModifierState.OFF
+
+    private fun tapModifier(key: String) {
         val now = android.os.SystemClock.uptimeMillis()
-        ctrlState = when {
-            ctrlState == ModifierState.OFF -> ModifierState.ONCE
-            ctrlState == ModifierState.ONCE && (now - lastCtrlClickTime <= doubleTapTimeoutMs) -> ModifierState.LOCKED
+        val next = when {
+            state(key) == ModifierState.OFF -> ModifierState.ONCE
+            state(key) == ModifierState.ONCE && modifiers.lastKey == key &&
+                now - modifiers.lastTap <= 500L -> ModifierState.LOCKED
             else -> ModifierState.OFF
         }
-        lastCtrlClickTime = now
-        updateModifierButtonStyles()
+        modifiers.lastKey = key
+        modifiers.lastTap = now
+        modifiers.update(key, next)
     }
 
-    private fun handleAltClick() {
-        val now = android.os.SystemClock.uptimeMillis()
-        altState = when {
-            altState == ModifierState.OFF -> ModifierState.ONCE
-            altState == ModifierState.ONCE && (now - lastAltClickTime <= doubleTapTimeoutMs) -> ModifierState.LOCKED
-            else -> ModifierState.OFF
-        }
-        lastAltClickTime = now
-        updateModifierButtonStyles()
-    }
-
-    private fun updateModifierButtonStyles() {
-        btnCtrl?.let { styleKey(it, ctrlState) }
-        btnAlt?.let { styleKey(it, altState) }
-    }
-
-    private fun styleKey(button: Button, state: ModifierState) {
+    private fun styleKey(button: KeyButton, state: ModifierState) {
+        val key = button.tag as String
         val active = state != ModifierState.OFF
-        button.setBackgroundColor(if (active) palette.accent else palette.surfacePopup)
-        button.setTextColor(if (active) palette.onAccent else palette.textPrimary)
-        button.paint.isUnderlineText = state == ModifierState.LOCKED
+        val tint = if (active) palette.onAccent else palette.textPrimary
+        val shape = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(9).toFloat()
+            setColor(if (active) palette.accent else palette.surfacePopup)
+            if (button.isFocused) setStroke(dp(2), if (active) tint else palette.accent)
+        }
+        button.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33888888), shape, null)
+        button.setTextColor(tint)
+        button.isSelected = active
+        button.contentDescription = name(key) + when (state) {
+            ModifierState.OFF -> ""
+            ModifierState.ONCE -> ", active"
+            ModifierState.LOCKED -> ", locked"
+        }
+        val icon = if (key == "Shift") R.drawable.ic_shift else KeyAction.entries.firstOrNull { it.label == key }?.icon ?: 0
+        fun drawable(id: Int, size: Int) = AppCompatResources.getDrawable(context, id)!!.mutate().apply {
+            setTint(tint)
+            setBounds(0, 0, dp(size), dp(size))
+        }
+        button.lock = if (state == ModifierState.LOCKED) drawable(R.drawable.ic_lock, 11) else null
+        if (icon != 0) {
+            button.setPadding(dp(11), 0, dp(11), 0)
+            button.setCompoundDrawables(drawable(icon, 22), null, null, null)
+        }
         button.invalidate()
     }
 
-    fun setCtrlState(state: ModifierState) {
-        ctrlState = state
-        updateModifierButtonStyles()
+    internal fun available(key: String, enabled: Boolean) {
+        val button = buttons[key] ?: return
+        if (button.isEnabled == enabled) return
+        button.isEnabled = enabled
+        button.alpha = if (enabled) 1f else 0.38f
     }
 
-    fun setAltState(state: ModifierState) {
-        altState = state
-        updateModifierButtonStyles()
-    }
-
-    fun isCtrlActive(): Boolean = ctrlState != ModifierState.OFF
-    fun isAltActive(): Boolean = altState != ModifierState.OFF
+    fun setCtrlState(state: ModifierState) = modifiers.update("Ctrl", state)
+    fun setAltState(state: ModifierState) = modifiers.update("Alt", state)
+    fun isCtrlActive() = ctrlState != ModifierState.OFF
+    fun isAltActive() = altState != ModifierState.OFF
+    fun isShiftActive() = shiftState != ModifierState.OFF
 
     fun consumeModifiersAfterKey() {
-        if (ctrlState == ModifierState.ONCE) {
-            ctrlState = ModifierState.OFF
+        if (modifiers.lastKey.isEmpty() && ctrlState != ModifierState.ONCE && altState != ModifierState.ONCE &&
+            shiftState != ModifierState.ONCE) return
+        modifiers.lastKey = ""
+        modifiers.states.forEach { (key, state) ->
+            if (state == ModifierState.ONCE) modifiers.update(key, ModifierState.OFF)
         }
-        if (altState == ModifierState.ONCE) {
-            altState = ModifierState.OFF
-        }
-        updateModifierButtonStyles()
     }
 
-    private fun dpToPx(dp: Int): Int {
-        return (dp * resources.displayMetrics.density).toInt()
+    internal fun clearModifiers() {
+        modifiers.states.keys.forEach { modifiers.update(it, ModifierState.OFF) }
     }
+
+    private fun dp(dp: Int) = (dp * resources.displayMetrics.density).toInt()
 }

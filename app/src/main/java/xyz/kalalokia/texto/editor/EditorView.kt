@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
+import androidx.core.graphics.withClip
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
@@ -90,6 +93,7 @@ class EditorView @JvmOverloads constructor(
     var onShowTipListener: ((String) -> Unit)? = null
 
     fun isCtrlModifierActive(): Boolean = extraKeyRow?.isCtrlActive() == true
+    fun isShiftModifierActive(): Boolean = extraKeyRow?.isShiftActive() == true
     fun isAltModifierActive(): Boolean = extraKeyRow?.isAltActive() == true
     fun consumeModifiers() {
         extraKeyRow?.consumeModifiersAfterKey()
@@ -310,7 +314,9 @@ class EditorView @JvmOverloads constructor(
                     return true
                 }
                 'z' -> {
-                    if (undo()) {
+                    if (isShiftModifierActive()) {
+                        if (redo()) showTip("Redo")
+                    } else if (undo()) {
                         showTip("Undo")
                     }
                     consumeModifiers()
@@ -370,8 +376,7 @@ class EditorView @JvmOverloads constructor(
     var onDocumentModifiedListener: (() -> Unit)? = null
     var onFindRequestListener: ((String) -> Unit)? = null
 
-    private enum class DragMode { NONE, SELECTION, START_HANDLE, END_HANDLE }
-    private var activeDragMode = DragMode.NONE
+    internal val selectionDrag = SelectionDrag(this)
     internal var actionMode: ActionMode? = null
 
     // Gutter touch & drag tracking (Spec Section 18)
@@ -463,18 +468,23 @@ class EditorView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         navigation.reset()
+        selectionDrag.finish(false)
         cancelGutterHold()
         cancelResize()
         resizeWorker?.close()
         resizeWorker = null
         syntax?.close()
         syntax = null
+        pendingTapGeneration = null
         super.onDetachedFromWindow()
     }
 
     var document: DocumentWrapper? = null
         set(value) {
+            preferredColumn = null
+            pendingTapGeneration = null
             navigation.reset()
+            selectionDrag.finish(false)
             cancelGutterHold()
             invalidateInputSession()
             publishedWindow = null
@@ -779,7 +789,10 @@ class EditorView @JvmOverloads constructor(
     }
 
     internal fun restartInputIfEditable() {
-        if (isFocused && canEdit) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+        if (isFocused && canEdit) {
+            invalidateInputSession()
+            context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+        }
     }
 
     fun setScrollOffsets(x: Float, y: Float) {
@@ -899,6 +912,7 @@ class EditorView @JvmOverloads constructor(
         }
     })
 
+    private var pendingTapGeneration: Long? = null
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             if (!scroller.isFinished) {
@@ -931,12 +945,23 @@ class EditorView @JvmOverloads constructor(
                 hideSelectionActionMode()
             }
 
-            if (isEditable) {
-                showKeyboard()
+            if (canEdit) {
+                // A second tap selects a word. Wait for confirmation before
+                // opening a hidden keyboard where text can be selected.
+                if (doc.getUtf16Length() == 0) showKeyboard()
+                else pendingTapGeneration = doc.generation
                 startCursorBlink()
             }
             notifySelectionChanged()
             invalidate()
+            return true
+        }
+
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            val generation = pendingTapGeneration ?: return false
+            pendingTapGeneration = null
+            if (generation == validDocument?.generation && canEdit && isFocused &&
+                !selectionManager.hasSelection) showKeyboard()
             return true
         }
 
@@ -961,10 +986,10 @@ class EditorView @JvmOverloads constructor(
             val tapX = e.x - textStartX + scrollXOffset
             val offset = findOffsetAtTouch(tapX, tapY)
 
-            val (wStart, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = true)
+            val (wStart, wEnd) = selectionWord(doc, offset)
             if (wStart < wEnd) {
                 selectionManager.setSelection(wStart, wEnd, doc.getUtf16Length())
-                activeDragMode = DragMode.SELECTION
+                selectionDrag.longPress(e, wStart, wEnd)
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 showSelectionActionMode()
             } else {
@@ -1062,6 +1087,7 @@ class EditorView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        selectionDrag.finish(false)
         navigation.cancel()
         val anchor = pendingViewport ?: if (oldw > 0 && w != oldw) viewportAnchor() else null
         if (wordWrap && w != oldw) recomputeWrapLayout()
@@ -1109,14 +1135,17 @@ class EditorView @JvmOverloads constructor(
     private var pinching = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) pinching = false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            pinching = false
+            pendingTapGeneration = null
+        }
         var handled = scaleDetector.onTouchEvent(event)
         if (!pinching && (event.pointerCount > 1 || scaleDetector.isInProgress)) {
             navigation.cancel()
             pinching = true
             tapCount = 0
             cancelGutterHold()
-            activeDragMode = DragMode.NONE
+            selectionDrag.finish(false)
             val cancel = MotionEvent.obtain(event)
             cancel.action = MotionEvent.ACTION_CANCEL
             gestureDetector.onTouchEvent(cancel)
@@ -1129,6 +1158,7 @@ class EditorView @JvmOverloads constructor(
             return true
         }
 
+        if (selectionDrag.touch(event)) return true
         if (navigation.touch(event)) return true
         val doc = document
         val inGutter = showLineNumbers && gutterRenderer.gutterWidth > 0f && event.x <= gutterRenderer.gutterWidth && doc != null
@@ -1158,33 +1188,11 @@ class EditorView @JvmOverloads constructor(
 
                 val now = System.currentTimeMillis()
                 val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
-                val isMultiTap = (now - lastTapTime <= doubleTapTimeout)
-
-                if (doc != null && selectionManager.hasSelection && !isMultiTap) {
-                    val textStartX = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp) - scrollXOffset
-                    val handleRadius = dpToPx(16f)
-
-                    val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
-                    val sX = textStartX + sXRel
-                    val sY = sYRel - scrollYOffset + lineHeight
-
-                    val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
-                    val eX = textStartX + eXRel
-                    val eY = eYRel - scrollYOffset + lineHeight
-
-                    val distStart = hypot((event.x - sX).toDouble(), (event.y - (sY + handleRadius)).toDouble())
-                    val distEnd = hypot((event.x - eX).toDouble(), (event.y - (eY + handleRadius)).toDouble())
-
-                    val hitRadius = dpToPx(32f)
-                    if (distStart <= hitRadius) {
-                        activeDragMode = DragMode.START_HANDLE
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        return true
-                    } else if (distEnd <= hitRadius) {
-                        activeDragMode = DragMode.END_HANDLE
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        return true
-                    }
+                val repeatTap = now - lastTapTime <= doubleTapTimeout &&
+                    hypot(event.x - lastTapX, event.y - lastTapY) <= dpToPx(24f)
+                if (!repeatTap && selectionDrag.down(event)) {
+                    tapCount = 0
+                    return true
                 }
                 if (doc != null) navigation.down(event)
             }
@@ -1222,24 +1230,6 @@ class EditorView @JvmOverloads constructor(
                     return true
                 }
 
-                if (doc != null && activeDragMode != DragMode.NONE) {
-                    val touchY = event.y + scrollYOffset
-                    val touchX = event.x - (gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)) + scrollXOffset
-                    val newOffset = findOffsetAtTouch(touchX, touchY)
-
-                    when (activeDragMode) {
-                        DragMode.START_HANDLE -> {
-                            selectionManager.setSelection(newOffset, selectionManager.end, doc.getUtf16Length())
-                        }
-                        DragMode.END_HANDLE, DragMode.SELECTION -> {
-                            selectionManager.setSelection(selectionManager.start, newOffset, doc.getUtf16Length())
-                        }
-                        DragMode.NONE -> {}
-                    }
-                    notifySelectionChanged()
-                    invalidate()
-                    return true
-                }
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1265,15 +1255,6 @@ class EditorView @JvmOverloads constructor(
                         }
                     }
                     notifySelectionChanged()
-                    invalidate()
-                    return true
-                }
-
-                if (activeDragMode != DragMode.NONE) {
-                    activeDragMode = DragMode.NONE
-                    if (selectionManager.hasSelection) {
-                        showSelectionActionMode()
-                    }
                     invalidate()
                     return true
                 }
@@ -1393,7 +1374,8 @@ class EditorView @JvmOverloads constructor(
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!canEdit) return null
-        invalidateInputSession()
+        // Android may create multiple candidates on focus gain and bind an earlier
+        // one. Only a binding change or explicit restart retires the whole session.
         outAttrs.initialSelStart = selectionManager.start
         outAttrs.initialSelEnd = selectionManager.end
 
@@ -1413,7 +1395,12 @@ class EditorView @JvmOverloads constructor(
         return ic
     }
 
-    fun onComposingRegionChanged(start: Int, end: Int) {
+    internal fun connectionClosed(connection: InputConnectionImpl) {
+        if (currentInputConnection === connection) currentInputConnection = null
+    }
+
+    internal fun onComposingRegionChanged(connection: InputConnectionImpl) {
+        currentInputConnection = connection
         notifySelectionChanged()
         invalidate()
     }
@@ -1469,6 +1456,7 @@ class EditorView @JvmOverloads constructor(
         val revision = validDocument?.getRevision() ?: -1L
         val changed = revision != notifiedRevision
         if (changed) {
+            selectionDrag.finish(false)
             navigation.onRevisionChanged()
             notifiedRevision = revision
             val lines = validDocument?.getLineCount() ?: 1
@@ -1487,7 +1475,8 @@ class EditorView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun notifySelectionChanged() {
+    internal fun notifySelectionChanged() {
+        preferredColumn = null
         val doc = document ?: return
         val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
         onSelectionChangedListener?.invoke(line, col, selectionManager.length)
@@ -1569,9 +1558,14 @@ class EditorView @JvmOverloads constructor(
         return Pair(lineStartOffset + startCol, lineStartOffset + endCol)
     }
 
+    private fun selectionWord(doc: DocumentWrapper, offset: Int): Pair<Int, Int> {
+        val (start, end) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = true)
+        return characterBoundary(doc, start, false) to characterBoundary(doc, end, true)
+    }
+
     fun selectWordAt(offset: Int) {
         val doc = document ?: return
-        val (wStart, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = true)
+        val (wStart, wEnd) = selectionWord(doc, offset)
         if (wStart < wEnd) {
             selectionManager.setSelection(wStart, wEnd, doc.getUtf16Length())
             notifySelectionChanged()
@@ -1727,7 +1721,7 @@ class EditorView @JvmOverloads constructor(
                     val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
                     val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
                     val topY = sYRel - scrollYOffset
-                    val bottomY = eYRel - scrollYOffset + lineHeight
+                    val bottomY = eYRel - scrollYOffset + lineHeight + dpToPx(18f)
                     val leftX = (textStartX + sXRel).coerceIn(0f, width.toFloat())
                     val rightX = (textStartX + eXRel).coerceIn(0f, width.toFloat())
                     val rectLeft = min(leftX, rightX)
@@ -1765,41 +1759,45 @@ class EditorView @JvmOverloads constructor(
         }
     }
 
+    internal var onEditorShortcut: ((KeyEvent) -> Boolean)? = null
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        // Some IMEs request a show on the modifier down alone. Android includes
+        // held modifiers in each subsequent event even when we consume that down.
+        if (isFocused && ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == false) {
+            if (event.action == KeyEvent.ACTION_DOWN && onEditorShortcut?.invoke(event) == true) return true
+            when (keyCode) {
+                KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+                KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+                KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> return true
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END,
+                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN ->
+                    return event.action == KeyEvent.ACTION_UP ||
+                        (event.action == KeyEvent.ACTION_DOWN &&
+                            moveByEvent(keyCode, event))
+            }
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
+
+    private fun moveByEvent(keyCode: Int, event: KeyEvent): Boolean {
+        val moved = moveByKey(keyCode, event.isCtrlPressed || isCtrlModifierActive(),
+            event.isAltPressed || isAltModifierActive(), event.isShiftPressed || isShiftModifierActive())
+        if (moved) consumeModifiers()
+        return moved
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (event.isCtrlPressed && keyCode == KeyEvent.KEYCODE_L) {
             selectLine()
             return true
         }
-        val isShift = event.isShiftPressed
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (event.isAltPressed) {
-                    moveCursorWordLeft()
-                } else if (event.isCtrlPressed) {
-                    moveCursorHome()
-                } else {
-                    moveCursorLeft(expandSelection = isShift)
-                }
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (event.isAltPressed) {
-                    moveCursorWordRight()
-                } else if (event.isCtrlPressed) {
-                    moveCursorEnd()
-                } else {
-                    moveCursorRight(expandSelection = isShift)
-                }
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                moveCursorUp(expandSelection = isShift)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                moveCursorDown(expandSelection = isShift)
-                return true
-            }
+        if (moveByEvent(keyCode, event)) return true
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && selectionManager.hasSelection) {
+            moveTo(selectionManager.end, false)
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -1809,7 +1807,7 @@ class EditorView @JvmOverloads constructor(
         actionMode = null
     }
 
-    private fun copyToClipboard(text: String) {
+    internal fun copyToClipboard(text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = ClipData.newPlainText("text", text)
         clipboard?.setPrimaryClip(clip)
@@ -2129,27 +2127,6 @@ class EditorView @JvmOverloads constructor(
                 }
             }
 
-            // Draw selection handles
-            if (selectionManager.hasSelection) {
-                val (sLine, sCol) = doc.offsetToLineCol(selectionManager.minOffset)
-                val (eLine, eCol) = doc.offsetToLineCol(selectionManager.maxOffset)
-                val handleRadius = dpToPx(7f)
-
-                if (sLine in firstVisible..lastVisible) {
-                    val sX = textStartX + (sCol * charWidth)
-                    val sY = (sLine * lineHeight) - scrollYOffset + lineHeight
-                    canvas.drawLine(sX, sY - lineHeight, sX, sY, cursorPaint)
-                    canvas.drawCircle(sX, sY + handleRadius, handleRadius, selectionHandlePaint)
-                }
-
-                if (eLine in firstVisible..lastVisible) {
-                    val eX = textStartX + (eCol * charWidth)
-                    val eY = (eLine * lineHeight) - scrollYOffset + lineHeight
-                    canvas.drawLine(eX, eY - lineHeight, eX, eY, cursorPaint)
-                    canvas.drawCircle(eX, eY + handleRadius, handleRadius, selectionHandlePaint)
-                }
-            }
-
             canvas.restore()
         } else {
             // --- WORD WRAP MODE ---
@@ -2363,32 +2340,16 @@ class EditorView @JvmOverloads constructor(
                 }
             }
 
-            // Draw selection handles in wrap mode
-            if (selectionManager.hasSelection) {
-                val handleRadius = dpToPx(7f)
-                val (sXRel, sYRel) = getCoordinatesForOffset(selectionManager.minOffset)
-                val sRow = (sYRel / lineHeight).toInt()
-                if (sRow in firstVisualRow..lastVisualRow) {
-                    val sX = textStartX + sXRel
-                    val sY = sYRel - scrollYOffset + lineHeight
-                    canvas.drawLine(sX, sY - lineHeight, sX, sY, cursorPaint)
-                    canvas.drawCircle(sX, sY + handleRadius, handleRadius, selectionHandlePaint)
-                }
-
-                val (eXRel, eYRel) = getCoordinatesForOffset(selectionManager.maxOffset)
-                val eRow = (eYRel / lineHeight).toInt()
-                if (eRow in firstVisualRow..lastVisualRow) {
-                    val eX = textStartX + eXRel
-                    val eY = eYRel - scrollYOffset + lineHeight
-                    canvas.drawLine(eX, eY - lineHeight, eX, eY, cursorPaint)
-                    canvas.drawCircle(eX, eY + handleRadius, handleRadius, selectionHandlePaint)
-                }
-            }
-
             canvas.restore()
+        }
+        if (selectionManager.hasSelection) {
+            canvas.withClip(gutterRenderer.gutterWidth, 0f, width.toFloat(), height.toFloat()) {
+                selectionDrag.drawHandles(this, cursorPaint, selectionHandlePaint)
+            }
         }
         bookmarkRenderer.draw(canvas, this, doc.bookmarks())
         navigation.draw(canvas, wrapLayout?.totalVisualRows ?: totalLines)
+        if (selectionDrag.magnifying) drawMagnifier(canvas, doc)
         jumpPreview?.let { offset ->
             val (x, y) = getCoordinatesForOffset(offset)
             val left = gutterRenderer.gutterWidth + dpToPx(textPaddingLeftDp)
@@ -2402,6 +2363,34 @@ class EditorView @JvmOverloads constructor(
             canvas.drawRect(gutterRenderer.gutterWidth, top, width.toFloat(), top + lineHeight, jumpHighlight)
             canvas.drawLine(marker, top, marker, top + lineHeight, cursorPaint)
             canvas.restore()
+        }
+    }
+
+    // Render a bounded, enlarged excerpt in the editor on every supported API.
+    // The caret stays at the actual snapped boundary, including on wrapped lines.
+    private fun drawMagnifier(canvas: Canvas, doc: DocumentWrapper) {
+        val (cx, cy) = selectionDrag.center(selectionManager.end)
+        val (line, column) = doc.offsetToLineCol(selectionManager.end)
+        val window = doc.lineWindows(line, 1, max(0, column - 24), 48)
+        val text = window.text[0]
+        val w = min(width.toFloat(), dpToPx(156f))
+        val h = min(height.toFloat(), lineHeight * 1.7f + dpToPx(10f))
+        val x = (cx - w / 2).coerceIn(0f, width - w)
+        val above = cy - lineHeight - dpToPx(26f) - h
+        val y = if (above >= 0f) above else (cy + dpToPx(36f)).coerceIn(0f, height - h)
+        val r = dpToPx(12f)
+        canvas.drawRoundRect(x, y, x + w, y + h, r, r, selectionHandlePaint)
+        val inset = dpToPx(1f)
+        canvas.drawRoundRect(x + inset, y + inset, x + w - inset, y + h - inset, r, r, backgroundPaint)
+        canvas.withClip(x + r, y + inset, x + w - r, y + h - inset) {
+            canvas.translate(x + w / 2, y + h / 2)
+            canvas.scale(1.6f, 1.6f)
+            val half = lineHeight / 2
+            val delta = (selectionManager.start - selectionManager.end) * charWidth
+            canvas.drawRect(min(delta, 0f), -half, max(delta, 0f), half, selectionPaint)
+            drawColumns(canvas, text, 0, text.length, (window.origin(0) - column) * charWidth,
+                textBaselineOffset - half, textPaint)
+            canvas.drawLine(0f, -half, 0f, half, cursorPaint)
         }
     }
 
@@ -2435,6 +2424,10 @@ class EditorView @JvmOverloads constructor(
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (!gainFocus) {
+            pendingTapGeneration = null
+            selectionDrag.finish(false)
+        }
         if (gainFocus && isEditable) {
             startCursorBlink()
         } else {
@@ -2563,124 +2556,102 @@ class EditorView @JvmOverloads constructor(
         onTextOrSelectionChanged()
     }
 
-    fun moveCursorLeft(expandSelection: Boolean = false) {
-        val doc = document ?: return
-        val total = doc.getUtf16Length()
-        if (expandSelection) {
-            val newEnd = (selectionManager.end - 1).coerceAtLeast(0)
-            selectionManager.setSelection(selectionManager.start, newEnd, total)
-            if (selectionManager.hasSelection) showSelectionActionMode()
-        } else {
-            selectionManager.moveCursorLeft(total)
+    internal fun moveByKey(key: Int, ctrl: Boolean, alt: Boolean, shift: Boolean): Boolean {
+        val doc = validDocument ?: return false
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
+                moveHorizontal(key == KeyEvent.KEYCODE_DPAD_RIGHT, ctrl || alt, shift)
+            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> {
+                val end = key == KeyEvent.KEYCODE_MOVE_END
+                val target = if (ctrl) {
+                    if (end) doc.getUtf16Length() else 0
+                } else {
+                    val line = doc.offsetToLineCol(selectionManager.end).first
+                    doc.lineColToOffset(line, if (end) Int.MAX_VALUE else 0)
+                }
+                moveTo(target, shift)
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> moveCursorUp(shift)
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveCursorDown(shift)
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                val rows = (height / lineHeight).toInt().coerceAtLeast(1)
+                moveVertical(if (key == KeyEvent.KEYCODE_PAGE_UP) -rows else rows, shift)
+            }
+            else -> return false
         }
+        return true
+    }
+
+    private fun moveTo(target: Int, extend: Boolean) {
+        val total = validDocument?.getUtf16Length() ?: return
+        selectionManager.setSelection(if (extend) selectionManager.start else target, target, total)
+        if (selectionManager.hasSelection) showSelectionActionMode() else hideSelectionActionMode()
         onTextOrSelectionChanged()
     }
 
-    fun moveCursorRight(expandSelection: Boolean = false) {
-        val doc = document ?: return
-        val total = doc.getUtf16Length()
-        if (expandSelection) {
-            val newEnd = (selectionManager.end + 1).coerceAtMost(total)
-            selectionManager.setSelection(selectionManager.start, newEnd, total)
-            if (selectionManager.hasSelection) showSelectionActionMode()
-        } else {
-            selectionManager.moveCursorRight(total)
+    fun moveCursorLeft(expandSelection: Boolean = false) = moveHorizontal(false, false, expandSelection)
+    fun moveCursorRight(expandSelection: Boolean = false) = moveHorizontal(true, false, expandSelection)
+    fun moveCursorWordLeft() = moveHorizontal(false, true, false)
+    fun moveCursorWordRight() = moveHorizontal(true, true, false)
+
+    private fun moveHorizontal(right: Boolean, word: Boolean, extend: Boolean) {
+        val doc = validDocument ?: return
+        val offset = selectionManager.end
+        if (!extend && !word && selectionManager.hasSelection) {
+            moveTo(if (right) selectionManager.maxOffset else selectionManager.minOffset, false)
+            return
         }
-        onTextOrSelectionChanged()
-    }
-
-    fun moveCursorUp(expandSelection: Boolean = false) {
-        val doc = document ?: return
-        val total = doc.getUtf16Length()
-        if (wordWrap && wrapLayout != null) {
-            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-            val maxCols = wrapLayout!!.maxCols
-            val subRow = col / maxCols
-            val curVisualRow = wrapLayout!!.getVisualRowForLogicalLine(line, subRow)
-            if (curVisualRow > 0) {
-                val targetVisualRow = curVisualRow - 1
-                val (targetLine, targetSubRow) = wrapLayout!!.getLogicalLineForVisualRow(targetVisualRow)
-                val subCol = col % maxCols
-                val targetCol = targetSubRow * maxCols + subCol
-                val newOffset = doc.lineColToOffset(targetLine, targetCol)
-                if (expandSelection) {
-                    selectionManager.setSelection(selectionManager.start, newOffset, total)
-                    if (selectionManager.hasSelection) showSelectionActionMode()
-                } else {
-                    selectionManager.setCursor(newOffset, total)
-                }
-                onTextOrSelectionChanged()
+        if ((right && offset >= doc.getUtf16Length()) || (!right && offset <= 0)) return
+        if (word) {
+            val (line, _) = doc.offsetToLineCol(offset)
+            val edge = doc.lineColToOffset(line, if (right) Int.MAX_VALUE else 0)
+            if (edge == offset) {
+                moveTo(doc.lineColToOffset(if (right) line + 1 else line - 1,
+                    if (right) 0 else Int.MAX_VALUE), extend)
+                return
             }
-        } else {
-            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-            if (line > 0) {
-                val newOffset = doc.lineColToOffset(line - 1, col)
-                if (expandSelection) {
-                    selectionManager.setSelection(selectionManager.start, newOffset, total)
-                    if (selectionManager.hasSelection) showSelectionActionMode()
-                } else {
-                    selectionManager.setCursor(newOffset, total)
-                }
-                onTextOrSelectionChanged()
-            }
+            val bounds = findWordBoundaries(doc, if (right) offset else offset - 1)
+            moveTo(characterBoundary(doc, if (right) bounds.second else bounds.first, right), extend)
+            return
         }
+        val window = TextWindow.read(doc, offset, offset, limit = 128) ?: return
+        characterBreaks.setText(window.text)
+        val next = if (right) characterBreaks.following(window.end) else characterBreaks.preceding(window.end)
+        if (next >= 0) moveTo(window.offset + next, extend)
     }
 
-    fun moveCursorDown(expandSelection: Boolean = false) {
-        val doc = document ?: return
-        val total = doc.getUtf16Length()
-        if (wordWrap && wrapLayout != null) {
-            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-            val maxCols = wrapLayout!!.maxCols
-            val subRow = col / maxCols
-            val curVisualRow = wrapLayout!!.getVisualRowForLogicalLine(line, subRow)
-            if (curVisualRow + 1 < wrapLayout!!.totalVisualRows) {
-                val targetVisualRow = curVisualRow + 1
-                val (targetLine, targetSubRow) = wrapLayout!!.getLogicalLineForVisualRow(targetVisualRow)
-                val subCol = col % maxCols
-                val targetCol = targetSubRow * maxCols + subCol
-                val newOffset = doc.lineColToOffset(targetLine, targetCol)
-                if (expandSelection) {
-                    selectionManager.setSelection(selectionManager.start, newOffset, total)
-                    if (selectionManager.hasSelection) showSelectionActionMode()
-                } else {
-                    selectionManager.setCursor(newOffset, total)
-                }
-                onTextOrSelectionChanged()
-            }
-        } else {
-            val (line, col) = doc.offsetToLineCol(selectionManager.cursorOffset)
-            if (line + 1 < doc.getLineCount()) {
-                val newOffset = doc.lineColToOffset(line + 1, col)
-                if (expandSelection) {
-                    selectionManager.setSelection(selectionManager.start, newOffset, total)
-                    if (selectionManager.hasSelection) showSelectionActionMode()
-                } else {
-                    selectionManager.setCursor(newOffset, total)
-                }
-                onTextOrSelectionChanged()
-            }
-        }
+    // Word scans and visual columns use UTF-16 cells and may land inside a cluster.
+    internal fun characterBoundary(doc: DocumentWrapper, target: Int, forward: Boolean): Int {
+        val window = TextWindow.read(doc, target, target, limit = 128) ?: return target
+        characterBreaks.setText(window.text)
+        if (characterBreaks.isBoundary(window.end)) return target
+        val boundary = if (forward) characterBreaks.following(window.end) else characterBreaks.preceding(window.end)
+        return window.offset + boundary
     }
 
-    fun moveCursorWordLeft() {
-        val doc = document ?: return
-        val offset = selectionManager.cursorOffset
-        if (offset <= 0) return
-        val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0), preferPrecedingWordForTap = false)
-        selectionManager.setCursor(wStart, doc.getUtf16Length())
-        onTextOrSelectionChanged()
-    }
+    fun moveCursorUp(expandSelection: Boolean = false) = moveVertical(-1, expandSelection)
+    fun moveCursorDown(expandSelection: Boolean = false) = moveVertical(1, expandSelection)
 
-    fun moveCursorWordRight() {
-        val doc = document ?: return
-        val offset = selectionManager.cursorOffset
-        val total = doc.getUtf16Length()
-        if (offset >= total) return
-        val (_, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = false)
-        val target = if (wEnd > offset) wEnd else (offset + 1).coerceAtMost(total)
-        selectionManager.setCursor(target, total)
-        onTextOrSelectionChanged()
+    private var preferredColumn: Int? = null
+
+    private fun moveVertical(delta: Int, extend: Boolean) {
+        val doc = validDocument ?: return
+        val layout = wrapLayout?.takeIf { wordWrap }
+        val (line, col) = doc.offsetToLineCol(selectionManager.end)
+        val width = layout?.maxCols ?: Int.MAX_VALUE
+        val last = (layout?.lineRowCounts?.getOrNull(line) ?: 1) - 1
+        val sub = min(col / width, last)
+        val column = preferredColumn ?: (col - sub * width)
+        val row = layout?.getVisualRowForLogicalLine(line, sub) ?: line
+        val count = layout?.totalVisualRows ?: doc.getLineCount()
+        val target = (row + delta).coerceIn(0, count - 1)
+        if (target == row) return
+        val (dest, part) = layout?.getLogicalLineForVisualRow(target) ?: (target to 0)
+        val continues = part + 1 < (layout?.lineRowCounts?.getOrNull(dest) ?: 1)
+        val x = if (continues) min(column, width - 1) else column
+        val offset = doc.lineColToOffset(dest, part * width + x)
+        moveTo(characterBoundary(doc, offset, forward = false), extend)
+        preferredColumn = column
     }
 
     fun deleteWordBackward() {
@@ -2718,21 +2689,8 @@ class EditorView @JvmOverloads constructor(
         onTextOrSelectionChanged()
     }
 
-    fun moveCursorHome() {
-        val doc = document ?: return
-        val (line, _) = doc.offsetToLineCol(selectionManager.cursorOffset)
-        val lineStart = doc.lineColToOffset(line, 0)
-        selectionManager.setCursor(lineStart, doc.getUtf16Length())
-        onTextOrSelectionChanged()
-    }
-
-    fun moveCursorEnd() {
-        val doc = document ?: return
-        val (line, _) = doc.offsetToLineCol(selectionManager.cursorOffset)
-        val lineEnd = doc.lineColToOffset(line, Int.MAX_VALUE)
-        selectionManager.setCursor(lineEnd, doc.getUtf16Length())
-        onTextOrSelectionChanged()
-    }
+    fun moveCursorHome() { moveByKey(KeyEvent.KEYCODE_MOVE_HOME, false, false, false) }
+    fun moveCursorEnd() { moveByKey(KeyEvent.KEYCODE_MOVE_END, false, false, false) }
 
     fun undo(): Boolean {
         val doc = document ?: return false

@@ -19,13 +19,24 @@ class InputConnectionImpl(
     private val selectionManager: SelectionManager
 ) : BaseInputConnection(editorView, true) {
 
+    private var closed = false
     private val session = editorView.inputSession
     private val generation = editorView.validDocument?.generation
     private val document: DocumentWrapper?
         get() = editorView.validDocument?.takeIf {
-            session == editorView.inputSession && it.generation == generation && editorView.canEdit
+            !closed && session == editorView.inputSession && it.generation == generation && editorView.canEdit
         }
 
+    override fun closeConnection() {
+        if (editorView.currentInputConnection === this) {
+            finishComposingText()
+            editorView.connectionClosed(this)
+        }
+        closed = true
+        super.closeConnection()
+    }
+
+    private var shiftedComposition = false
     var composingStart: Int = -1
         private set
     var composingEnd: Int = -1
@@ -38,24 +49,22 @@ class InputConnectionImpl(
         if (text == null) return false
         val doc = document ?: return false
 
-        // Check if Ctrl or Alt modifier is active from ExtraKeyRow
-        val isCtrl = editorView.isCtrlModifierActive()
-        val isAlt = editorView.isAltModifierActive()
-
-        if (text.length == 1 && (isCtrl || isAlt)) {
-            val char = text[0].lowercaseChar()
-            val handled = editorView.handleShortcutChar(char, isCtrl = isCtrl, isAlt = isAlt)
-            editorView.consumeModifiers()
-            if (handled) {
-                return true
-            }
+        val shift = editorView.isShiftModifierActive()
+        if (text.length == 1 && editorView.isCtrlModifierActive() &&
+            editorView.handleShortcutChar(text[0], isCtrl = true, isAlt = editorView.isAltModifierActive())) {
+            return true
         }
-
-
+        if (text.isNotEmpty()) editorView.consumeModifiers()
         val composing = composingStart >= 0 && composingEnd >= composingStart
         val start = if (composing) composingStart else selectionManager.minOffset
         val end = if (composing) composingEnd else selectionManager.maxOffset
-        val input = if (text.length == 1 && text[0] == '\n') doc.getLineEnding() else text
+        val input = when {
+            text.length == 1 && text[0] == '\n' -> doc.getLineEnding()
+            shift && text.length == 1 -> text[0].uppercaseChar().toString()
+            shiftedComposition && editorView.extraKeyRow?.shiftState == ModifierState.LOCKED -> text.toString().uppercase()
+            shiftedComposition && text.isNotEmpty() -> text.toString().replaceFirstChar { it.uppercaseChar() }
+            else -> text
+        }
         return commitRange(doc, start, end, input, newCursorPosition)
     }
 
@@ -93,6 +102,7 @@ class InputConnectionImpl(
             doc.endUndoGroup()
         }
 
+        shiftedComposition = false
         composingStart = -1
         composingEnd = -1
         val cursor = if (newCursorPosition > 0) {
@@ -112,7 +122,7 @@ class InputConnectionImpl(
         val validEnd = max(start, end).coerceIn(0, docLen)
         composingStart = validStart
         composingEnd = validEnd
-        editorView.onComposingRegionChanged(composingStart, composingEnd)
+        editorView.onComposingRegionChanged(this)
         return true
     }
 
@@ -120,7 +130,17 @@ class InputConnectionImpl(
         if (text == null) return false
         val doc = document ?: return false
 
-        val textStr = text.toString()
+        if (!hasComposingText && text.length == 1 && editorView.isCtrlModifierActive() &&
+            editorView.handleShortcutChar(text[0], isCtrl = true, isAlt = editorView.isAltModifierActive())) {
+            return true
+        }
+        if (!hasComposingText) shiftedComposition = editorView.isShiftModifierActive()
+        val textStr = when {
+            editorView.extraKeyRow?.shiftState == ModifierState.LOCKED -> text.toString().uppercase()
+            shiftedComposition -> text.toString().replaceFirstChar { it.uppercaseChar() }
+            else -> text.toString()
+        }
+        if (text.isNotEmpty()) editorView.consumeModifiers()
         val docLen = doc.getUtf16Length()
 
         doc.beginUndoGroup()
@@ -155,16 +175,17 @@ class InputConnectionImpl(
         selectionManager.setCursor(cursor, doc.getUtf16Length())
         doc.endUndoGroup()
 
-        editorView.onComposingRegionChanged(composingStart, composingEnd)
+        editorView.onComposingRegionChanged(this)
         editorView.onTextOrSelectionChanged()
         return true
     }
 
     override fun finishComposingText(): Boolean {
         if (document == null) return false
+        shiftedComposition = false
         composingStart = -1
         composingEnd = -1
-        editorView.onComposingRegionChanged(-1, -1)
+        editorView.onComposingRegionChanged(this)
         return true
     }
 
@@ -303,6 +324,10 @@ class InputConnectionImpl(
             val isCtrl = editorView.isCtrlModifierActive() || event.isCtrlPressed
             val isAlt = editorView.isAltModifierActive() || event.isAltPressed
 
+            if (editorView.moveByKey(event.keyCode, isCtrl, isAlt, event.isShiftPressed || editorView.isShiftModifierActive())) {
+                editorView.consumeModifiers()
+                return true
+            }
             if (isCtrl || isAlt) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DEL -> {
@@ -312,16 +337,6 @@ class InputConnectionImpl(
                     }
                     KeyEvent.KEYCODE_FORWARD_DEL -> {
                         editorView.deleteWordForward()
-                        editorView.consumeModifiers()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        editorView.moveCursorWordLeft()
-                        editorView.consumeModifiers()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        editorView.moveCursorWordRight()
                         editorView.consumeModifiers()
                         return true
                     }
@@ -337,20 +352,6 @@ class InputConnectionImpl(
                 }
                 KeyEvent.KEYCODE_ENTER -> {
                     return commitText("\n", 1)
-                }
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    document?.let {
-                        selectionManager.moveCursorLeft(it.getUtf16Length())
-                        editorView.onTextOrSelectionChanged()
-                    }
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    document?.let {
-                        selectionManager.moveCursorRight(it.getUtf16Length())
-                        editorView.onTextOrSelectionChanged()
-                    }
-                    return true
                 }
             }
         }

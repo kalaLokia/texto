@@ -67,13 +67,17 @@ import xyz.kalalokia.texto.data.TabManager
 import xyz.kalalokia.texto.data.ViewportAnchor
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.ExtraKeyRow
-import xyz.kalalokia.texto.editor.ViewportMath
+import xyz.kalalokia.texto.editor.KeyDock
 import xyz.kalalokia.texto.theme.EditorTheme
 import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
 
     lateinit var editorView: EditorView
+    internal val textTools by lazy {
+        xyz.kalalokia.texto.editor.TextTools(this, editorView) { focusForInput(editorView) }
+    }
+    private lateinit var keyDock: KeyDock
     private lateinit var extraKeyRow: ExtraKeyRow
 
     // Top Header Bar (Spec Section 2: 48dp, edge-to-edge)
@@ -339,6 +343,9 @@ class MainActivity : AppCompatActivity() {
 
         editorView = findViewById(R.id.editorView)
         val rootLayout = findViewById<View>(R.id.rootLayout)
+        rootLayout.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+            if (bottom != oldBottom) updateKeyboardSpace(rootLayout)
+        }
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { view, insets ->
             val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
             val sysInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -353,6 +360,7 @@ class MainActivity : AppCompatActivity() {
                 sysInsets.right,
                 max(sysInsets.bottom, imeInsets.bottom)
             )
+            updateKeyboardSpace(view)
             insets
         }
 
@@ -381,6 +389,13 @@ class MainActivity : AppCompatActivity() {
             zoom.postDelayed(hideZoom, 2500)
         }
         extraKeyRow = findViewById(R.id.extraKeyRow)
+        keyDock = KeyDock(findViewById(R.id.keyDock), editorView) { key ->
+            when (key) {
+                "Markdown Reader" -> isMarkdownEligible(tabManager.activeTab?.title)
+                "Previous tab", "Next tab" -> tabManager.tabs.size > 1
+                else -> true
+            }
+        }
 
         headerTabArea = findViewById(R.id.headerTabArea)
         pillActive = findViewById(R.id.pillActive)
@@ -425,6 +440,9 @@ class MainActivity : AppCompatActivity() {
         tvStatusLanguage = findViewById(R.id.tvStatusLanguage)
 
         editorView.extraKeyRow = extraKeyRow
+        editorView.onEditorShortcut = { event ->
+            !isReaderOpen && tabDropdownOverlay.visibility != View.VISIBLE && editorShortcut(event)
+        }
         editorView.onShowTipListener = { msg ->
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
@@ -500,7 +518,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         extraKeyRow.onInsertText = { text ->
-            editorView.insertTextAtCursor(text)
+            if (editorView.canEdit) editorView.insertTextAtCursor(text)
+            extraKeyRow.consumeModifiersAfterKey()
         }
 
         editorView.onFindRequestListener = { query ->
@@ -567,6 +586,7 @@ class MainActivity : AppCompatActivity() {
         editorView.onViewportChanged = ::scheduleDebouncedDraftSave
         editorView.onSelectionChangedListener = { line, col, selectionLen ->
             updatePositionUI(line, col, selectionLen)
+            keyDock.updateActions()
             scheduleDebouncedDraftSave()
         }
 
@@ -582,54 +602,32 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        extraKeyRow.onKeyAction = { action ->
+        extraKeyRow.onKeyAction = action@{ action ->
+            if (!editorView.canEdit) {
+                extraKeyRow.clearModifiers()
+                updateExtraKeyRowVisibility()
+                return@action
+            }
+            editorView.currentInputConnection?.takeIf { it.hasComposingText }?.finishComposingText()
+            val shift = extraKeyRow.isShiftActive()
             val isCtrl = extraKeyRow.isCtrlActive()
             val isAlt = extraKeyRow.isAltActive()
             when (action) {
-                ExtraKeyRow.KeyAction.TAB -> {
-                    if (isAlt || isCtrl) {
-                        editorView.unindentSelection()
-                        extraKeyRow.consumeModifiersAfterKey()
-                    } else {
-                        editorView.indentSelection()
-                    }
-                }
-                ExtraKeyRow.KeyAction.ARROW_LEFT -> {
-                    if (isAlt) {
-                        editorView.moveCursorWordLeft()
-                    } else if (isCtrl) {
-                        editorView.moveCursorHome()
-                    } else {
-                        editorView.moveCursorLeft()
-                    }
-                }
-                ExtraKeyRow.KeyAction.ARROW_RIGHT -> {
-                    if (isAlt) {
-                        editorView.moveCursorWordRight()
-                    } else if (isCtrl) {
-                        editorView.moveCursorEnd()
-                    } else {
-                        editorView.moveCursorRight()
-                    }
-                }
-                ExtraKeyRow.KeyAction.ARROW_UP -> editorView.moveCursorUp()
-                ExtraKeyRow.KeyAction.ARROW_DOWN -> editorView.moveCursorDown()
-                ExtraKeyRow.KeyAction.HOME -> editorView.moveCursorHome()
-                ExtraKeyRow.KeyAction.END -> editorView.moveCursorEnd()
+                ExtraKeyRow.KeyAction.TAB -> indentKey(isAlt || isCtrl || shift)
+                ExtraKeyRow.KeyAction.ARROW_LEFT -> editorView.moveByKey(KeyEvent.KEYCODE_DPAD_LEFT, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.ARROW_RIGHT -> editorView.moveByKey(KeyEvent.KEYCODE_DPAD_RIGHT, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.ARROW_UP -> editorView.moveByKey(KeyEvent.KEYCODE_DPAD_UP, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.ARROW_DOWN -> editorView.moveByKey(KeyEvent.KEYCODE_DPAD_DOWN, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.HOME -> editorView.moveByKey(KeyEvent.KEYCODE_MOVE_HOME, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.END -> editorView.moveByKey(KeyEvent.KEYCODE_MOVE_END, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.PAGE_UP -> editorView.moveByKey(KeyEvent.KEYCODE_PAGE_UP, isCtrl, isAlt, shift)
+                ExtraKeyRow.KeyAction.PAGE_DOWN -> editorView.moveByKey(KeyEvent.KEYCODE_PAGE_DOWN, isCtrl, isAlt, shift)
                 ExtraKeyRow.KeyAction.FORWARD_DELETE -> {
                     if (isAlt || isCtrl) {
                         editorView.deleteWordForward()
                     } else {
                         editorView.deleteForward()
                     }
-                }
-                ExtraKeyRow.KeyAction.PAGE_UP -> {
-                    val currentLine = ViewportMath.computeFirstVisibleLine(editorView.scrollYOffset, editorView.lineHeight)
-                    editorView.scrollToLine((currentLine - 20).coerceAtLeast(0))
-                }
-                ExtraKeyRow.KeyAction.PAGE_DOWN -> {
-                    val currentLine = ViewportMath.computeFirstVisibleLine(editorView.scrollYOffset, editorView.lineHeight)
-                    editorView.scrollToLine(currentLine + 20)
                 }
                 ExtraKeyRow.KeyAction.UNDO -> {
                     if (editorView.undo()) {
@@ -641,9 +639,23 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
                     }
                 }
+                ExtraKeyRow.KeyAction.REPLACE -> showFindBar(expandReplace = true)
+                ExtraKeyRow.KeyAction.GOTO -> showGotoLineBar()
+                ExtraKeyRow.KeyAction.READER -> openMarkdownReader()
+                ExtraKeyRow.KeyAction.WRAP -> settingsStore.wordWrap = !settingsStore.wordWrap
+                ExtraKeyRow.KeyAction.BOOKMARK -> editorView.validDocument?.let {
+                    editorView.toggleBookmark(it.offsetToLineCol(editorView.selectionManager.end).first)
+                }
+                ExtraKeyRow.KeyAction.PREVIOUS -> tabManager.prevTab()
+                ExtraKeyRow.KeyAction.NEXT -> tabManager.nextTab()
+                ExtraKeyRow.KeyAction.MANAGER -> showTabSwitcher()
+                ExtraKeyRow.KeyAction.SELECT_LINE -> editorView.selectLine()
+                ExtraKeyRow.KeyAction.COPY -> editorView.copySelection()
+                ExtraKeyRow.KeyAction.PASTE -> editorView.pasteFromClipboard()
                 ExtraKeyRow.KeyAction.FIND -> {
                     showFindBar(expandReplace = false)
                 }
+                else -> textTools.run(action, isImeVisible)
             }
             extraKeyRow.consumeModifiersAfterKey()
         }
@@ -1366,6 +1378,7 @@ class MainActivity : AppCompatActivity() {
         chipTabList.isSelected = tabDropdownOverlay.visibility == View.VISIBLE
         btnModeToggleView.visibility = if (current == null) View.GONE else View.VISIBLE
         if (current == null) {
+            keyDock.show(false)
             dotActiveModified.visibility = View.GONE
             return
         }
@@ -1447,11 +1460,21 @@ class MainActivity : AppCompatActivity() {
         tabManager.activeTab?.let { saves.request(it, saveAs) }
     }
 
+    private fun updateKeyboardSpace(root: View) {
+        if (!::keyDock.isInitialized || !::statusBar.isInitialized) return
+        val room = root.height - root.paddingTop - root.paddingBottom
+        val compact = isImeVisible && room > 0 && room < dpToPx(176)
+        keyDock.useCompactLayout(compact)
+        findViewById<View>(R.id.topBar).visibility = if (compact) View.GONE else View.VISIBLE
+        statusBar.visibility = if (settingsStore.showStatusBar && (!compact || room >= dpToPx(128)))
+            View.VISIBLE else View.GONE
+    }
+
     private fun updateExtraKeyRowVisibility() {
         val current = tabManager.activeTab
         val dockedBarOpen = (isFindBarOpen || (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE))
         val shouldShow = isImeVisible && editorView.isEditable && (current?.isReadOnly != true) && !dockedBarOpen
-        extraKeyRow.visibility = if (shouldShow) View.VISIBLE else View.GONE
+        keyDock.show(shouldShow && current != null && !isReaderOpen)
     }
 
     private fun updateStatusUI() {
@@ -1549,7 +1572,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         editorView.theme = palette
-        extraKeyRow.applyPalette(palette)
+        keyDock.applyPalette(palette)
         feedback.applyPalette(palette)
         gotoController.applyPalette(palette)
         if (!isReaderOpen) applyBarContrast(palette)
@@ -1579,7 +1602,7 @@ class MainActivity : AppCompatActivity() {
     fun applySettings() {
         if (!::settingsStore.isInitialized) return
         editorView.showLineNumbers = settingsStore.showLineNumbers
-        statusBar.visibility = if (settingsStore.showStatusBar) View.VISIBLE else View.GONE
+        updateKeyboardSpace(findViewById(R.id.rootLayout))
         editorView.wordWrap = settingsStore.wordWrap
         editorView.highlightCurrentLine = settingsStore.highlightCurrentLine
         editorView.showWhitespace = settingsStore.showWhitespace
@@ -1596,8 +1619,8 @@ class MainActivity : AppCompatActivity() {
             applyThemeToReader()
         }
 
-        val keys = settingsStore.keyRowKeys
-        if (keys != extraKeyRow.currentKeys) extraKeyRow.configureKeys(keys)
+        keyDock.configure(settingsStore)
+        updateExtraKeyRowVisibility()
 
         if (settingsStore.keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -2374,6 +2397,72 @@ class MainActivity : AppCompatActivity() {
         requestSearch(key, etReplaceQuery.text.toString())
     }
 
+    private fun indentKey(outdent: Boolean) {
+        if (!editorView.canEdit) return
+        if (!outdent && !editorView.selectionManager.hasSelection) editorView.indentSelection()
+        else textTools.run(if (outdent) ExtraKeyRow.KeyAction.OUTDENT else ExtraKeyRow.KeyAction.INDENT, isImeVisible)
+    }
+
+    private fun editorShortcut(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_TAB && !event.isCtrlPressed && editorView.isFocused && editorView.canEdit) {
+            indentKey(event.isShiftPressed)
+            return true
+        }
+        if (!event.isCtrlPressed) return false
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> {
+                if (event.keyCode == KeyEvent.KEYCODE_DEL) editorView.deleteWordBackward()
+                else editorView.deleteWordForward()
+                return true
+            }
+            KeyEvent.KEYCODE_L -> {
+                editorView.selectLine()
+                return true
+            }
+            KeyEvent.KEYCODE_C -> {
+                if (editorView.copySelection()) {
+                    Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_X -> {
+                if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.cutSelection()) {
+                    Toast.makeText(this, "Cut", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_V -> {
+                if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.pasteFromClipboard()) {
+                    Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_A -> {
+                editorView.selectAll()
+                return true
+            }
+            KeyEvent.KEYCODE_Z -> {
+                if (event.isShiftPressed) {
+                    if (editorView.redo()) {
+                        Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    if (editorView.undo()) {
+                        Toast.makeText(this, "Undo", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_Y -> {
+                if (editorView.redo()) {
+                    Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+            else -> return false
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (::manager.isInitialized && tabDropdownOverlay.visibility == View.VISIBLE) {
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN) {
@@ -2422,6 +2511,7 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
             }
+            if (currentFocus !is EditText && editorShortcut(event)) return true
             if (event.isCtrlPressed) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_F -> {
@@ -2436,56 +2526,12 @@ class MainActivity : AppCompatActivity() {
                         showGotoLineDialog()
                         return true
                     }
-                    KeyEvent.KEYCODE_L -> {
-                        editorView.selectLine()
-                        return true
-                    }
                     KeyEvent.KEYCODE_T -> {
                         newDraft()
                         return true
                     }
                     KeyEvent.KEYCODE_O -> {
                         openDocumentLauncher.launch(arrayOf("*/*"))
-                        return true
-                    }
-                    KeyEvent.KEYCODE_C -> {
-                        if (editorView.copySelection()) {
-                            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
-                            return true
-                        }
-                    }
-                    KeyEvent.KEYCODE_X -> {
-                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.cutSelection()) {
-                            Toast.makeText(this, "Cut", Toast.LENGTH_SHORT).show()
-                            return true
-                        }
-                    }
-                    KeyEvent.KEYCODE_V -> {
-                        if (editorView.isEditable && (tabManager.activeTab?.isReadOnly != true) && editorView.pasteFromClipboard()) {
-                            Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
-                            return true
-                        }
-                    }
-                    KeyEvent.KEYCODE_A -> {
-                        editorView.selectAll()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_Z -> {
-                        if (event.isShiftPressed) {
-                            if (editorView.redo()) {
-                                Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            if (editorView.undo()) {
-                                Toast.makeText(this, "Undo", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        return true
-                    }
-                    KeyEvent.KEYCODE_Y -> {
-                        if (editorView.redo()) {
-                            Toast.makeText(this, "Redo", Toast.LENGTH_SHORT).show()
-                        }
                         return true
                     }
                     KeyEvent.KEYCODE_W -> {
@@ -2529,6 +2575,7 @@ class MainActivity : AppCompatActivity() {
         cancelSearch()
         manager.dispose()
         fileInfo?.dialog?.dismiss()
+        textTools.close()
         infoWorker.close()
         searchWorker.close()
         sourceDialog?.dismiss()

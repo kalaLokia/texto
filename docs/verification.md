@@ -28,6 +28,12 @@ Check the runner’s final test count and failures. Inspect logcat for crashes, 
 | Area | What to verify |
 | --- | --- |
 | Input | Tap a real Gboard correction for a typo. Check the committed text, cursor, undo, emoji, selection, extra keys and keyboard insets. |
+| Extra keys | Start with default, custom and deliberately empty main rows. Enable Second row, add Shift and turn the row off and back on. Check both orders. Tap each modifier once, double-tap to lock and tap to release. Combine Ctrl or Alt with Shift across rows. Drag both strips without activating keys. Toggle the fixed wrench, switch tabs and open and close Find. Check both scroll positions, focus and selection. Revoke write access and verify symbols and commands cannot edit. |
+| Line commands | In a scratch file with mixed endings, bookmark a middle line, select a reversed block ending at column zero and move it in both directions. Check bookmarks and undo. Open More in portrait and landscape, dismiss with Back, and check the keyboard, scroll and selection. With a tall landscape keyboard the header and status may temporarily collapse. Verify that quick tools share the row with the main keys and the editing caret stays visible. Preview a sort, change the order, then apply and undo once. |
+| Key layouts | Start with a populated and an empty layout. Drag across rows, hide and undo, add several keys in a different order, replace a quick tool and reset each layout independently. Search the shortcut list by action and by Ctrl+G. |
+| Cursor movement | Compare hardware and extra keys. Ctrl or Alt with Left/Right moves by word. Home/End moves to logical line boundaries and Ctrl+Home/End to document boundaries. Hold hardware Shift, reverse direction across the anchor, then press Escape. Check emoji, combining marks, CRLF, short lines between wrapped lines and Page Up/Down with Gboard shown and hidden. In Find and Replace, verify Ctrl+A and clipboard shortcuts affect only the focused field. |
+| Selection | Hide Gboard and double-tap a word, triple-tap a line, then try Ctrl+Shift+Left and Ctrl+A. Selection should leave Gboard hidden. Drag either handle across the other with wrap on and off. Check the magnified caret against the text, hold at each edge to scroll, then release or cancel. Repeat with Gboard open. A single tap in editable text should still summon Gboard. |
+| Clipboard | Copy plain text from another app, long-press a blank writable draft and choose Paste. Select a word, then Select all from the floating menu. Confirm Copy works in View and read-only documents while Cut and Paste are unavailable. |
 | Joined tabs | Open the switcher with one file. Try short and long modified names, five tabs and a two-digit count. Check the neighbor, close target and fixed actions in both layout directions. With Gboard shown and hidden, drag both ways across the strip, reverse over × and release. Only a deliberate release should switch files. Verify wraparound and repeat with the strip hidden and animations disabled. |
 | Blank editor | Launch with no recovery or pending external open. Verify Gboard and a single “Start typing…” prompt at line 1, column 1. Type and undo in wrapped and unwrapped drafts. Empty files in View and read-only modes must have no typing prompt. |
 | Mode hints | On first writable external open, check “Tap to edit” under the pencil. Use a Markdown file first to check the combined Reader hint. Open another file before timeout and verify no stale message. |
@@ -91,12 +97,24 @@ adb -s "$ANDROID_SERIAL" logcat -d -s TextoBench SearchBench SyntaxBench
 
 Rebuild without the property to return to normal debug Rust. For comparisons, hold the device, profile and fixture constant and report variation across repeated runs.
 
+For the line tool regressions, run the following on the disposable emulator with optimized Rust.
+
+```sh
+adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e largeFiles true -e class xyz.kalalokia.texto.ExtraKeysTest "$runner"
+```
+
+The large fixture contains 50 million two-byte records (100 MB). Trim should finish without creating an undo entry, and Sort should reject the range without changing the document. The rapid Tab test dispatches both presses before the first edit can publish, then undoes them separately.
+
+Tools that index lines accept up to 131,072 lines and 8 MiB of input. Delete checks only the line count. Streaming transformations use at most 2 MiB per input line and 32 MiB of replacement text from the first changed line. These are tool limits, independent of the size of the open file.
+
 For the five-tab interaction benchmark, use the same optimized APKs and disposable emulator.
 
 ```sh
 adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e largeFiles true -e class xyz.kalalokia.texto.InteractionPerformanceTest "$runner"
 adb -s "$ANDROID_SERIAL" logcat -d -s InteractionBench
 ```
+
+For a two-row run use a portrait phone with the software keyboard enabled and add `-e twoRows true` to the instrumentation command. This temporarily uses both default layouts, checks button identity across typing, and adds a `keyScroll` series alternating the main row between its start and a 32 dp offset. The same run records the first wrench expansion as `toolsFirst` and repeated expansions as `toolsRepeat`, closing the tools between opens. Check both against the 100 ms target. The timing covers scroll dispatch through draw, excluding touch recognition and display presentation.
 
 Compare the 100 samples after warm-up for each action. The `tab` series selects through the tab manager. The `swipeRelease` series dispatches touch events and starts timing at release. Both stop in a callback posted from the first draw traversal with the destination tab and document bound. This measures app latency and excludes display presentation. Check wrapped layout misses separately.
 

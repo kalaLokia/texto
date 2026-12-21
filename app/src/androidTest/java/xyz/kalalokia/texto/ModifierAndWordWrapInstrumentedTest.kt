@@ -3,6 +3,7 @@ package xyz.kalalokia.texto
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
@@ -31,6 +32,116 @@ class ModifierAndWordWrapInstrumentedTest {
     @Before
     fun setUp() {
         DraftStore(context).clearAllDrafts()
+    }
+
+    private fun down(code: Int, modifiers: Int = 0) =
+        KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, code, 0, modifiers)
+
+    @Test fun hardwareAndImeKeepAnchorAcrossWordLineAndDocumentMoves() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            DocumentWrapper.fromText("one two\r\nthree").use { doc ->
+                val view = EditorView(context)
+                view.layout(0, 0, 720, 900)
+                view.document = doc
+                val sel = view.selectionManager
+                sel.setCursor(4, 14)
+                val shift = KeyEvent.META_SHIFT_ON
+                val ctrlShift = KeyEvent.META_CTRL_ON or shift
+                fun press(code: Int, modifiers: Int, end: Int) {
+                    assertTrue(view.onKeyDown(code, down(code, modifiers)))
+                    assertEquals(4, sel.start)
+                    assertEquals(end, sel.end)
+                }
+                press(KeyEvent.KEYCODE_DPAD_LEFT, ctrlShift, 3)
+                press(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_ALT_ON or shift, 0)
+                press(KeyEvent.KEYCODE_MOVE_END, shift, 7)
+                press(KeyEvent.KEYCODE_DPAD_RIGHT, ctrlShift, 9)
+                press(KeyEvent.KEYCODE_MOVE_END, ctrlShift, 14)
+                val ime = xyz.kalalokia.texto.editor.InputConnectionImpl(view, sel)
+                assertTrue(ime.sendKeyEvent(down(KeyEvent.KEYCODE_DPAD_LEFT, ctrlShift)))
+                assertEquals(4, sel.start)
+                assertEquals(9, sel.end)
+                press(KeyEvent.KEYCODE_MOVE_HOME, ctrlShift, 0)
+                assertTrue(view.onKeyDown(KeyEvent.KEYCODE_ESCAPE, down(KeyEvent.KEYCODE_ESCAPE)))
+                assertEquals(0, sel.start)
+                assertEquals(0, sel.end)
+            }
+        }
+    }
+
+    @Test fun characterStepsKeepEmojiCombiningMarksAndCrLfTogether() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            DocumentWrapper.fromText("😀e\u0301\r\nx").use { doc ->
+                val view = EditorView(context)
+                view.document = doc
+                view.moveCursorWordRight()
+                assertEquals(2, view.selectionManager.end)
+                view.moveCursorWordRight()
+                assertEquals(4, view.selectionManager.end)
+                view.moveCursorWordLeft()
+                assertEquals(2, view.selectionManager.end)
+                view.moveCursorWordLeft()
+                assertEquals(0, view.selectionManager.end)
+                for (offset in listOf(2, 4, 6, 7)) {
+                    view.moveCursorRight(true)
+                    assertEquals(offset, view.selectionManager.end)
+                }
+                for (offset in listOf(6, 4, 2, 0)) {
+                    view.moveCursorLeft(true)
+                    assertEquals(offset, view.selectionManager.end)
+                }
+            }
+        }
+    }
+
+    @Test fun verticalMovesRetainColumnAcrossShortLinesAndUseVisiblePage() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            DocumentWrapper.fromText("abcdef\nx\n" + "abcdef\n".repeat(100)).use { doc ->
+                val view = EditorView(context)
+                view.layout(0, 0, 720, 900)
+                view.document = doc
+                view.wordWrap = false
+                val sel = view.selectionManager
+                sel.setCursor(5, doc.getUtf16Length())
+                view.moveCursorDown(true)
+                assertEquals(8, sel.end)
+                view.moveCursorDown(true)
+                assertEquals(14, sel.end)
+                val page = KeyEvent.KEYCODE_PAGE_DOWN
+                view.onKeyDown(page, down(page, KeyEvent.META_SHIFT_ON))
+                assertEquals(5, sel.start)
+                assertEquals(2 + (view.height / view.lineHeight).toInt() to 5, doc.offsetToLineCol(sel.end))
+            }
+        }
+    }
+
+    @Test fun ctrlAInFindLeavesDocumentSelectionAlone() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val view = activity.findViewById<EditorView>(R.id.editorView)
+                view.document!!.insert(0, "document")
+                view.onTextOrSelectionChanged()
+                activity.showFindBar()
+                val query = activity.findViewById<android.widget.EditText>(R.id.etFindQuery)
+                query.setText("needle")
+                query.requestFocus()
+                query.setSelection(2)
+                assertTrue(query.hasFocus())
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            val event = down(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+            instrumentation.sendKeySync(event)
+            instrumentation.sendKeySync(KeyEvent.changeAction(event, KeyEvent.ACTION_UP))
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val query = activity.findViewById<android.widget.EditText>(R.id.etFindQuery)
+                val view = activity.findViewById<EditorView>(R.id.editorView)
+                assertEquals(0, query.selectionStart)
+                assertEquals(6, query.selectionEnd)
+                assertFalse(view.selectionManager.hasSelection)
+            }
+        }
     }
 
     @Test fun horizontalDragNearScrubberPansWithoutJumping() {

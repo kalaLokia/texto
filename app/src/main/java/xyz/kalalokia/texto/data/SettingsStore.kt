@@ -279,6 +279,37 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var extraKeysEnabled: Boolean
+        get() = storage.getBoolean("extra_keys_enabled", true)
+        set(value) {
+            storage.putBoolean("extra_keys_enabled", value)
+            notifyChanged()
+        }
+
+    var secondRowEnabled: Boolean
+        get() = storage.getBoolean("second_row_enabled", false)
+        set(value) {
+            storage.putBoolean("second_row_enabled", value)
+            notifyChanged()
+        }
+
+    var quickTools: List<String>
+        get() = storage.getString("quick_tools", "").split(",").takeIf {
+            it.size == 5 && it.distinct().size == 5 && it.all(QUICK_OPTIONS::contains)
+        } ?: DEFAULT_TOOLS
+        set(value) {
+            storage.putString("quick_tools", value.joinToString(","))
+            notifyChanged()
+        }
+
+    var topRowKeys: List<String>
+        get() = storage.getString("top_row_keys", DEFAULT_TOP_ROW.joinToString(","))
+            .takeIf { it.isNotEmpty() }?.split(",").orEmpty()
+        set(value) {
+            storage.putString("top_row_keys", value.joinToString(","))
+            notifyChanged()
+        }
+
     var keyRowKeys: List<String>
         get() {
             val raw = storage.getString(KEY_KEY_ROW_KEYS, DEFAULT_KEY_ROW_KEYS_JOINED)
@@ -322,11 +353,18 @@ class SettingsStore(private val storage: SettingsStorage) {
         )
         val DEFAULT_KEY_ROW_KEYS_JOINED = DEFAULT_KEY_ROW_KEYS.joinToString(",")
 
+        val DEFAULT_TOOLS = listOf("Move up", "Move down", "Indent", "Outdent", "Duplicate")
+        val QUICK_OPTIONS = DEFAULT_TOOLS + listOf("Copy lines", "Insert above", "Insert below", "Join lines",
+            "Toggle comment", "Trim line ends", "Change case", "Sort lines", "Remove duplicates", "Tabs and spaces")
+        val ACTION_KEYS = listOf("Find", "Replace", "Go to line", "Markdown Reader", "Toggle word wrap",
+            "Toggle bookmark", "Previous tab", "Next tab", "Tab manager")
+        val DEFAULT_TOP_ROW = listOf("{", "}", "[", "]", "(", ")", "/", "#")
+
         val ALL_AVAILABLE_KEYS = listOf(
-            "Tab", "Ctrl", "Alt", "Undo", "Redo",
+            "Tab", "Ctrl", "Alt", "Shift", "PgUp", "PgDn", "Undo", "Redo",
             "←", "↑", "↓", "→", "Home", "End", "Del",
             "/", "\\", "|", "{", "}", "[", "]", "(", ")",
             ";", ":", "\"", "'", "<", ">", "=", "+", "-", "_", "*", "&", "!", "?", "#", "$", "%", "@", "~", "`"
-        )
+        ) + ACTION_KEYS
     }
 }
