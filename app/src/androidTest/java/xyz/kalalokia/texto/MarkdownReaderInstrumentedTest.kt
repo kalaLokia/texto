@@ -51,6 +51,36 @@ class MarkdownReaderInstrumentedTest {
         fail("Reader condition timed out")
     }
 
+    @Test fun switchingDocumentsWithinDiagramCacheWindowUsesFreshWebView() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("first.md", "# Private\n\n~~~mermaid\ngraph TD\nA-->B\n~~~")
+                a.openMarkdownReader()
+            }
+            scenario.until { it.findViewById<View>(R.id.btnReaderFind).isEnabled }
+            scenario.onActivity { a ->
+                val previous = a.readerWebView!!
+                a.closeMarkdownReader()
+                a.tabManager.createNewTab("second.md", "Second article")
+                // Same UI turn, before the 15-second expiry can run.
+                assertSame(previous, a.readerWebView)
+                a.openMarkdownReader()
+                assertNotSame(previous, a.readerWebView)
+                assertNull(previous.parent)
+            }
+            scenario.until { it.findViewById<View>(R.id.btnReaderFind).isEnabled }
+            val result = java.util.concurrent.CompletableFuture<String>()
+            scenario.onActivity { a ->
+                assertEquals("second.md", a.tvReaderTitle.text.toString())
+                a.readerWebView!!.evaluateReaderScript("document.body.innerText.trim()") {
+                    result.complete(it)
+                }
+            }
+            assertEquals("\"Second article\"", result.get(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
+    }
+
     @Test fun immediateBackCancelsDeferredWebViewStartup() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()

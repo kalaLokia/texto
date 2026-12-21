@@ -3016,6 +3016,11 @@ class MainActivity : AppCompatActivity() {
         var page = cachedMarkdown?.takeIf { it.key == key }
         var target: WebView? = null
         val reuse = retainedDiagram == key && page != null
+        // A detached WebView can paint its old page until the next navigation commits.
+        if (opening && !reuse && retainedDiagram != null) {
+            readerWebView?.destroy()
+            readerWebView = null
+        }
         retainedDiagram = null
         fun publish() {
             val view = target ?: return
