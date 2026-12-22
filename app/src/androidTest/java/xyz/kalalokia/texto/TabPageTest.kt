@@ -25,6 +25,39 @@ class TabPageTest {
 
     @After fun cleanup() = history.clear()
 
+    @Test fun managerAndRecentsDismissEditorMenusWithoutClearingSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val editor = a.editorView
+                val doc = editor.document!!
+                val text = "trail 😀Orchid"
+                doc.insert(0, text)
+                val revision = doc.getRevision()
+                val selection = editor.selectionManager
+                val overlay = a.findViewById<android.view.ViewGroup>(R.id.tabDropdownOverlay)
+                for (anchor in listOf(6, text.length)) {
+                    selection.setSelection(anchor, 6, text.length)
+                    if (selection.hasSelection) editor.showSelectionActionMode() else editor.showCursorActionMode()
+                    assertNotNull(editor.actionMode)
+                    a.showTabSwitcher()
+                    assertNull(editor.actionMode)
+                    assertEquals(View.VISIBLE, overlay.visibility)
+                    assertTrue(overlay.descendants.single { it.contentDescription == "Recent files" }.performClick())
+                    assertNull(editor.actionMode)
+                    a.onBackPressedDispatcher.onBackPressed()
+                    assertEquals(View.GONE, overlay.visibility)
+                    assertSame(doc, editor.document)
+                    assertEquals(anchor, selection.start)
+                    assertEquals(6, selection.end)
+                }
+                assertTrue(editor.copySelection())
+                assertEquals(revision, doc.getRevision())
+                assertEquals(text, doc.getTextSlice(0, text.length))
+            }
+        }
+    }
+
     @Test fun removeUndoAndClearKeepDocuments() {
         val model = TabManager()
         try {

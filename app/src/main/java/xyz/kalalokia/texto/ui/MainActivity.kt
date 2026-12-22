@@ -1285,6 +1285,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun showTabSwitcher() {
+        editorView.hideSelectionActionMode()
         dismissModeHint()
         if (isFindBarOpen) hideFindBar()
         if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
@@ -2226,6 +2227,7 @@ class MainActivity : AppCompatActivity() {
 
     fun showFindBar(expandReplace: Boolean = false) {
         if (expandReplace && !editorView.canEdit) return
+        editorView.hideSelectionActionMode()
         dismissModeHint()
         if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
         if (!isFindBarOpen) {

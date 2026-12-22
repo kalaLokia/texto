@@ -50,6 +50,57 @@ class EditorSearchInstrumentedTest {
         }
     }
 
+    @Test fun directFindDismissesCaretMenuAndFreezesBackwardEmojiSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val word = "😀trail"
+            val text = "$word $word"
+            var revision = 0L
+            scenario.onActivity { a ->
+                val editor = a.editorView
+                val doc = editor.document!!
+                doc.insert(0, text)
+                revision = doc.getRevision()
+                val query = a.findViewById<EditText>(R.id.etFindQuery)
+                editor.showCursorActionMode()
+                assertNotNull(editor.actionMode)
+                a.showFindBar()
+                assertNull(editor.actionMode)
+                assertEquals("", query.text.toString())
+                a.onBackPressedDispatcher.onBackPressed()
+                assertFalse(a.isFindBarOpen)
+
+                editor.selectionManager.setSelection(text.length, word.length + 1, text.length)
+                editor.showSelectionActionMode()
+                assertNotNull(editor.actionMode)
+                a.showFindBar()
+                assertNull(editor.actionMode)
+                assertEquals(word, query.text.toString())
+                assertTrue(query.hasFocus())
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                // The first match moved the live selection away from the original range.
+                assertEquals(0, a.editorView.selectionManager.minOffset)
+                a.toggleFilter("Search within selection")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                val editor = a.editorView
+                val doc = editor.document!!
+                assertEquals(word.length + 1, a.currentMatches.single().startUtf16)
+                assertNull(editor.actionMode)
+                a.onBackPressedDispatcher.onBackPressed()
+                assertFalse(a.isFindBarOpen)
+                assertEquals(word.length + 1, editor.selectionManager.minOffset)
+                assertEquals(text.length, editor.selectionManager.maxOffset)
+                assertTrue(editor.copySelection())
+                assertEquals(revision, doc.getRevision())
+                assertEquals(text, doc.getTextSlice(0, text.length))
+            }
+        }
+    }
+
     @Test fun splitUsesAvailableWidthAndHandleDragChangesMode() {
         withResults("hit\nhit", "hit") { scenario ->
             scenario.onActivity { a ->
