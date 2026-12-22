@@ -180,16 +180,16 @@ internal object DocumentFiles {
             val changed = version != null && initial?.differs(version) == true
             if (original) {
                 if (state.missing) throw SourceConflict(state)
-                if (state.emptyCursor && (expected != null || initial != null)) {
-                    throw IOException("Source metadata became unavailable. Retry or save a copy.")
-                }
                 if (state.protected || !hasWriteAccess(context, uri)) {
                     throw SourceConflict(state.copy(protected = true))
+                }
+                if (version == null && (expected != null || initial != null)) {
+                    throw IOException("Source metadata became unavailable. Retry or save a copy.")
                 }
                 if (changed || (version != null && expected?.differs(version) == true)) {
                     throw SourceConflict(state)
                 }
-            } else if (changed || state.protected || (initial != null && state.missing)) {
+            } else if (changed || state.protected || (initial != null && version == null)) {
                 throw IOException("Destination changed or is unavailable. Choose a different location.")
             }
             return version

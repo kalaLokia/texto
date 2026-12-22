@@ -46,6 +46,7 @@ pub fn stage(
         op,
         "INDENT" | "OUTDENT" | "TRIM" | "UPPER" | "LOWER" | "SPACES" | "TABS"
     ) || op.starts_with("COMMENT:");
+    let mut preserves_endings = independent;
     if !independent
         && !matches!(op, "ABOVE" | "BELOW" | "DELETE")
         && (count > MAX_INDEXED_LINES || rope.slice(start..end).len_bytes() > MAX_INDEXED_BYTES)
@@ -178,6 +179,13 @@ pub fn stage(
                             rendered.push(' ');
                             rendered.push_str(t);
                         }
+                    }
+                }
+                // Removing a whole line body can turn two separators into one CRLF.
+                if rendered.is_empty() && !s.is_empty() && sep == "\n" {
+                    let pos = rope.line_to_char(first + idx);
+                    if pos > 0 && rope.char(pos - 1) == '\r' {
+                        preserves_endings = false;
                     }
                 }
                 // Defer even the output allocation until the first edit.
@@ -345,7 +353,7 @@ pub fn stage(
         end,
         replacement.unwrap_or_else(|| ropey::Rope::from_str(&out)),
         map,
-        independent,
+        preserves_endings,
     ) {
         return None;
     }
@@ -398,6 +406,23 @@ mod tests {
         assert_eq!(doc.bookmarks(), [MAX_INDEXED_LINES as i32]);
         doc.undo();
         assert_eq!(doc.get_text_slice_utf16(n, 8), "b  \r\nc\rd");
+    }
+
+    #[test]
+    fn removing_line_body_joins_crlf_through_history_and_subsequent_edits() {
+        for (op, body) in [("TRIM", "  "), ("OUTDENT", "  "), ("COMMENT://", "// ")] {
+            let mut doc = Document::from_text(&format!("a\r{body}\nb"));
+            let before = doc.ending_summary();
+            stage(&mut doc, op, 2, 2, 2).unwrap();
+            assert_eq!(doc.rope(), "a\r\nb");
+            assert_eq!(doc.ending_summary(), [0, 1, 0, 0]);
+            doc.undo().unwrap();
+            assert_eq!(doc.ending_summary(), before);
+            doc.redo().unwrap();
+            assert_eq!(doc.ending_summary(), [0, 1, 0, 0]);
+            doc.insert_utf16(2, "x");
+            assert_eq!(doc.ending_summary(), before);
+        }
     }
 
     #[test]

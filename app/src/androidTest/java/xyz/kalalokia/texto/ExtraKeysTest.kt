@@ -50,6 +50,22 @@ class ExtraKeysTest {
         }
     }
 
+    @Test fun trimJoiningCrLfSurvivesUndoAndRedo() {
+        xyz.kalalokia.texto.core.DocumentWrapper.fromText("a\r  \nb").use { doc ->
+            val before = doc.endingSummary()
+            doc.stageTool("TRIM", 2, 2, 2)
+            val joined = doc.endingSummary()
+            assertEquals(1, joined.crlf)
+            assertFalse(doc.mixedEndings)
+            doc.undo()
+            assertEquals(before, doc.endingSummary())
+            doc.redo()
+            assertEquals(joined, doc.endingSummary())
+            doc.insert(2, "x")
+            assertEquals(before, doc.endingSummary())
+        }
+    }
+
     @Test fun keyboardSettingsRetainBothLayoutsWhileHidden() {
         val store = SettingsStore(context)
         val enabled = store.extraKeysEnabled

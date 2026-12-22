@@ -256,6 +256,12 @@ impl ReplacementMap {
             }
             dest = last.end(1) + gap;
         }
+        // Limit each undo map to 6 MiB on 64-bit targets. Check after merging
+        // so regular dense replacements can still use a single run.
+        const MAX_RUNS: usize = 1 << 17;
+        if self.runs.len() >= MAX_RUNS {
+            return Err("Too many irregular replacements. Try a smaller selection.".into());
+        }
         self.runs
             .try_reserve(1)
             .map_err(|_| "Insufficient memory for replacement history")?;

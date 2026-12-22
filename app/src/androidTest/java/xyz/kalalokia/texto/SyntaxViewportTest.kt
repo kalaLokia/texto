@@ -1,5 +1,8 @@
 package xyz.kalalokia.texto
 
+import android.content.Intent
+import android.net.Uri
+import android.view.MotionEvent
 import androidx.core.view.doOnPreDraw
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -9,6 +12,7 @@ import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.editor.SyntaxViewport
 import xyz.kalalokia.texto.ui.MainActivity
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -16,39 +20,62 @@ class SyntaxViewportTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test fun holdOnGiantSyntaxLineOnlyShowsBoundedExcerpt() {
-        DraftStore(instrumentation.targetContext).clearAllDrafts()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.awaitFileTasks()
-            val laidOut = CountDownLatch(1)
-            scenario.onActivity { a ->
-                a.tabManager.createNewTab("large.rs", "fn ".repeat(100000) + "\n" + "more\n".repeat(500))
-                a.switchToViewMode()
-                val view = a.editorView
-                view.wordWrap = false
-                // A resize cancels any pending hold. Start after the new tab is laid out.
-                view.doOnPreDraw { laidOut.countDown() }
-                view.invalidate()
+        val context = instrumentation.targetContext
+        DraftStore(context).clearAllDrafts()
+        // Launch directly in View mode. A blank draft requests the IME, and
+        // the resulting resize can legitimately cancel the pending hold.
+        val file = File.createTempFile("large", ".rs", context.cacheDir)
+        try {
+            file.writeText("fn ".repeat(100000) + "\n" + "more\n".repeat(500))
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                setDataAndType(Uri.fromFile(file), "text/plain")
             }
-            assertTrue(laidOut.await(5, TimeUnit.SECONDS))
-            scenario.onActivity { a ->
-                val view = a.editorView
-                view.navigation.configure(true, false)
-                view.navigation.insets(0, 0)
-                val time = android.os.SystemClock.uptimeMillis()
-                val event = android.view.MotionEvent.obtain(time, time, android.view.MotionEvent.ACTION_DOWN,
-                    view.width - 30f, 40f, 0)
-                view.dispatchTouchEvent(event)
-                event.recycle()
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                checkGiantLineHold(scenario)
             }
-            android.os.SystemClock.sleep(400)
-            scenario.onActivity { a ->
-                val view = a.editorView
-                assertEquals(0, view.navigation.targetLine)
-                assertEquals(101, view.navigation.excerpt!!.length)
-                view.navigation.cancel()
-                assertNull(view.navigation.excerpt)
-                assertFalse(view.selectionManager.hasSelection)
-            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun checkGiantLineHold(scenario: ActivityScenario<MainActivity>) {
+        scenario.awaitFileTasks()
+        val laidOut = CountDownLatch(1)
+        scenario.onActivity { a ->
+            assertFalse(a.editorView.isEditable)
+            val view = a.editorView
+            view.wordWrap = false
+            // A resize cancels any pending hold. Start after the new tab is laid out.
+            view.doOnPreDraw { laidOut.countDown() }
+            view.invalidate()
+        }
+        assertTrue(laidOut.await(5, TimeUnit.SECONDS))
+        val excerptReady = CountDownLatch(1)
+        scenario.onActivity { a ->
+            val view = a.editorView
+            view.navigation.configure(true, false)
+            view.navigation.insets(0, 0)
+            val time = android.os.SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN,
+                view.width - 30f, 40f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            view.postOnAnimation(object : Runnable {
+                override fun run() {
+                    if (view.navigation.excerpt != null) excerptReady.countDown()
+                    else if (view.isAttachedToWindow) view.postOnAnimation(this)
+                }
+            })
+        }
+        assertTrue("No scrubber excerpt", excerptReady.await(5, TimeUnit.SECONDS))
+        scenario.onActivity { a ->
+            val view = a.editorView
+            assertEquals(0, view.navigation.targetLine)
+            assertEquals(101, view.navigation.excerpt!!.length)
+            view.navigation.cancel()
+            assertNull(view.navigation.excerpt)
+            assertFalse(view.selectionManager.hasSelection)
         }
     }
 

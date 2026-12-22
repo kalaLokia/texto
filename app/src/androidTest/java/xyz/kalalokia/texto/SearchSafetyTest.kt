@@ -22,6 +22,21 @@ class SearchSafetyTest {
     private val store = DraftStore(context)
     @Before fun reset() = store.clearAllDrafts()
 
+    @Test fun irregularReplacementFailsWithoutPublishing() {
+        val text = "a aa ".repeat(65537)
+        DocumentWrapper.fromText(text).use { doc ->
+            val revision = doc.getRevision()
+            try {
+                doc.prepareReplacement("a+", "x", false, false, true, null)
+                fail("Expected a replacement history limit")
+            } catch (error: RuntimeException) {
+                assertTrue(error.message.orEmpty().contains("smaller selection"))
+            }
+            assertEquals(revision, doc.getRevision())
+            assertEquals(text, doc.getLine(0))
+        }
+    }
+
     @Test(timeout = 10000) fun longGreedyRunCrossingSelectionIsSkippedInFindAndReplace() {
         val line = "a " + "a".repeat(1_048_576)
         val scope = DocumentWrapper.Match(0, line.length / 2)

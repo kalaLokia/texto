@@ -726,6 +726,31 @@ mod tests {
     }
 
     #[test]
+    fn irregular_replacement_budget_is_atomic_but_dense_matches_still_fit() {
+        let original = "a aa ".repeat(65537);
+        let mut doc = Document::from_text(&original);
+        let opts = SearchOptions {
+            is_regex: true,
+            ..Default::default()
+        };
+        let revision = doc.revision();
+        let result = SearchEngine::prepare_all(&mut doc, "a+", "x", &opts, None);
+        assert!(result.err().unwrap().contains("smaller selection"));
+        assert_eq!(doc.revision(), revision);
+        assert_eq!(doc.to_string(), original);
+        assert!(doc.undo().is_none());
+
+        let dense = "a".repeat(150000);
+        let mut doc = Document::from_text(&dense);
+        assert_eq!(
+            SearchEngine::replace_all(&mut doc, "a", "x", &opts, None).unwrap(),
+            150000
+        );
+        doc.undo().unwrap();
+        assert_eq!(doc.to_string(), dense);
+    }
+
+    #[test]
     fn excessive_overlap_returns_an_error_without_partial_replacement() {
         let original = format!("b {}", "a".repeat(65536));
         let mut doc = Document::from_text(&original);

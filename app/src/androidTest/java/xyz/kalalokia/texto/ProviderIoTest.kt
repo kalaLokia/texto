@@ -375,6 +375,36 @@ class ProviderIoTest {
             }
         } finally { file.delete() }
     }
+    @Test fun lostMetadataStopsSaveBeforeTruncation() {
+        for (failure in listOf("null", "exception")) {
+            for (original in listOf(true, false)) {
+                var queries = 0
+                var opens = 0
+                val ctx = contextWith(metadata = {
+                    when {
+                        ++queries == 1 -> MatrixCursor(arrayOf(Document.COLUMN_SIZE)).apply {
+                            addRow(arrayOf<Any>(7L))
+                        }
+                        failure == "exception" -> throw IllegalStateException("Provider offline")
+                        else -> null
+                    }
+                }, writable = { true }) {
+                    opens++
+                    throw IOException("Unexpected output")
+                }
+                DocumentWrapper.fromText("edited").use { doc ->
+                    try {
+                        DocumentFiles.saveTracked(ctx, uri, doc, original, null, emptySet(), null)
+                        fail("Save succeeded after losing metadata")
+                    } catch (_: IOException) {
+                        assertEquals(2, queries)
+                        assertEquals(0, opens)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun writableEmptyMetadataSurvivesRecheckAndSaveButNotDeletion() {
         val file = File.createTempFile("empty-metadata", ".txt", base.cacheDir)
         var writes = 0
