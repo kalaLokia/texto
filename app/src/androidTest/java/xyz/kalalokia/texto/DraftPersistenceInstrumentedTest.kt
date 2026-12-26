@@ -41,6 +41,88 @@ class DraftPersistenceInstrumentedTest {
         store.clearAllDrafts()
     }
 
+    @Test fun startupAndLastCloseReuseOne() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                repeat(3) {
+                    val only = a.tabManager.tabs.single()
+                    assertEquals("Untitled 1", only.title)
+                    a.requestCloseTab(only)
+                }
+                val saved = a.tabManager.tabs.single()
+                saved.uri = Uri.parse("file:///example.txt")
+                saved.title = "example.txt"
+                a.requestCloseTab(saved)
+                assertEquals("Untitled 1", a.tabManager.tabs.single().title)
+            }
+        }
+    }
+
+    @Test fun restoredNumbersLeaveLowestFreeNames() {
+        for (n in listOf(2, 4)) {
+            val tab = manager.createNewTab("Untitled $n")
+            tab.document.insert(0, "draft $n")
+            store.saveDraft(tab, n / 2 - 1, n == 4)
+        }
+        store.awaitIdle()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val tabs = a.tabManager
+                assertEquals(listOf("Untitled 2", "Untitled 4"), tabs.tabs.map { it.title })
+                assertEquals("draft 4", tabs.activeTab!!.document.getTextSlice(0, 7))
+                assertEquals("Untitled 1", tabs.createNewTab().title)
+                assertEquals("Untitled 3", tabs.createNewTab().title)
+            }
+        }
+    }
+
+    @Test fun pinDuringRestoreKeepsPinnedPrefixAndSavedOrder() {
+        listOf("A", "B").forEachIndexed { index, title ->
+            val tab = manager.createNewTab(title)
+            tab.document.insert(0, title)
+            store.saveDraft(tab, index, index == 0)
+        }
+        store.awaitIdle()
+        val order = mutableMapOf<String, Int>()
+        val provisional = mutableSetOf<String>()
+        lateinit var live: xyz.kalalokia.texto.data.Tab
+        store.restoreEach { meta, tab ->
+            order[tab.id] = meta.orderIndex
+            restored.insertRestored(tab, order, provisional)
+            if (order.size == 1) {
+                live = restored.createNewTab()
+                provisional.add(live.id)
+                restored.setPinned(provisional, true)
+            }
+        }
+        assertEquals(listOf("Untitled 1", "A", "B"), restored.tabs.map { it.title })
+        assertTrue(restored.tabs.first().pinned)
+        assertSame(live, restored.activeTab)
+    }
+
+    @Test fun newDuringRestoreKeepsActiveContentAndYieldsToRestoredNames() {
+        val typing = restored.createNewTab()
+        typing.document.insert(0, "hello")
+        val names = listOf("Untitled 1", "middle", "Untitled 3")
+        names.forEachIndexed { index, name ->
+            val incoming = manager.createNewTab(name)
+            incoming.document.insert(0, "saved $index")
+            store.saveDraft(incoming, index, index == 1)
+        }
+        store.awaitIdle()
+        val order = mutableMapOf<String, Int>()
+        store.restoreEach { meta, tab ->
+            order[tab.id] = meta.orderIndex
+            restored.insertRestored(tab, order, setOf(typing.id))
+        }
+        assertSame(typing, restored.activeTab)
+        assertEquals(names + "Untitled 2", restored.tabs.map { it.title })
+        assertEquals("hello", typing.document.getTextSlice(0, 5))
+        assertEquals("saved 1", restored.tabs[1].document.getTextSlice(0, 7))
+    }
+
     private fun payloads() = dir.listFiles()!!.filter { it.extension == "draft" }.toSet()
 
     @SdkSuppress(minSdkVersion = 29)

@@ -19,7 +19,6 @@ import xyz.kalalokia.texto.theme.EditorTheme
 
 class KeyRowCustomizerActivity : AppCompatActivity() {
     companion object {
-        const val TOP_ROW = "top_row"
         const val TOOLS = "quick_tools"
         private const val DIVIDER = "Main row"
     }
@@ -45,6 +44,10 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_key_row_customizer)
         val root = findViewById<View>(R.id.keyRowRoot)
         val bar = findViewById<View>(R.id.keyRowTopBar)
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = palette == EditorTheme.LIGHT
+            isAppearanceLightNavigationBars = palette == EditorTheme.LIGHT
+        }
         root.setBackgroundColor(palette.pageBackground)
         bar.setBackgroundColor(palette.surface)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
@@ -56,7 +59,7 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
             setColorFilter(palette.textPrimary)
             setOnClickListener { finish() }
         }
-        val title = if (tools) "Quick tools" else "Extra keys"
+        val title = getString(if (tools) R.string.quickTools else R.string.key_order)
         findViewById<TextView>(R.id.keyRowTitle).apply { text = title; setTextColor(palette.textPrimary) }
         findViewById<Button>(R.id.btnResetKeyRow).apply {
             setTextColor(palette.accent)
@@ -87,7 +90,14 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.addKeys).apply {
             isVisible = !tools
-            setOnClickListener { addKeys() }
+            setOnClickListener {
+                undo?.dismiss()
+                showAddKeys(store, palette) {
+                    load(false)
+                    preview()
+                    adapter.notifyDataSetChanged()
+                }
+            }
         }
         list = findViewById(R.id.rvKeyRowSettings)
         list.layoutManager = LinearLayoutManager(this)
@@ -101,7 +111,6 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
         drag.attachToRecyclerView(list)
         load(false)
         preview()
-        if (both && !intent.getBooleanExtra(TOP_ROW, false)) list.scrollToPosition(divider)
     }
 
     private fun load(reset: Boolean) {
@@ -229,58 +238,125 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
             }, dp(48), dp(48))
         }
     }
+}
 
-    private fun addKeys() {
-        undo?.dismiss()
-        val dialog = BottomSheetDialog(this)
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val selected = linkedSetOf<String>()
-        val add = Button(this).apply { text = "Add keys"; isEnabled = false }
-        var top = both && intent.getBooleanExtra(TOP_ROW, false)
-        if (both) {
-            val group = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (name in listOf("Top row", DIVIDER)) {
-                group.addView(RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = name
-                    isChecked = (name != DIVIDER) == top
-                    setOnClickListener { top = name != DIVIDER }
-                })
-            }
-            column.addView(group)
+internal fun AppCompatActivity.showAddKeys(store: SettingsStore, palette: EditorTheme, applied: () -> Unit) {
+    fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    val dialog = BottomSheetDialog(this)
+    val column = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(palette.surface)
+            val r = dp(20).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
-        val groups = linkedMapOf(
-            "Modifiers" to listOf("Ctrl", "Alt", "Shift"),
-            "Editing" to listOf("Tab", "Undo", "Redo", "Del"),
-            "Navigation" to listOf("←", "↑", "↓", "→", "Home", "End", "PgUp", "PgDn"),
-            "Brackets" to listOf("(", ")", "[", "]", "{", "}", "<", ">"),
-            "Symbols" to emptyList(),
-            "Actions" to SettingsStore.ACTION_KEYS
-        )
-        groups["Symbols"] = SettingsStore.ALL_AVAILABLE_KEYS - groups.values.flatten().toSet()
-        val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for ((title, keys) in groups) {
-            options.addView(TextView(this).apply { text = title; setPadding(dp(16), dp(12), 0, dp(4)) })
-            for (key in keys) options.addView(CheckBox(this).apply {
-                text = key
-                isChecked = key in items
-                isEnabled = !isChecked
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) selected.add(key) else selected.remove(key)
-                    add.text = "Add ${selected.size} " + if (selected.size == 1) "key" else "keys"
-                    add.isEnabled = selected.isNotEmpty()
-                }
-            })
-        }
-        column.addView(ScrollView(this).apply { addView(options) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        column.addView(add)
-        add.setOnClickListener {
-            items.addAll(if (top) divider else items.size, selected)
-            save()
-            dialog.dismiss()
-        }
-        dialog.setContentView(column)
-        dialog.show()
-        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        setPadding(dp(16), dp(8), dp(16), dp(8))
     }
+    fun heading(label: String, size: Float) = TextView(this).apply {
+        text = label
+        textSize = size
+        setTextColor(palette.accent)
+        setPadding(0, dp(10), 0, dp(6))
+        ViewCompat.setAccessibilityHeading(this, true)
+    }
+    column.addView(heading(getString(R.string.add_keys), 20f))
+    val selected = linkedSetOf<String>()
+    val add = com.google.android.material.button.MaterialButton(this).apply {
+        setText(R.string.add_keys)
+        isAllCaps = false
+        isEnabled = false
+        backgroundTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+        setTextColor(palette.onAccent)
+        alpha = 0.5f
+    }
+    fun updateAction() {
+        add.text = if (selected.isEmpty()) getString(R.string.add_keys)
+            else resources.getQuantityString(R.plurals.add_key_count, selected.size, selected.size)
+        add.isEnabled = selected.isNotEmpty()
+        add.alpha = if (add.isEnabled) 1f else 0.5f
+    }
+    var top = false
+    val choices = mutableListOf<CheckBox>()
+    fun refresh() {
+        val existing = if (top) store.topRowKeys else store.keyRowKeys
+        choices.forEach {
+            it.isEnabled = it.text.toString() !in existing
+            it.isChecked = !it.isEnabled || it.text.toString() in selected
+            it.alpha = if (it.isEnabled) 1f else 0.5f
+        }
+    }
+    if (store.secondRowEnabled) {
+        val group = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (label in listOf(R.string.top_keys, R.string.main_keys)) {
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                setText(label)
+                gravity = Gravity.CENTER
+                setTextColor(palette.textSecondary)
+                setBackgroundColor(palette.pageBackground)
+                buttonDrawable = null
+                minHeight = dp(48)
+                setOnCheckedChangeListener { _, checked ->
+                    setBackgroundColor(if (checked) palette.accentBg else palette.pageBackground)
+                    setTextColor(if (checked) palette.accent else palette.textSecondary)
+                    if (checked) {
+                        top = label == R.string.top_keys
+                        selected.removeAll(if (top) store.topRowKeys else store.keyRowKeys)
+                        refresh()
+                        updateAction()
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        column.addView(group)
+        group.check(group.getChildAt(1).id)
+    }
+    val groups = linkedMapOf(
+        "Modifiers" to listOf("Ctrl", "Alt", "Shift"),
+        "Editing" to listOf("Tab", "Undo", "Redo", "Del"),
+        "Navigation" to listOf("←", "↑", "↓", "→", "Home", "End", "PgUp", "PgDn"),
+        "Brackets" to listOf("(", ")", "[", "]", "{", "}", "<", ">"),
+        "Symbols" to emptyList(),
+        "Actions" to SettingsStore.ACTION_KEYS
+    )
+    groups["Symbols"] = SettingsStore.ALL_AVAILABLE_KEYS - groups.values.flatten().toSet()
+    val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    for ((title, keys) in groups) {
+        options.addView(heading(title, 14f))
+        for (key in keys) {
+            val choice = CheckBox(this).apply {
+                text = key
+                minHeight = dp(48)
+                setTextColor(palette.textPrimary)
+                buttonTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+                setOnClickListener {
+                    if (isChecked) selected.add(key) else selected.remove(key)
+                    updateAction()
+                }
+            }
+            choices.add(choice)
+            options.addView(choice, -1, -2)
+        }
+    }
+    refresh()
+    column.addView(ScrollView(this).apply {
+        id = R.id.keyOptions
+        isNestedScrollingEnabled = false
+        addView(options)
+    }, LinearLayout.LayoutParams(-1, 0, 1f))
+    column.addView(add, -1, -2)
+    add.setOnClickListener {
+        if (top) store.topRowKeys = store.topRowKeys + selected
+        else store.keyRowKeys = store.keyRowKeys + selected
+        dialog.dismiss()
+        applied()
+    }
+    dialog.setContentView(column)
+    val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)!!
+    sheet.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+    val height = window.decorView.height
+    if (height > dp(480)) sheet.layoutParams.height = height * 3 / 4
+    dialog.behavior.isDraggable = false
+    dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+    dialog.show()
 }

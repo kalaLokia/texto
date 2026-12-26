@@ -205,6 +205,46 @@ class MarkdownReaderInstrumentedTest {
         }
     }
 
+    @Test fun bottomControlsSurviveRotationAndDetachOnSwitch() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            val ime = WindowInsetsCompat.Type.ime()
+            val software = android.provider.Settings.Secure.getInt(
+                context.contentResolver, "show_ime_with_hard_keyboard", 0
+            ) == 1
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("rotate.md", "# River\n\nTrail\n\n## Map")
+                a.openMarkdownReader()
+            }
+            scenario.until { it.findViewById<View>(R.id.btnReaderContents).isShown }
+            scenario.onActivity { a ->
+                a.findViewById<View>(R.id.btnReaderContents).performClick()
+                a.findViewById<View>(R.id.btnReaderFind).performClick()
+                a.findViewById<ViewGroup>(R.id.readerFindDock).descendants
+                    .filterIsInstance<EditText>().single().setText("Trail")
+            }
+            scenario.until { a ->
+                val dock = a.findViewById<View>(R.id.readerFindDock)
+                val inset = ViewCompat.getRootWindowInsets(dock)!!
+                (!software || inset.isVisible(ime)) && dock.height > 0 &&
+                    a.readerContainer.height <= a.window.decorView.height - inset.getInsets(ime).bottom
+            }
+            scenario.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            scenario.until { it.readerContainer.width > it.readerContainer.height && it.readerContainer.width > it.resources.displayMetrics.density * 500 }
+            scenario.onActivity { a ->
+                val dock = a.findViewById<ViewGroup>(R.id.readerFindDock)
+                assertEquals("Trail", dock.descendants.filterIsInstance<EditText>().single().text.toString())
+                assertTrue(a.tvReaderTitle.isShown)
+                a.findViewById<View>(R.id.btnReaderContents).performClick()
+                assertEquals(0, dock.childCount)
+                val other = a.tabManager.createNewTab("other.txt", "unchanged")
+                assertFalse(a.isReaderOpen)
+                assertSame(other.document, a.editorView.document)
+                a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
     @Test fun contentsJumpsByHeadingIndexAndBackDismissesOutlineFirst() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
@@ -214,12 +254,14 @@ class MarkdownReaderInstrumentedTest {
                 tab.document.insert(tab.document.getUtf16Length(), "### Same\n\n" + filler)
                 a.openMarkdownReader()
             }
-            fun outline(a: MainActivity) = a.readerContentContainer.getChildAt(1) as? ListView
+            fun outline(a: MainActivity) = a.readerContentContainer.descendants.filterIsInstance<ListView>().firstOrNull()
             scenario.until { it.findViewById<View>(R.id.btnReaderContents).isShown }
             scenario.onActivity { it.findViewById<View>(R.id.btnReaderContents).performClick() }
             scenario.until { (outline(it)?.getChildAt(1) as? TextView)?.text == "Same" }
             scenario.onActivity { a ->
                 val list = outline(a)!!
+                assertTrue(list.height < a.readerContentContainer.height)
+                assertTrue(a.tvReaderTitle.isShown)
                 assertEquals("Same", (list.getChildAt(0) as TextView).text)
                 assertTrue(list.getChildAt(1).paddingStart > list.getChildAt(0).paddingStart)
                 list.performItemClick(list.getChildAt(1), 1, 1L)
@@ -250,7 +292,7 @@ class MarkdownReaderInstrumentedTest {
                 a.tabManager.addTab(Tab(document = doc, title = "protected.md", isReadOnly = true), makeActive = true)
                 a.openMarkdownReader()
             }
-            fun controls(a: MainActivity) = (a.readerBar as ViewGroup).descendants
+            fun controls(a: MainActivity) = a.findViewById<ViewGroup>(R.id.readerFindDock).descendants
             fun count(a: MainActivity) = controls(a).filterIsInstance<TextView>()
                 .first { it.contentDescription == "Match count" }.text.toString()
             scenario.until { it.findViewById<View>(R.id.btnReaderFind).isEnabled }
@@ -260,7 +302,14 @@ class MarkdownReaderInstrumentedTest {
                 controls(a).filterIsInstance<EditText>().first().setText("trail")
             }
             scenario.until { count(it) == "1/2" }
-            scenario.onActivity { a -> controls(a).first { it.contentDescription == "Next match" }.performClick() }
+            scenario.onActivity { a ->
+                val dock = a.findViewById<View>(R.id.readerFindDock)
+                assertTrue(a.tvReaderTitle.isShown)
+                assertTrue(a.btnReaderTheme.isShown)
+                assertEquals(a.readerContentContainer.bottom, dock.top)
+                assertEquals(a.readerContainer.height, dock.bottom)
+                controls(a).first { it.contentDescription == "Next match" }.performClick()
+            }
             scenario.until { count(it) == "2/2" }
             scenario.onActivity { a -> controls(a).first { it.contentDescription == "Previous match" }.performClick() }
             scenario.until { count(it) == "1/2" }

@@ -42,4 +42,10 @@
         <item quantity="other">%1$d lines</item>
     </plurals>
     <string name="syntax_search">Search language or extension</string>
+    <string name="menu_text_tools">Text tools</string>
+    <string name="pattern_help">Pattern help</string>
+    <string name="regex_help_action">Help</string>
+    <string name="regex_capture">Parentheses capture groups in order.</string>
+    <string name="regex_replace">Replace with</string>
+    <string name="regex_example">“trail fork” becomes “fork trail”.</string>
 </resources>

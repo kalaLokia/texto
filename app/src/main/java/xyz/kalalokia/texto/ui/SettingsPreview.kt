@@ -35,10 +35,14 @@ internal fun Context.editorSample(store: SettingsStore, theme: EditorTheme): Lin
             row.addView(this)
         }
         if (store.showLineNumbers) {
-            cell(number.toString(), if (number == 2) theme.activeLineNumberColor else theme.gutterTextColor)
+            cell(number.toString(), if (number == 2 && store.highlightCurrentLine) theme.activeLineNumberColor else theme.gutterTextColor)
                 .setBackgroundColor(theme.gutterBackgroundColor)
         }
         cell(code, theme.textColor).apply {
+            if (store.showWhitespace) text = android.text.SpannableStringBuilder(code).apply {
+                for (i in indices) if (get(i) == ' ') replace(i, i + 1, "·")
+            }
+            if (!store.wordWrap) maxLines = 1
             layoutParams.width = LinearLayout.LayoutParams.MATCH_PARENT
             if (number == 2 && store.highlightCurrentLine) setBackgroundColor(theme.currentLineHighlightColor)
         }

@@ -227,6 +227,7 @@ class MainActivity : AppCompatActivity() {
     private var applyingOpen = false
     private var restoring = true
     private var startupTab: Tab? = null
+    private val provisionalDrafts = mutableSetOf<String>()
     private val restoringOrder = mutableMapOf<String, Int>()
     private val launchIntents = mutableListOf<Intent>()
     private var isImeVisible: Boolean = false
@@ -702,6 +703,21 @@ class MainActivity : AppCompatActivity() {
         btnFindPrev = findViewById(R.id.btnFindPrev)
         btnFindNext = findViewById(R.id.btnFindNext)
         tvRegexError = findViewById(R.id.tvRegexError)
+        findViewById<View>(R.id.regexHelp).setOnClickListener {
+            val field = if (etReplaceQuery.hasFocus()) etReplaceQuery else etFindQuery
+            val keyboard = isImeVisible
+            val sheet = BottomSheetDialog(this)
+            currentBottomSheet = sheet
+            sheet.setContentView(findReplaceBar.patternHelp())
+            sheet.setOnDismissListener {
+                if (currentBottomSheet === sheet) {
+                    currentBottomSheet = null
+                    if (keyboard && isFindBarOpen && field.isShown && !isDestroyed) focusForInput(field)
+                }
+            }
+            sheet.show()
+            sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        }
         replaceRow = findViewById(R.id.replaceRow)
         etReplaceQuery = findViewById(R.id.etReplaceQuery)
         btnReplaceSingle = findViewById(R.id.btnReplaceSingle)
@@ -792,7 +808,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         // A usable blank tab lets the first frame and typing proceed during recovery.
-        val initial = tabManager.createNewTab("Untitled")
+        val initial = tabManager.createNewTab()
+        provisionalDrafts.add(initial.id)
         startupTab = initial
         if (savedInstanceState == null) launchIntents.add(intent)
         val app = applicationContext
@@ -808,12 +825,13 @@ class MainActivity : AppCompatActivity() {
                     if (fileTasks.closed || tabManager.tabs.any { it.id == tab.id }) {
                         tab.close()
                     } else {
-                        if (tabManager.tabs.singleOrNull() === initial && !initial.isModified &&
+                        if (tabManager.tabs.any { it === initial } && !initial.isModified && !initial.saving &&
                             initial.uri == null && !initial.pinned && initial.document.getUtf16Length() == 0) {
+                            provisionalDrafts.remove(initial.id)
                             tabManager.forceCloseTab(initial)
                         }
                         restoringOrder[tab.id] = meta.orderIndex
-                        tabManager.insertRestored(tab, meta.orderIndex)
+                        tabManager.insertRestored(tab, restoringOrder, provisionalDrafts)
                         if (savedInstanceState == null) feedback.restored(tab)
                         if (!meta.isReadOnly && tab.isReadOnly) feedback.accessLost(tab)
                     }
@@ -821,6 +839,7 @@ class MainActivity : AppCompatActivity() {
             }
         }) { result ->
             restoringOrder.clear()
+            provisionalDrafts.clear()
             startupTab = null
             restoring = false
             result.onFailure { fileError("restore drafts", it) }
@@ -1149,7 +1168,8 @@ class MainActivity : AppCompatActivity() {
     private fun newDraft() {
         if (isFindBarOpen) hideFindBar()
         if (gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
-        tabManager.createNewTab()
+        val draft = tabManager.createNewTab()
+        if (restoring) provisionalDrafts.add(draft.id)
         focusForInput(editorView)
     }
 
@@ -1183,6 +1203,7 @@ class MainActivity : AppCompatActivity() {
             if (settingsStore.rememberPosition && settingsStore.rememberRecents) recentFilesStore.remember(tab)
             manager.closed(tab)
         }
+        provisionalDrafts.remove(tab.id)
         tabManager.forceCloseTab(tab)
         if (tabManager.tabs.isEmpty()) {
             if (tabDropdownOverlay.visibility == View.VISIBLE) hideTabSwitcher()
@@ -2164,6 +2185,9 @@ class MainActivity : AppCompatActivity() {
         action(R.id.menuFind) { showFindBar() }
         action(R.id.menuReplace, enabled = editorView.canEdit) { showFindBar(expandReplace = true) }
         action(R.id.menuGotoLine) { showGotoLineBar() }
+        action(R.id.menuTextTools, visible = editorView.canEdit) {
+            if (editorView.canEdit) textTools.run(ExtraKeyRow.KeyAction.MORE, isImeVisible)
+        }
         action(R.id.menuReadMarkdown, visible = isMarkdownEligible(tab.title)) { openMarkdownReader() }
         action(R.id.menuDocumentFormat, visible = !settingsStore.showStatusBar) { showDocumentSheet() }
         action(R.id.menuFileInfo) { showFileInfo(tab) }
@@ -2425,7 +2449,7 @@ class MainActivity : AppCompatActivity() {
                     tvRegexError.text = error.message?.substringAfterLast("error: ")?.take(180)
                         ?: "Search failed"
                     tvRegexError.visibility = View.VISIBLE
-                    findReplaceBar.showError(true)
+                    findReplaceBar.showError(key.regex)
                     tvMatchCount.text = ""
                     return@submit
                 }

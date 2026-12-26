@@ -80,9 +80,9 @@ class ExtraKeysTest {
             ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
                     a.findViewById<View>(R.id.categoryKeyboard).performClick()
-                    assertNull(a.findViewById<View>(R.id.rowTopKeyCustomizer))
+                    assertNull(a.findViewById<View>(R.id.upperPreview))
                     a.findViewById<View>(R.id.switchSecondRow).performClick()
-                    assertTrue(a.findViewById<View>(R.id.rowTopKeyCustomizer).isEnabled)
+                    assertTrue(a.findViewById<View>(R.id.upperPreview).isEnabled)
                     a.findViewById<View>(R.id.switchExtraKeys).performClick()
                     assertFalse(a.findViewById<View>(R.id.switchSecondRow).isEnabled)
                     assertFalse(a.findViewById<View>(R.id.rowKeyRowCustomizer).isEnabled)

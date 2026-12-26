@@ -29,6 +29,24 @@ class TabManagerInstrumentedTest {
         tabManager = TabManager(draftStore)
     }
 
+    @Test fun numbersReuseGaps() {
+        try {
+            val first = tabManager.createNewTab()
+            val second = tabManager.createNewTab()
+            tabManager.createNewTab()
+            assertEquals(listOf("Untitled 1", "Untitled 2", "Untitled 3"), tabManager.tabs.map { it.title })
+            assertTrue(tabManager.closeTab(second))
+            assertEquals("Untitled 2", tabManager.nextUntitledTitle())
+            first.document.insert(0, "keep")
+            assertFalse(tabManager.closeTab(first))
+            assertEquals("Untitled 2", tabManager.createNewTab().title)
+            tabManager.forceCloseTab(first)
+            assertEquals("Untitled 1", tabManager.nextUntitledTitle())
+        } finally {
+            tabManager.closeAllTabs()
+        }
+    }
+
     @Test
     fun testTabCreationAndSwitching() {
         assertEquals(0, tabManager.tabs.size)

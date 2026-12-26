@@ -230,7 +230,7 @@ class EditorTabsInstrumentedTest {
 
         scenario.onActivity { activity ->
             val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
-            assertTrue(tvActiveTitle.text.contains("Untitled"))
+            assertTrue(tvActiveTitle.text.contains("Untitled 1"))
 
             activity.findViewById<View>(R.id.pillActive).performClick()
         }
@@ -252,8 +252,8 @@ class EditorTabsInstrumentedTest {
         scenario.onActivity { activity ->
             val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
             val tvSecondTitle = activity.findViewById<TextView>(R.id.tvSecondTitle)
-            assertTrue(tvActiveTitle.text.contains("Untitled 1"))
-            assertTrue(tvSecondTitle.text.contains("Untitled"))
+            assertTrue(tvActiveTitle.text.contains("Untitled 2"))
+            assertTrue(tvSecondTitle.text.contains("Untitled 1"))
         }
 
         scenario.close()
@@ -274,10 +274,10 @@ class EditorTabsInstrumentedTest {
             // Switch back to tab 0
             activity.tabManager.selectTab(0)
             assertEquals(0, activity.tabManager.activeTabIndex)
-            assertEquals("Untitled", activity.tabManager.activeTab?.title)
+            assertEquals("Untitled 1", activity.tabManager.activeTab?.title)
 
             val tvActiveTitle = activity.findViewById<TextView>(R.id.tvActiveTitle)
-            assertTrue(tvActiveTitle.text.contains("Untitled"))
+            assertTrue(tvActiveTitle.text.contains("Untitled 1"))
         }
 
         scenario.close()
@@ -302,7 +302,7 @@ class EditorTabsInstrumentedTest {
             // Force close succeeds
             activity.tabManager.forceCloseTab(tab)
             assertEquals(1, activity.tabManager.tabs.size)
-            assertEquals("Untitled", activity.tabManager.activeTab?.title)
+            assertEquals("Untitled 1", activity.tabManager.activeTab?.title)
         }
 
         scenario.close()
@@ -346,7 +346,7 @@ class EditorTabsInstrumentedTest {
             val closed = activity.tabManager.closeTab(blankTab, force = false)
             assertTrue("Blank untitled tab must close silently", closed)
             assertEquals(1, activity.tabManager.tabs.size)
-            assertEquals("Untitled", activity.tabManager.activeTab?.title)
+            assertEquals("Untitled 1", activity.tabManager.activeTab?.title)
         }
 
         scenario.close()
@@ -381,7 +381,7 @@ class EditorTabsInstrumentedTest {
                 assertTrue(a.editorView.isEditable)
                 drag(a, close, -64, -64)
                 assertEquals(0, manager.activeTabIndex)
-                assertEquals("Untitled", manager.activeTab?.title)
+                assertEquals("Untitled 1", manager.activeTab?.title)
                 drag(a, a.findViewById(R.id.headerTabArea), 64, 64)
                 assertSame(original, manager.activeTab)
                 assertEquals(5, manager.tabs.size)

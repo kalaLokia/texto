@@ -156,18 +156,32 @@
             android:textSize="12sp"
             android:visibility="gone" />
 
-        <!-- Inline Regex Error label (Spec Section 9: red outline + inline message) -->
-        <TextView
-            android:id="@+id/tvRegexError"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="3dp"
-            android:paddingStart="4dp"
-            android:maxLines="2"
-            android:accessibilityLiveRegion="polite"
-            android:textColor="@color/danger"
-            android:textSize="11sp"
-            android:visibility="gone" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/tvRegexError"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:paddingStart="4dp"
+                android:maxLines="2"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="@color/danger"
+                android:textSize="11sp"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/regexHelp"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/regex_help_action"
+                android:contentDescription="@string/pattern_help"
+                android:visibility="gone" />
+        </LinearLayout>
 
     </LinearLayout>
 

@@ -90,6 +90,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
 
     fun showError(invalid: Boolean) {
         error = invalid
+        findViewById<View>(R.id.regexHelp).visibility = if (invalid) VISIBLE else GONE
         findViewById<View>(R.id.queryBox).background = fieldBackground(invalid)
     }
 
@@ -100,6 +101,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
             field.setTextColor(theme.textPrimary)
             field.setHintTextColor(theme.textSecondary)
         }
+        findViewById<Button>(R.id.regexHelp).setTextColor(theme.accent)
         showError(error)
         replacement.background = fieldBackground(false)
         for (id in listOf(R.id.tvMatchCount, R.id.searchLimit)) {
@@ -150,6 +152,31 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
             field.maxLines = if (enabled) 4 else 1
             if (start >= 0 && end >= 0) field.setSelection(start, end)
         }
+    }
+
+    internal fun patternHelp(): View {
+        val body = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(28))
+            setBackgroundColor(palette.surface)
+        }
+        fun line(value: String, color: Int, size: Float, code: Boolean = false) = TextView(context).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (code) typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(0, dp(8), 0, dp(8))
+            body.addView(this)
+        }
+        val title = line(context.getString(R.string.pattern_help), palette.textPrimary, 20f)
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true)
+        line(context.getString(R.string.menu_find), palette.accent, 14f)
+        line("(trail) (fork)", palette.textPrimary, 16f, code = true)
+        line(context.getString(R.string.regex_capture), palette.textSecondary, 14f)
+        line(context.getString(R.string.regex_replace), palette.accent, 14f)
+        line("$2 $1", palette.textPrimary, 16f, code = true)
+        line(context.getString(R.string.regex_example), palette.textSecondary, 14f)
+        return ScrollView(context).apply { addView(body) }
     }
 
     fun showFilters(options: Map<String, Boolean>, changed: (String, Boolean) -> Unit) {

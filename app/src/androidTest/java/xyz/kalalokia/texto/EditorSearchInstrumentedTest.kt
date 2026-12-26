@@ -589,6 +589,62 @@ class EditorSearchInstrumentedTest {
     }
 
     @Test
+    fun scopedRegexHelpReturnsToUnchangedQuery() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.editorView.insertTextAtCursor("trail fork trail fork")
+                a.editorView.selectionManager.setSelection(10, 0, 10)
+                a.showFindBar(true)
+                a.toggleFilter("Regular expression")
+                a.toggleFilter("Search within selection")
+                a.findViewById<EditText>(R.id.etFindQuery).setText("(trail")
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { a ->
+                assertFalse(a.findViewById<View>(R.id.btnReplaceAll).isEnabled)
+                val help = a.findViewById<View>(R.id.regexHelp)
+                assertTrue(help.isShown)
+                help.performClick()
+                val root = a.currentBottomSheet!!.window!!.decorView as android.view.ViewGroup
+                val lines = root.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertTrue(lines.containsAll(listOf("(trail) (fork)", "$2 $1", "“trail fork” becomes “fork trail”.")))
+            }
+            fun awaitSheet(open: Boolean) {
+                repeat(100) {
+                    var ready = false
+                    scenario.onActivity { a ->
+                        val sheet = a.currentBottomSheet
+                        ready = if (open) {
+                            val view = sheet?.window?.decorView
+                            view != null && view.hasWindowFocus() &&
+                                androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == false
+                        } else sheet == null
+                    }
+                    if (ready) return
+                    Thread.sleep(30)
+                }
+                fail("Pattern help did not reach open=$open")
+            }
+            awaitSheet(true)
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitSheet(false)
+            scenario.onActivity { a ->
+                assertNull(a.currentBottomSheet)
+                assertTrue(a.isFindBarOpen && a.searchIsRegex)
+                assertFalse(a.findViewById<View>(R.id.btnReplaceSingle).isEnabled)
+                val field = a.findViewById<EditText>(R.id.etFindQuery)
+                assertEquals("(trail", field.text.toString())
+                field.setText("(trail) (fork)")
+                assertFalse(a.findViewById<View>(R.id.regexHelp).isShown)
+            }
+            scenario.awaitSearch()
+            scenario.onActivity { assertEquals(1, it.currentMatches.size) }
+        }
+    }
+
+    @Test
     fun testFindRegexMatchesAndInlineError() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
 

@@ -102,6 +102,29 @@ class SettingsStoreTest {
         assertTrue(settings.wordWrap)
     }
 
+    @Test fun keyboardResetIncludesBothRowsAndToolsButReaderResetDoesNot() {
+        val tools = SettingsStore.DEFAULT_TOOLS.reversed()
+        store.quickTools = tools
+        store.secondRowEnabled = true
+        store.extraKeysEnabled = false
+        store.topRowKeys = listOf("#")
+        store.keyRowKeys = listOf("Find")
+        store.readerSize = 23
+        store.reset(SettingsStore.ResetScope.READER)
+        assertEquals(17, store.readerSize)
+        assertEquals(tools, store.quickTools)
+        assertEquals(listOf("#"), store.topRowKeys)
+        assertEquals(listOf("Find"), store.keyRowKeys)
+        assertTrue(store.secondRowEnabled)
+        assertFalse(store.extraKeysEnabled)
+        store.reset(SettingsStore.ResetScope.KEYBOARD)
+        assertEquals(SettingsStore.DEFAULT_TOOLS, store.quickTools)
+        assertEquals(SettingsStore.DEFAULT_TOP_ROW, store.topRowKeys)
+        assertEquals(SettingsStore.DEFAULT_KEY_ROW_KEYS, store.keyRowKeys)
+        assertFalse(store.secondRowEnabled)
+        assertTrue(store.extraKeysEnabled)
+    }
+
     @Test fun categoryResetsOnlyRemoveOwnedChoices() {
         val storage = InMemorySettingsStorage()
         val updated = SettingsStore(storage)

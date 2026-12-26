@@ -83,6 +83,12 @@
         </LinearLayout>
         <View style="@style/OverflowDivider" />
 
+        <LinearLayout style="@style/OverflowRow" android:id="@+id/menuTextTools">
+            <TextView style="@style/OverflowLabel"
+                app:drawableStartCompat="@drawable/ic_more_tools"
+                android:text="@string/menu_text_tools" />
+        </LinearLayout>
+
         <LinearLayout style="@style/OverflowRow" android:id="@+id/menuReadMarkdown">
             <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuReadMarkdownTitle"

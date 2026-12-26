@@ -928,4 +928,60 @@ class EditorSettingsInstrumentedTest {
         }
         scenario.close()
     }
+
+    @Test fun keyboardSearchOpensSharedOrder() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { a ->
+                a.findViewById<View>(R.id.settingsSearch).performClick()
+                a.findViewById<EditText>(R.id.settingsQuery).setText("top row")
+                a.findViewById<View>(R.id.settingsContent).findViewWithTag<View>(R.id.rowKeyRowCustomizer).performClick()
+                assertNotNull(a.findViewById<View>(R.id.keyPreview))
+                assertNotNull(a.findViewById<View>(R.id.addKeys))
+                a.onBackPressedDispatcher.onBackPressed()
+                assertEquals("top row", a.findViewById<EditText>(R.id.settingsQuery).text.toString())
+            }
+        }
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun editorSampleAndResetFollowDisplayChoices() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val prefs = SettingsStore(inst.targetContext)
+        val original = prefs.showLineNumbers
+        val tools = prefs.quickTools
+        try {
+            prefs.showLineNumbers = true
+            fun SettingsActivity.numbered() = findViewById<LinearLayout>(R.id.editorSample)
+                .descendants.filterIsInstance<TextView>().any { it.text == "1" }
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.categoryEditor).performClick()
+                    assertTrue(a.numbered())
+                    val scroll = a.findViewById<ScrollView>(R.id.settingsScroll)
+                    scroll.layoutParams = scroll.layoutParams.apply { height = 360 }
+                }
+                inst.waitForIdleSync()
+                scenario.onActivity { a ->
+                    val scroll = a.findViewById<ScrollView>(R.id.settingsScroll)
+                    scroll.scrollTo(0, 72)
+                    assertEquals(72, scroll.scrollY)
+                    a.findViewById<View>(R.id.switchLineNumbers).performClick()
+                    assertFalse(a.numbered())
+                }
+                inst.waitForIdleSync()
+                scenario.onActivity { assertEquals(72, it.findViewById<ScrollView>(R.id.settingsScroll).scrollY) }
+                scenario.recreate()
+                scenario.openResetConfirmation()
+                scenario.onActivity { a ->
+                    val dialog = WindowInspector.getGlobalWindowViews().single { it.findViewById<View>(android.R.id.button1) != null }
+                    assertEquals(a.getString(R.string.reset_editor), dialog.findViewById<TextView>(android.R.id.message).text.toString())
+                    dialog.findViewById<View>(android.R.id.button1).performClick()
+                    assertEquals(prefs.showLineNumbers, a.numbered())
+                    assertEquals(tools, prefs.quickTools)
+                }
+            }
+        } finally {
+            prefs.showLineNumbers = original
+        }
+    }
 }

@@ -29,6 +29,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 import kotlin.reflect.KMutableProperty0
+import xyz.kalalokia.texto.editor.ExtraKeyRow
+import xyz.kalalokia.texto.data.SettingsStore.ResetScope
 import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.data.WrappedLines
 import xyz.kalalokia.texto.data.SettingsStore
@@ -352,7 +354,15 @@ class SettingsActivity : AppCompatActivity() {
                     setOnMenuItemClickListener {
                         AlertDialog.Builder(this@SettingsActivity)
                             .setTitle(getString(R.string.reset_category, getString(page.title)))
-                            .setMessage(R.string.reset_scope)
+                            .setMessage(when (scope) {
+                                ResetScope.APPEARANCE -> R.string.reset_appearance
+                                ResetScope.EDITOR -> R.string.reset_editor
+                                ResetScope.KEYBOARD -> R.string.reset_keyboard
+                                ResetScope.TABS -> R.string.reset_tabs
+                                ResetScope.FILES -> R.string.reset_files
+                                ResetScope.READER -> R.string.reset_reader
+                                ResetScope.ADVANCED -> R.string.reset_advanced
+                            })
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.reset_confirm) { _, _ ->
                                 settingsStore.reset(scope)
@@ -380,34 +390,7 @@ class SettingsActivity : AppCompatActivity() {
             null -> if (results) showResults() else index(content, null)
             Category.APPEARANCE -> appearance()
             Category.EDITOR -> editor()
-            Category.KEYBOARD -> group {
-                toggle(R.id.switchExtraKeys, R.string.extra_keys, settingsStore::extraKeysEnabled) { render() }
-                val enabled = settingsStore.extraKeysEnabled
-                toggle(R.id.switchSecondRow, R.string.second_row, settingsStore::secondRowEnabled) { render() }
-                findViewById<View>(R.id.switchSecondRow).isEnabled = enabled
-                if (settingsStore.secondRowEnabled || searching) {
-                    row(R.id.rowTopKeyCustomizer, R.string.top_keys) {
-                        startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java)
-                            .putExtra(KeyRowCustomizerActivity.TOP_ROW, true))
-                    }.apply {
-                        isEnabled = enabled && settingsStore.secondRowEnabled
-                        alpha = if (isEnabled) 1f else 0.45f
-                    }
-                }
-                row(R.id.quickTools, R.string.quickTools) {
-                    startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java)
-                        .putExtra(KeyRowCustomizerActivity.TOOLS, true))
-                }
-                row(R.id.hardwareShortcuts, R.string.hardwareShortcuts) {
-                    showShortcuts(this@SettingsActivity, palette)
-                }
-                row(R.id.rowKeyRowCustomizer, R.string.main_keys, R.string.keyboard_modifiers) {
-                    startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java))
-                }.apply {
-                    isEnabled = enabled
-                    alpha = if (enabled) 1f else 0.45f
-                }
-            }
+            Category.KEYBOARD -> keyboard()
             Category.TABS -> {
                 group {
                     toggle(R.id.switchTabStrip, R.string.show_tab_strip, settingsStore::tabStripEnabled)
@@ -557,12 +540,58 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun keyboard() {
+        val enabled = settingsStore.extraKeysEnabled
+        fun previewRow(rowId: Int, keys: List<String>, label: Int) {
+            content.addView(ExtraKeyRow(this).apply {
+                id = rowId
+                preview = true
+                contentDescription = getString(label) + ", " + keys.joinToString()
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                // Announce the row once. Its buttons are illustrations, not actions.
+                descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                getChildAt(0).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                configureKeys(keys)
+                applyPalette(palette)
+                alpha = if (enabled) 1f else 0.45f
+            }, -1, dp(48))
+        }
+        if (settingsStore.secondRowEnabled) previewRow(R.id.upperPreview, settingsStore.topRowKeys, R.string.top_keys)
+        previewRow(R.id.keyPreview, settingsStore.keyRowKeys, R.string.main_keys)
+        group(R.string.key_layout) {
+            toggle(R.id.switchExtraKeys, R.string.extra_keys, settingsStore::extraKeysEnabled) { render() }
+            toggle(R.id.switchSecondRow, R.string.second_row, settingsStore::secondRowEnabled) { render() }
+            row(R.id.rowKeyRowCustomizer, R.string.key_order, R.string.keyboard_modifiers) {
+                startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java))
+            }
+            row(R.id.addKeys, R.string.add_keys) {
+                showAddKeys(settingsStore, palette) { render() }
+            }
+            for (id in listOf(R.id.switchSecondRow, R.id.rowKeyRowCustomizer, R.id.addKeys)) {
+                findViewById<View>(id).apply {
+                    isEnabled = enabled
+                    alpha = if (enabled) 1f else 0.45f
+                }
+            }
+        }
+        group(R.string.tools_shortcuts) {
+            row(R.id.quickTools, R.string.quickTools) {
+                startActivity(Intent(this@SettingsActivity, KeyRowCustomizerActivity::class.java)
+                    .putExtra(KeyRowCustomizerActivity.TOOLS, true))
+            }
+            row(R.id.hardwareShortcuts, R.string.hardwareShortcuts) {
+                showShortcuts(this@SettingsActivity, palette)
+            }
+        }
+    }
+
     private fun editor() {
+        content.addView(editorSample(settingsStore, palette))
         group(R.string.display) {
-            toggle(R.id.switchLineNumbers, R.string.menu_line_numbers, settingsStore::showLineNumbers)
-            toggle(R.id.switchWordWrap, R.string.menu_word_wrap, settingsStore::wordWrap)
-            toggle(R.id.switchHighlightCurrentLine, R.string.highlight_line, settingsStore::highlightCurrentLine)
-            toggle(R.id.switchShowWhitespace, R.string.whitespace, settingsStore::showWhitespace)
+            toggle(R.id.switchLineNumbers, R.string.menu_line_numbers, settingsStore::showLineNumbers) { render() }
+            toggle(R.id.switchWordWrap, R.string.menu_word_wrap, settingsStore::wordWrap) { render() }
+            toggle(R.id.switchHighlightCurrentLine, R.string.highlight_line, settingsStore::highlightCurrentLine) { render() }
+            toggle(R.id.switchShowWhitespace, R.string.whitespace, settingsStore::showWhitespace) { render() }
             toggle(R.id.switchTrailingSpaces, R.string.highlight_trailing_spaces, settingsStore::highlightTrailingSpaces)
             toggle(R.id.switchIndentGuides, R.string.indent_guides, settingsStore::indentGuides)
             toggle(R.id.switchStatusBar, R.string.status_bar, settingsStore::showStatusBar)

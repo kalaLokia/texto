@@ -102,9 +102,9 @@ class TabPageTest {
             Thread.sleep(250)
             s.onActivity { a ->
                 val model = a.tabManager
-                assertEquals(listOf("pin", "Untitled", "changed"), model.tabs.map { it.title })
+                assertEquals(listOf("pin", "Untitled 1", "changed"), model.tabs.map { it.title })
                 a.manager.batch(listOf(model.tabs.first()))
-                assertEquals("Untitled", model.tabs.first().title)
+                assertEquals("Untitled 1", model.tabs.first().title)
                 assertTrue(model.activeTab!!.isModified)
             }
         }
@@ -309,7 +309,7 @@ class TabPageTest {
                 s.onActivity { a ->
                     val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
                     val title = list.descendants.filterIsInstance<android.widget.TextView>()
-                        .single { it.text.toString() == "Untitled" }
+                        .single { it.text.toString() == "Untitled 1" }
                     val bounds = android.graphics.Rect()
                     title.getDrawingRect(bounds)
                     list.offsetDescendantRectToMyCoords(title, bounds)
@@ -325,7 +325,7 @@ class TabPageTest {
                 }
                 instrumentation.waitForIdleSync()
                 s.onActivity { a ->
-                    assertEquals(listOf("Untitled", "Other"), a.tabManager.tabs.map { it.title })
+                    assertEquals(listOf("Untitled 1", "Other"), a.tabManager.tabs.map { it.title })
                     assertEquals(0, a.tabManager.activeTabIndex)
                 }
             }
@@ -369,7 +369,7 @@ class TabPageTest {
                     assertEquals(0, a.tabManager.activeTabIndex)
                     a.hideTabSwitcher()
                     a.tabManager.nextTab()
-                    assertEquals("Untitled", a.tabManager.activeTab!!.title)
+                    assertEquals("Untitled 1", a.tabManager.activeTab!!.title)
                 }
             }
         } finally { settings.gridTabs = previous }

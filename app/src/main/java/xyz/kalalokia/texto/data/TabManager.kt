@@ -16,12 +16,16 @@ class TabManager(
     val activeTab: Tab?
         get() = if (activeTabIndex in _tabs.indices) _tabs[activeTabIndex] else null
 
-    private var untitledCounter = 1
-
     var onTabsChangedListener: (() -> Unit)? = null
     var onActiveTabChangedListener: ((Tab?) -> Unit)? = null
 
-    fun nextUntitledTitle(): String = "Untitled ${untitledCounter++}"
+    fun nextUntitledTitle(): String = firstFreeTitle(_tabs.mapTo(hashSetOf()) { it.title })
+
+    private fun firstFreeTitle(taken: Set<String>): String {
+        var number = 1
+        while ("Untitled $number" in taken) number++
+        return "Untitled $number"
+    }
 
     fun addTab(tab: Tab, makeActive: Boolean = true): Tab {
         _tabs.add(tab)
@@ -157,8 +161,24 @@ class TabManager(
         tab.close()
     }
 
-    internal fun insertRestored(tab: Tab, index: Int) {
-        val position = index.coerceIn(0, _tabs.size)
+    internal fun insertRestored(tab: Tab, order: Map<String, Int>, provisional: Set<String> = emptySet()) {
+        // A user can type or open another draft while the file worker is still restoring.
+        // Only generated names from this launch may move to make room for saved titles.
+        if (provisional.isNotEmpty()) {
+            val (fresh, fixed) = _tabs.partition { it.id in provisional && it.uri == null && !it.saving }
+            val taken = fixed.mapTo(hashSetOf(tab.title)) { it.title }
+            for (draft in fresh) {
+                draft.title = firstFreeTitle(taken)
+                taken.add(draft.title)
+            }
+        }
+        // The active file arrives first. Compare saved positions, even across gaps or
+        // a draft created while recovery is running. Within each pin group, live tabs follow saved tabs.
+        val index = order.getValue(tab.id)
+        val position = _tabs.indexOfFirst { existing ->
+            if (existing.pinned != tab.pinned) tab.pinned
+            else (order[existing.id] ?: Int.MAX_VALUE) > index
+        }.let { if (it < 0) _tabs.size else it }
         _tabs.add(position, tab)
         if (activeTabIndex == -1) {
             activeTabIndex = position
@@ -171,7 +191,11 @@ class TabManager(
 
     fun restoreDrafts(store: DraftStore): Int {
         val before = _tabs.size
-        store.restoreEach { meta, tab -> insertRestored(tab, meta.orderIndex) }
+        val order = mutableMapOf<String, Int>()
+        store.restoreEach { meta, tab ->
+            order[tab.id] = meta.orderIndex
+            insertRestored(tab, order)
+        }
         return _tabs.size - before
     }
 

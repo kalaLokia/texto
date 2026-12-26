@@ -84,7 +84,21 @@
     <string name="hardwareShortcuts">Hardware shortcuts</string>
     <string name="category_options">%1$s options</string>
     <string name="reset_category">Reset %1$s to defaults?</string>
-    <string name="reset_scope">Only preferences in this category will change. Documents, private drafts and recent history will stay intact.</string>
+    <string name="key_order">Key order</string>
+    <string name="add_keys">Add keys</string>
+    <string name="key_layout">Layout</string>
+    <string name="tools_shortcuts">Tools and shortcuts</string>
+    <plurals name="add_key_count">
+        <item quantity="one">Add %1$d key</item>
+        <item quantity="other">Add %1$d keys</item>
+    </plurals>
+    <string name="reset_appearance">Theme, system dark AMOLED, font family and font size.</string>
+    <string name="reset_editor">Line numbers, status bar, word wrap, current line highlight, whitespace, trailing spaces, indent guides, tab width and spaces for tabs.</string>
+    <string name="reset_keyboard">Extra keys, second row, both key layouts and Quick tools.</string>
+    <string name="reset_tabs">Tab strip, grid view, edge scrubber, scrubber side and wrapped lines.</string>
+    <string name="reset_files">Open in View mode, remember position, remember recents, default encoding and line endings. Existing history and private drafts stay intact.</string>
+    <string name="reset_reader">Reader theme, text size, line spacing and code wrapping. Editor settings and files stay unchanged.</string>
+    <string name="reset_advanced">Fullscreen, keep screen on and ADB instructions.</string>
     <string name="reset_confirm">Reset</string>
     <string name="settings_reset">Reset to defaults</string>
     <string name="settings_search">Search settings</string>

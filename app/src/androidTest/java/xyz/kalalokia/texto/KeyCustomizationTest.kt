@@ -125,4 +125,83 @@ class KeyCustomizationTest {
             search("next match", "F3")
         }
     }
+
+    @Test fun addSheetKeepsFooterFixedAndAppliesOnlyToSelectedRow() {
+        val main = settings.keyRowKeys
+        val top = settings.topRowKeys
+        val second = settings.secondRowEnabled
+        val enabled = settings.extraKeysEnabled
+        try {
+            settings.extraKeysEnabled = true
+            settings.secondRowEnabled = true
+            settings.topRowKeys = listOf("#")
+            settings.keyRowKeys = listOf("Find")
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.categoryKeyboard).performClick()
+                    a.findViewById<View>(R.id.addKeys).performClick()
+                }
+                tap("Top row")
+                val rect = android.graphics.Rect()
+                fun position(): Int {
+                    var y = 0
+                    interact("options", { it.id == R.id.keyOptions }) {
+                        assertTrue(it.getGlobalVisibleRect(rect))
+                        y = it.scrollY
+                    }
+                    return y
+                }
+                fun footer(): android.graphics.Rect {
+                    val bounds = android.graphics.Rect()
+                    interact("footer", { it is android.widget.Button && it.text == "Add keys" }) {
+                        assertTrue(it.getGlobalVisibleRect(bounds))
+                    }
+                    return bounds
+                }
+                fun swipe(direction: Int) {
+                    val dy = direction * rect.height() / 3
+                    val x = rect.centerX()
+                    val y = rect.centerY()
+                    instrumentation.uiAutomation.executeShellCommand(
+                        "input swipe $x ${y + dy} $x ${y - dy} 650"
+                    ).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() } }
+                    android.os.SystemClock.sleep(450)
+                }
+                android.os.SystemClock.sleep(500)
+                interact("options", { it.id == R.id.keyOptions }) { it.scrollTo(0, it.height * 2) }
+                val start = position()
+                val fixed = footer()
+                swipe(1)
+                val down = position()
+                assertTrue(down > start)
+                swipe(-1)
+                assertTrue(position() < down)
+                assertEquals(fixed, footer())
+                interact("options", { it.id == R.id.keyOptions }) { it.scrollTo(0, Int.MAX_VALUE) }
+                tap("Replace")
+                tap("Find")
+                tap("Add 2 keys")
+                assertEquals(listOf("#", "Replace", "Find"), settings.topRowKeys)
+                assertEquals(listOf("Find"), settings.keyRowKeys)
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.switchSecondRow).performClick()
+                    assertNull(a.findViewById<View>(R.id.upperPreview))
+                    a.findViewById<View>(R.id.addKeys).performClick()
+                }
+                tap("Shift")
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.switchSecondRow).performClick()
+                    assertEquals(listOf("#", "Replace", "Find"), a.findViewById<ExtraKeyRow>(R.id.upperPreview).currentKeys)
+                    assertEquals(listOf("Find"), settings.keyRowKeys)
+                }
+            }
+        } finally {
+            settings.extraKeysEnabled = enabled
+            settings.keyRowKeys = main
+            settings.topRowKeys = top
+            settings.secondRowEnabled = second
+        }
+    }
 }

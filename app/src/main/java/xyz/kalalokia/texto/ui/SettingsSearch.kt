@@ -50,8 +50,8 @@ internal object SettingsSearch {
         with(SettingsCategory.KEYBOARD) {
             item(R.id.switchExtraKeys, R.string.extra_keys) { extraKeysEnabled }
             item(R.id.switchSecondRow, R.string.second_row) { secondRowEnabled }
-            item(R.id.rowTopKeyCustomizer, R.string.top_keys)
-            item(R.id.rowKeyRowCustomizer, R.string.main_keys, "customize keys")
+            item(R.id.rowKeyRowCustomizer, R.string.key_order, "customize keys top row main row")
+            item(R.id.addKeys, R.string.add_keys)
             item(R.id.quickTools, R.string.quickTools)
             item(R.id.hardwareShortcuts, R.string.hardwareShortcuts, "physical keyboard hotkeys")
         }

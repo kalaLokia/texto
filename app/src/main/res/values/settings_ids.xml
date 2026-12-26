@@ -1,7 +1,7 @@
 <resources>
     <item type="id" name="switchExtraKeys" />
     <item type="id" name="switchSecondRow" />
-    <item type="id" name="rowTopKeyCustomizer" />
+    <item type="id" name="keyOptions" />
     <item type="id" name="switchLineNumbers" />
     <item type="id" name="switchStatusBar" />
     <item type="id" name="switchWordWrap" />

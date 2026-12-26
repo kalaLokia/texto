@@ -20,6 +20,7 @@ internal class ReaderNavigation(
     private val focus: (View) -> Unit
 ) {
     private val bar = activity.readerBar as LinearLayout
+    private val dock = activity.findViewById<FrameLayout>(R.id.readerFindDock)
     private val contents = bar.findViewById<ImageView>(R.id.btnReaderContents)
     private val find = bar.findViewById<ImageView>(R.id.btnReaderFind)
     private var page: WebView? = null
@@ -45,7 +46,7 @@ internal class ReaderNavigation(
         headings = hasHeadings
         find.isEnabled = true
         find.alpha = 1f
-        if (panel == null) contents.visibility = if (headings) View.VISIBLE else View.GONE
+        contents.visibility = if (headings) View.VISIBLE else View.GONE
     }
 
     fun reset() {
@@ -62,36 +63,42 @@ internal class ReaderNavigation(
         panel = null
         restoreScripts?.invoke()
         restoreScripts = null
-        if (active.parent === bar) {
+        if (active.parent === dock) {
             ViewCompat.getWindowInsetsController(active)?.hide(WindowInsetsCompat.Type.ime())
             page?.setFindListener(null)
             page?.clearMatches()
         }
         (active.parent as? ViewGroup)?.removeView(active)
-        activity.tvReaderTitle.visibility = View.VISIBLE
-        activity.btnReaderTheme.visibility = View.VISIBLE
-        contents.visibility = if (headings) View.VISIBLE else View.GONE
-        find.visibility = View.VISIBLE
         return true
     }
 
     private fun search(view: WebView) {
+        val alreadyOpen = panel?.parent === dock
         back()
-        val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (alreadyOpen) return
+        val row = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(theme.surface)
+            setPaddingRelative(dp(12), 0, 0, 0)
+        }
         panel = row
-        listOf(activity.tvReaderTitle, activity.btnReaderTheme, contents, find).forEach { it.visibility = View.GONE }
-        bar.addView(row, LinearLayout.LayoutParams(0, -1, 1f))
+        dock.addView(row, -1, -2)
         val input = EditText(activity).apply {
             hint = "Find in page"
+            minHeight = dp(48)
+            setPadding(0, 0, 0, 0)
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setTextColor(theme.textPrimary)
             setHintTextColor(theme.textSecondary)
             background = null
         }
-        row.addView(input, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         val count = TextView(activity).apply {
             contentDescription = "Match count"
+            maxWidth = dp(88)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setTextColor(theme.textSecondary)
         }
@@ -106,6 +113,7 @@ internal class ReaderNavigation(
         }
         val previous = direction(false)
         val next = direction(true)
+        row.addView(closeButton("Close Find"), dp(48), dp(48))
         fun update(index: Int, total: Int) {
             count.text = when {
                 input.text.isEmpty() -> ""
@@ -135,17 +143,55 @@ internal class ReaderNavigation(
 
     private fun dp(n: Int) = (n * activity.resources.displayMetrics.density).toInt()
 
+    private fun closeButton(label: String) = ImageButton(activity).apply {
+        contentDescription = label
+        setImageResource(R.drawable.ic_close)
+        setColorFilter(theme.textPrimary)
+        setBackgroundResource(android.R.drawable.list_selector_background)
+        setOnClickListener { back() }
+    }
+
     private fun outline(view: WebView) {
-        if (panel != null) {
-            back()
-            return
+        val alreadyOpen = panel != null && panel?.parent !== dock
+        back()
+        if (alreadyOpen) return
+        val list = ListView(activity).apply { contentDescription = "Contents" }
+        val header = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(activity).apply {
+                text = "Contents"
+                textSize = 18f
+                setTextColor(theme.textPrimary)
+                setPaddingRelative(dp(20), 0, 0, 0)
+                ViewCompat.setAccessibilityHeading(this, true)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(closeButton("Close Contents"), dp(48), dp(48))
         }
-        val list = ListView(activity).apply {
-            setBackgroundColor(theme.editorBackground)
-            contentDescription = "Contents"
+        // Keep the Reader header interactive and resize with rotation and IME insets.
+        val sheet = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                val r = dp(20).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(theme.surface)
+            }
+            elevation = dp(8).toFloat()
+            addView(header, -1, -2)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        panel = list
-        activity.readerContentContainer.addView(list)
+        val overlay = object : FrameLayout(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val h = MeasureSpec.getSize(heightMeasureSpec)
+                sheet.layoutParams.height = maxOf(h / 2, dp(192)).coerceAtMost(h)
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
+            setBackgroundColor(0x33000000)
+            setOnClickListener { back() }
+            addView(sheet, FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM))
+        }
+        panel = overlay
+        activity.readerContentContainer.addView(overlay)
         // Only fixed scripts and numeric indices cross into the sandbox. No JS bridge.
         val scripts = view.settings.javaScriptEnabled
         restoreScripts = {
@@ -166,8 +212,8 @@ internal class ReaderNavigation(
                 return [h.length, Math.max(0, lo - 1)];
             })()
         """.trimIndent()) { result ->
-            if (panel !== list) return@evaluateJavascript
-            if (result == "null") {
+            if (panel !== overlay) return@evaluateJavascript
+            if (result == null || result == "null") {
                 back()
                 return@evaluateJavascript
             }
@@ -194,7 +240,7 @@ internal class ReaderNavigation(
                             return [Number(h.tagName[1]), h.textContent.trim().slice(0, 256)];
                         })()
                     """.trimIndent()) { data ->
-                        if (panel === list && row.tag == position && data != "null") {
+                        if (panel === overlay && row.tag == position && data != null && data != "null") {
                             val item = JSONArray(data)
                             row.setPaddingRelative(dp(20 + 14 * (item.getInt(0) - 1)), dp(8), dp(16), dp(8))
                             row.text = item.getString(1).ifBlank { "Untitled section" }
@@ -207,7 +253,7 @@ internal class ReaderNavigation(
         }
         list.setOnItemClickListener { _, _, position, _ ->
             view.evaluateJavascript("window.readerHeadings[$position].scrollIntoView()") {
-                if (panel === list) back()
+                if (panel === overlay) back()
             }
         }
     }
