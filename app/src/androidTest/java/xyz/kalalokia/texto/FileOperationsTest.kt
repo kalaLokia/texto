@@ -895,4 +895,21 @@ class FileOperationsTest {
             }
         } finally { file.delete() }
     }
+
+    @Test fun infoSeparatesLiveLinesFromStoredBytes() = withOpenFile { scenario, file ->
+        scenario.onActivity { a ->
+            val tab = a.tabManager.activeTab!!
+            tab.document.insert(0, "extra\n")
+            a.showFileInfo(tab)
+        }
+        scenario.awaitFileTasks()
+        scenario.onActivity { a ->
+            val sheet = a.currentBottomSheet!!
+            fun value(id: Int) = sheet.findViewById<TextView>(id)!!.text.toString()
+            assertEquals("2", value(R.id.infoLines))
+            assertEquals("4 bytes", value(R.id.infoSize))
+            assertEquals("Unsaved", value(R.id.infoSummary))
+            assertEquals("base", file.readText())
+        }
+    }
 }

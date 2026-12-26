@@ -8,7 +8,6 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.TextUtils
-import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -72,24 +71,34 @@ internal class FileInfoSheet(
         }
     private val summary = column()
     private val details = column()
-    private val state = label(size = 13f).apply { id = R.id.infoSummary }
-    private val formats = label(size = 13f)
-    private val recovery = label(size = 13f).apply { id = R.id.infoRecovery }
-    private val access = label(size = 13f)
+    private val facts = column()
+    private val state = value("State", R.id.infoSummary, facts)
+    private val lines = value("Logical lines", R.id.infoLines, facts)
+    private val size = value("Stored size", R.id.infoSize, facts)
+    private val encoding = value("Encoding", View.NO_ID, facts)
+    private val endings = value("Line endings", R.id.infoEndings, facts)
+    private val syntax = value("Syntax", View.NO_ID, facts)
+    private val recovery = value("Private snapshot", R.id.infoRecovery, facts)
+    private val access = value("Access", View.NO_ID, facts)
+    private val exact = uri?.let { if (it.scheme == "file") it.path ?: it.toString() else it.toString() }
+    private val path = uri?.let { TabsAdapter.formatDisplayPath(host, it) }
+    private val peers = host.tabManager.tabs.filter { it.title == tab.title }
+        .mapNotNull { it.uri?.let { u -> TabsAdapter.formatDisplayPath(host, u) } }
+    private var provider: String? = null
+    private var location: TextView? = null
+    private fun shortLocation() = TabsAdapter.location(path.orEmpty(), peers, provider)
+
     private val toggle = label(color = palette.accent).apply {
         id = R.id.infoToggle
         minHeight = dp(48)
         gravity = Gravity.CENTER
     }
     private val metrics = row()
-    private val lines = metric("Lines", R.id.infoLines)
     private val words = metric("Words", R.id.infoWords)
     private val characters = metric("Characters", R.id.infoCharacters)
     private val modified = value("Source modified", R.id.infoModified)
-    private val size = value("Stored size", R.id.infoSize)
     private val bom = value("Byte order mark", R.id.infoBom)
     private val newline = value("Final newline", R.id.infoFinalNewline)
-    private val endings = value("Line endings", R.id.infoEndings)
     private val folder = label("Open folder", color = palette.accent).apply {
         visibility = View.GONE
         minHeight = dp(48)
@@ -114,13 +123,13 @@ internal class FileInfoSheet(
         return count
     }
 
-    private fun value(title: String, key: Int): TextView {
+    private fun value(title: String, key: Int, parent: LinearLayout = details): TextView {
         val row = row()
         row.minimumHeight = dp(36)
         val text = label(size = 13f).apply { id = key; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         row.addView(label(title, 13f, palette.textSecondary), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.3f))
-        details.addView(row, MATCH_PARENT, WRAP_CONTENT)
+        parent.addView(row, MATCH_PARENT, WRAP_CONTENT)
         return text
     }
 
@@ -128,12 +137,18 @@ internal class FileInfoSheet(
         val row = row()
         val name = key == R.id.infoName
         val display = label(text, if (name) 18f else 13f, if (name) palette.textPrimary else palette.textSecondary)
+        if (!name) {
+            location = display
+            display.text = shortLocation()
+        }
+        display.minHeight = dp(48)
         display.id = key
         display.maxLines = 1
         display.ellipsize = TextUtils.TruncateAt.MIDDLE
         if (name) display.setTypeface(display.typeface, Typeface.BOLD)
         display.setOnClickListener {
             val reveal = display.maxLines == 1
+            if (!name) display.text = if (reveal || expanded) text else shortLocation()
             display.ellipsize = if (reveal) null else TextUtils.TruncateAt.MIDDLE
             display.maxLines = if (reveal) Int.MAX_VALUE else 1
         }
@@ -161,9 +176,9 @@ internal class FileInfoSheet(
         }, LinearLayout.LayoutParams(dp(36), dp(4)).apply { gravity = Gravity.CENTER; topMargin = dp(10) })
         copyRow("filename", tab.title, R.id.infoName, R.id.infoCopyName)
         if (uri == null) summary.addView(label(host.getString(R.string.info_draft), 13f, palette.textSecondary))
-        else copyRow("location", if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString(),
-            R.id.infoLocation, R.id.infoCopyLocation)
-        for (item in listOf(state, formats, access, recovery, toggle)) summary.addView(item, MATCH_PARENT, WRAP_CONTENT)
+        else copyRow("location", checkNotNull(exact), R.id.infoLocation, R.id.infoCopyLocation)
+        summary.addView(facts, MATCH_PARENT, WRAP_CONTENT)
+        summary.addView(toggle, MATCH_PARENT, WRAP_CONTENT)
         details.addView(metrics, 0, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
         details.addView(folder, MATCH_PARENT, WRAP_CONTENT)
         content.addView(details, MATCH_PARENT, WRAP_CONTENT)
@@ -204,6 +219,7 @@ internal class FileInfoSheet(
 
     private fun setExpanded(show: Boolean) {
         expanded = show
+        location?.let { it.text = if (show || it.maxLines > 1) exact else shortLocation() }
         toggle.setText(if (show) R.string.info_hide else R.string.info_show)
         val icon = if (show) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down
         toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, icon, 0)
@@ -238,10 +254,13 @@ internal class FileInfoSheet(
         val baseline = tab.sourceVersion
         host.fileTasks.submit(work = {
             val intent = folderIntent(uri)?.takeIf { it.resolveActivity(app.packageManager) != null }
-            inspectSource(app, uri) to intent
+            val label = uri.authority?.takeIf { uri.scheme == "content" }?.let { TabsAdapter.providerLabel(app, it) }
+            Triple(inspectSource(app, uri), intent, label)
         }) { result ->
             if (!live() || tab.sourceVersion != baseline) return@submit
-            result.onSuccess { (observed, intent) ->
+            result.onSuccess { (observed, intent, label) ->
+                provider = label
+                location?.let { if (!expanded && it.maxLines == 1) it.text = shortLocation() }
                 missing = observed.missing
                 protected = observed.protected
                 source = observed.version
@@ -258,7 +277,7 @@ internal class FileInfoSheet(
         val snapshot = host.draftStore.recovery(tab.id)
         val time = snapshot.time?.let { dates.format(Date(it)) } ?: "No confirmed snapshot"
         recovery.text = (if (snapshot.failure == null) "" else "Recovery failed · Edits at risk\n") +
-            "Private snapshot · $time"
+            time
         recovery.setTextColor(if (snapshot.failure == null) palette.textSecondary else palette.warning)
     }
 
@@ -271,12 +290,12 @@ internal class FileInfoSheet(
             else -> "Saved"
         }
         val bytes = source?.size.takeIf { uri != null && !missing }
-        state.text = "$saved · $count " + (if (n == 1) "line" else "lines") +
-            (bytes?.let { " · " + Formatter.formatFileSize(host, it) } ?: "")
-        formats.text = listOf(doc.getEncoding(), doc.endingLabel, doc.getLanguage()).joinToString("   ·   ")
-        formats.setTextColor(if (doc.mixedEndings) palette.warning else palette.textSecondary)
+        state.text = saved
+        encoding.text = doc.getEncoding()
+        syntax.text = doc.getLanguage()
+        endings.setTextColor(if (doc.mixedEndings) palette.warning else palette.textPrimary)
         val locked = tab.isReadOnly || doc.isReadOnly() || protected
-        access.visibility = if (uri != null || locked) View.VISIBLE else View.GONE
+        (access.parent as View).visibility = if (uri != null || locked) View.VISIBLE else View.GONE
         access.text = when {
             missing -> "Source unavailable"
             locked -> "Read-only · The original cannot be changed"

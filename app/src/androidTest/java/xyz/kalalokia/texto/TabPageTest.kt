@@ -2,6 +2,7 @@ package xyz.kalalokia.texto
 
 import android.net.Uri
 import java.io.File
+import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import androidx.core.view.descendants
@@ -293,6 +294,44 @@ class TabPageTest {
         val intervals = times.zipWithNext { a, b -> (b - a) / 1000 }.sorted()
         android.util.Log.i("TextoTabs", "drag=$drag p95us=${intervals[341]} maxus=${intervals.last()} late=${intervals.count { it > 25000 }}")
     }
+    @Test fun gridTitleTapWithSmallMovementSwitchesWithoutReordering() {
+        val settings = SettingsStore(context)
+        val previous = settings.gridTabs
+        try {
+            settings.gridTabs = true
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                s.awaitFileTasks()
+                s.onActivity { a ->
+                    a.tabManager.createNewTab("Other")
+                    a.showTabSwitcher()
+                }
+                instrumentation.waitForIdleSync()
+                s.onActivity { a ->
+                    val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                    val title = list.descendants.filterIsInstance<android.widget.TextView>()
+                        .single { it.text.toString() == "Untitled" }
+                    val bounds = android.graphics.Rect()
+                    title.getDrawingRect(bounds)
+                    list.offsetDescendantRectToMyCoords(title, bounds)
+                    val start = android.os.SystemClock.uptimeMillis()
+                    fun send(action: Int, dx: Float) {
+                        val event = MotionEvent.obtain(start, android.os.SystemClock.uptimeMillis(), action,
+                            bounds.exactCenterX() + dx, bounds.exactCenterY(), 0)
+                        try { list.dispatchTouchEvent(event) } finally { event.recycle() }
+                    }
+                    send(MotionEvent.ACTION_DOWN, 0f)
+                    send(MotionEvent.ACTION_MOVE, 2f)
+                    send(MotionEvent.ACTION_UP, 2f)
+                }
+                instrumentation.waitForIdleSync()
+                s.onActivity { a ->
+                    assertEquals(listOf("Untitled", "Other"), a.tabManager.tabs.map { it.title })
+                    assertEquals(0, a.tabManager.activeTabIndex)
+                }
+            }
+        } finally { settings.gridTabs = previous }
+    }
+
     @Test fun gridShowsBoundedPreviewAndDragOrderMatchesHeader() {
         val settings = SettingsStore(context)
         val previous = settings.gridTabs
@@ -309,9 +348,23 @@ class TabPageTest {
                 s.onActivity { a ->
                     val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
                     assertEquals(2, (list.layoutManager as androidx.recyclerview.widget.GridLayoutManager).spanCount)
-                    assertTrue(list.descendants.filterIsInstance<android.widget.TextView>().any {
-                        it.text.toString() == content.take(160)
-                    })
+                    val labels = list.descendants.filterIsInstance<android.widget.TextView>().toList()
+                    val sample = labels.single { it.text.toString() == content.take(160) }
+                    assertEquals(3, sample.maxLines)
+                    assertEquals(android.graphics.Typeface.MONOSPACE, sample.typeface)
+                    assertNull(sample.background)
+                    assertTrue(labels.none { it.isShown && it.contentDescription == "Reorder Preview" })
+                    val title = labels.single { it.text.toString() == "Preview" }
+                    val paths = labels.filter { it.text.toString() == "Unsaved draft" }
+                    assertEquals(2, paths.size)
+                    assertTrue(paths.all { it.maxLines == 1 && it.textSize < sample.textSize })
+                    val action = title.createAccessibilityNodeInfo().actionList.single { it.label == "Reorder" }
+                    assertTrue(title.performAccessibilityAction(action.id, null))
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                instrumentation.waitForIdleSync()
+                s.onActivity { a ->
                     assertTrue(a.tabManager.moveTab(1, 0))
                     assertEquals(0, a.tabManager.activeTabIndex)
                     a.hideTabSwitcher()
@@ -363,5 +416,39 @@ class TabPageTest {
             release.countDown()
             files.forEach { it.delete() }
         }
+    }
+
+    @Test fun listRebindsDraftAndDistinguishesParentSuffixes() {
+        val prefs = SettingsStore(context)
+        val previous = prefs.gridTabs
+        try {
+            prefs.gridTabs = false
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                s.awaitFileTasks()
+                s.onActivity { a ->
+                    a.editorView.insertTextAtCursor("private excerpt")
+                    for (root in listOf("Home", "Work"))
+                        a.tabManager.createNewTab("notes", uri = Uri.parse("file:///$root/Docs/notes"))
+                    a.showTabSwitcher()
+                    val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                    val adapter = list.adapter as xyz.kalalokia.texto.ui.TabsAdapter
+                    val holder = adapter.createViewHolder(list, adapter.getItemViewType(0))
+                    val row = holder.itemView as android.view.ViewGroup
+                    fun bind(index: Int): List<String> {
+                        adapter.onBindViewHolder(holder, index)
+                        return row.descendants.filterIsInstance<android.widget.TextView>()
+                            .filter { it.visibility == View.VISIBLE }.map { it.text.toString() }.toList()
+                    }
+                    assertTrue("Unsaved draft" in bind(0))
+                    assertFalse("private excerpt" in bind(0))
+                    assertTrue(row.descendants.any { it.contentDescription == "Unsaved" })
+                    assertTrue("Home/Docs" in bind(1))
+                    assertFalse(row.descendants.any { it.contentDescription == "Unsaved" })
+                    assertTrue("Work/Docs" in bind(2))
+                    for (action in listOf("Close notes", "Reorder notes"))
+                        assertTrue(row.descendants.single { it.contentDescription == action }.minimumHeight >= a.manager.dp(48))
+                }
+            }
+        } finally { prefs.gridTabs = previous }
     }
 }

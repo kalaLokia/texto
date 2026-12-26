@@ -1,65 +1,65 @@
 package xyz.kalalokia.texto.ui
 
 import android.content.Context
+import android.graphics.Typeface
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.TextUtils
 import android.view.*
 import android.widget.*
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import xyz.kalalokia.texto.data.*
+import xyz.kalalokia.texto.R
 
 internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<TabsAdapter.Holder>() {
     private data class Row(val name: String, val path: String = "", val tab: Tab? = null,
                            val recent: RecentFile? = null, var folder: String = "")
     private val rows = mutableListOf<Row>()
-    private val paths = object : android.util.LruCache<Uri, String>(80) {}
+    private val providers = mutableMapOf<String, String>()
     private val resolver = xyz.kalalokia.texto.core.LatestTask { page.host.runOnUiThread(it) }
     fun close() = resolver.close()
-    private fun path(uri: Uri) = paths.get(uri) ?: if (uri.scheme == "file")
-        formatDisplayPath(page.host, uri) else uri.toString()
 
     private fun resolveLocations(files: List<RecentFile>) {
-        val pending = (page.model.tabs.mapNotNull { it.uri } + files.map { Uri.parse(it.uriString) })
-            .distinct().filter { it.scheme == "content" && paths.get(it) == null }
-        if (pending.isEmpty()) return
+        val authorities = (page.model.tabs.mapNotNull { it.uri } + files.map { Uri.parse(it.uriString) })
+            .filter { it.scheme == "content" }.mapNotNull { it.authority }.toSet()
+        providers.keys.retainAll(authorities)
+        val pending = authorities - providers.keys
+        if (pending.isEmpty()) return resolver.cancel()
         val app = page.host.applicationContext
-        resolver.submit({ pending.associateWith { formatDisplayPath(app, it) } }) { result ->
-            val resolved = result.getOrNull() ?: return@submit
-            resolved.forEach { (uri, location) -> paths.put(uri, location) }
-            if (resolved.any { it.key.toString() != it.value }) page.refresh()
+        resolver.submit({ pending.associateWith { providerLabel(app, it) } }) { result ->
+            providers.putAll(result.getOrNull() ?: return@submit)
+            page.refresh()
         }
     }
+
+    private fun path(uri: Uri) = formatDisplayPath(page.host, uri)
 
     fun update(recent: Boolean, query: String) {
         rows.clear()
         val history = if (recent || page.searching) page.history.getRecentFiles() else emptyList()
         resolveLocations(history)
         fun section(label: String, items: List<Row>) {
-            val matches = items.filter { it.name.contains(query, true) || it.path.contains(query, true) }
+            val matches = items.filter { it.name.contains(query, true) || it.path.contains(query, true) ||
+                it.folder.contains(query, true) }
             if (matches.isEmpty()) return
             if (page.searching || recent) rows.add(Row(label))
-            val groups = matches.groupBy { it.name }
-            for (item in matches) {
-                val parent = item.path.substringBeforeLast('/', "")
-                val peers = groups.getValue(item.name)
-                item.folder = if (item.path.startsWith("/")) {
-                    val parts = parent.split('/')
-                    (1..parts.size).map { parts.takeLast(it).joinToString("/") }.firstOrNull { suffix ->
-                        peers.none { it !== item && it.path.substringBeforeLast('/').endsWith("/$suffix") }
-                    } ?: parent
-                } else Uri.parse(item.path).authority.orEmpty().let {
-                    if (peers.size > 1) item.path else it
-                }
-                rows.add(item)
-            }
+            rows.addAll(matches)
         }
-        if (!recent || page.searching) section("Open files", page.model.tabs.map {
+        fun locations(items: List<Row>): List<Row> {
+            val groups = items.groupBy { it.name }
+            for (item in items) {
+                val authority = Uri.parse(item.path).authority
+                item.folder = location(item.path, groups.getValue(item.name).map { it.path }, providers[authority])
+            }
+            return items
+        }
+        if (!recent || page.searching) section("Open files", locations(page.model.tabs.map {
             Row(it.title, it.uri?.let(::path).orEmpty(), tab = it)
-        })
+        }))
         if (recent || page.searching) {
-            val files = history.map { Row(it.title, path(Uri.parse(it.uriString)), recent = it) }
+            val files = locations(history.map { Row(it.title, path(Uri.parse(it.uriString)), recent = it) })
             if (page.searching) section("Recent files", files)
             else files.groupBy { android.text.format.DateFormat.getMediumDateFormat(page.host).format(java.util.Date(it.recent!!.lastOpened)) }
                 .forEach { (date, items) -> section(date, items) }
@@ -73,44 +73,114 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
         notifyItemMoved(from, to)
     }
 
+    override fun getItemViewType(position: Int) = if (page.grid) 1 else 0
     override fun getItemCount() = rows.size
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(LinearLayout(parent.context))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(LinearLayout(parent.context), viewType == 1)
     override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(position)
     override fun onViewAttachedToWindow(holder: Holder) = holder.preview()
 
-    inner class Holder(private val box: LinearLayout) : RecyclerView.ViewHolder(box) {
+    inner class Holder(private val box: LinearLayout, private val grid: Boolean) : RecyclerView.ViewHolder(box) {
         private val line = LinearLayout(page.host).apply { gravity = Gravity.CENTER_VERTICAL }
         private val handle = page.button("≡", "Reorder") {}
         private val title = TextView(page.host).apply {
-            textSize = 16f
+            textSize = if (grid) 14f else 16f
+            if (grid) {
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                minHeight = page.dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+            }
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
-        private val dot = TextView(page.host)
-        private val end = page.button("×", "Close") {}
-        private val detail = TextView(page.host).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.START }
-        private val sample = TextView(page.host).apply { maxLines = 3 }
+        private val dot = TextView(page.host).apply { textSize = 11f }
+        private val file = ImageView(page.host)
+        private val end = page.button("", "Close") {}
+        private val detail = TextView(page.host).apply { ellipsize = TextUtils.TruncateAt.START }
+        private val sample = TextView(page.host).apply {
+            setLines(3)
+            ellipsize = TextUtils.TruncateAt.END
+            typeface = Typeface.MONOSPACE
+            textSize = 12f
+            setPadding(page.dp(10), 0, page.dp(10), 0)
+        }
         private var current: Tab? = null
+        private var reorderAction: Int? = null
         init {
-            box.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(page.dp(4),page.dp(4),page.dp(4),page.dp(4)) }
+            box.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(page.dp(8),page.dp(4),page.dp(8),page.dp(4)) }
             box.orientation = LinearLayout.VERTICAL
-            box.setPadding(0, 0, 0, page.dp(8))
+            box.setPadding(0, page.dp(4), 0, page.dp(4))
             box.addView(line)
-            line.addView(handle, page.dp(48), -2)
-            line.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            line.addView(dot)
-            line.addView(end, page.dp(48), -2)
-            box.addView(sample)
-            box.addView(detail)
+            if (!grid) line.addView(handle, page.dp(48), page.dp(48))
+            line.addView(file, page.dp(30), page.dp(22))
+            val labels = LinearLayout(page.host).apply { orientation = LinearLayout.VERTICAL }
+            line.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            val heading = LinearLayout(page.host).apply { gravity = Gravity.CENTER_VERTICAL }
+            labels.addView(heading)
+            heading.addView(dot, page.dp(14), -2)
+            heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            line.addView(end, page.dp(48), page.dp(48))
+            if (grid) {
+                line.addView(handle, page.dp(48), page.dp(48))
+                box.addView(sample)
+                box.addView(detail)
+                title.setOnClickListener { box.performClick() }
+                val slop = ViewConfiguration.get(page.host).scaledTouchSlop
+                var downX = 0f
+                var downY = 0f
+                title.setOnTouchListener { view, event ->
+                    if (page.selecting) return@setOnTouchListener false
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = event.x
+                            downY = event.y
+                            // Keep vertical drags on the title while distinguishing them from taps.
+                            view.parent.requestDisallowInterceptTouchEvent(true)
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            if (kotlin.math.hypot(event.x - downX, event.y - downY) > slop) {
+                                view.parent.requestDisallowInterceptTouchEvent(false)
+                                view.cancelPendingInputEvents()
+                                view.isPressed = false
+                                page.drag.startDrag(this)
+                            }
+                        }
+                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP ->
+                            view.parent.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
+            } else {
+                labels.addView(detail)
+                handle.setOnTouchListener { _, event ->
+                    if (!page.selecting && event.actionMasked == MotionEvent.ACTION_DOWN) page.drag.startDrag(this)
+                    false
+                }
+            }
             box.isFocusable = true
+        }
+
+        private fun reorder(anchor: View, tab: Tab) {
+            PopupMenu(page.host, anchor).apply {
+                val index = page.model.tabs.indexOf(tab)
+                for (delta in listOf(-1, 1)) {
+                    if (page.model.tabs.getOrNull(index + delta)?.pinned != tab.pinned) continue
+                    menu.add(if (delta < 0) "Move earlier" else "Move later").setOnMenuItemClickListener {
+                        val from = page.model.tabs.indexOf(tab)
+                        page.model.moveTab(from, from + delta)
+                    }
+                }
+                show()
+            }
         }
 
         fun preview() {
             val tab = current ?: return
-            if (!tab.document.isValid || (!page.grid && tab.uri != null)) return
-            val text = tab.document.getTextSlice(0, 160).trim()
-            if (page.grid) sample.text = text
-            else detail.text = text.replace('\n', ' ').ifEmpty { "Draft" }
+            if (grid && tab.document.isValid) sample.text = tab.document.getTextSlice(0, 160).trim()
+        }
+
+        private fun TextView.icon(resource: Int, tint: Int) {
+            background = if (resource == 0) null else android.graphics.drawable.InsetDrawable(
+                page.host.getDrawable(resource)!!.mutate().apply { setTint(tint) }, page.dp(13))
         }
 
         fun bind(position: Int) {
@@ -125,17 +195,15 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             box.isSelected = selected
             box.isFocusable = tab != null || recent != null
             title.text = (if (tab?.pinned == true) "⚑ " else "") + item.name
-            title.setCompoundDrawablesWithIntrinsicBounds(
-                if (page.grid || (tab == null && recent == null)) 0
-                else if (item.name.endsWith(".md", true)) xyz.kalalokia.texto.R.drawable.ic_reader
-                else xyz.kalalokia.texto.R.drawable.ic_files, 0, 0, 0)
-            title.compoundDrawablePadding = page.dp(6)
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(title, android.content.res.ColorStateList.valueOf(c.textMuted))
+            file.isVisible = tab != null || recent != null
+            file.setImageResource(if (item.name.endsWith(".md", true)) R.drawable.ic_reader else R.drawable.ic_files)
+            file.setColorFilter(c.textMuted)
             title.setTextColor(if (selected) c.accent else c.textPrimary)
-            title.setPadding(page.dp(6), page.dp(8), 0, page.dp(8))
-            handle.isVisible = normal
+            title.setPadding(0, page.dp(4), 0, page.dp(4))
+            handle.icon(if (page.selecting) 0 else R.drawable.ic_grip, c.textSecondary)
+            handle.isVisible = normal && (!grid || page.selecting)
             handle.text = when {
-                !page.selecting -> "≡"
+                !page.selecting -> ""
                 selected -> "☑"
                 else -> "☐"
             }
@@ -144,44 +212,43 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
                 if (selected) "Deselect ${item.name}" else "Select ${item.name}"
             } else "Reorder ${item.name}"
             handle.isSelected = page.selecting && selected
-            handle.setOnTouchListener { _, event ->
-                if (!page.selecting && event.actionMasked == MotionEvent.ACTION_DOWN) page.drag.startDrag(this)
-                false
+            if (grid) {
+                reorderAction?.let { ViewCompat.removeAccessibilityAction(title, it) }
+                reorderAction = if (page.selecting || tab == null) null else
+                    ViewCompat.addAccessibilityAction(title, "Reorder") { _, _ ->
+                        reorder(title, tab)
+                        true
+                    }
             }
             handle.setOnClickListener {
                 if (tab == null) return@setOnClickListener
-                if (page.selecting) page.select(tab)
-                else PopupMenu(page.host, handle).apply {
-                    val index = page.model.tabs.indexOf(tab)
-                    for (delta in listOf(-1, 1)) {
-                        if (page.model.tabs.getOrNull(index + delta)?.pinned == tab.pinned)
-                            menu.add(if (delta < 0) "Move earlier" else "Move later").setOnMenuItemClickListener {
-                                page.model.moveTab(index, index + delta)
-                            }
-                    }
-                    show()
-                }
+                if (page.selecting) page.select(tab) else reorder(handle, tab)
             }
-            dot.isVisible = false
+            dot.visibility = View.GONE
             dot.setTextColor(c.modified)
             if (tab != null) dot.showIndicator(tab)
+            if (!grid && normal && !dot.isVisible) dot.visibility = View.INVISIBLE
             end.isVisible = !page.searching && !page.selecting && (normal || recent != null)
-            end.text = if (normal) "×" else "⋮"
+            end.icon(if (normal) R.drawable.ic_close else 0, c.textSecondary)
+            end.text = if (normal) "" else "⋮"
             end.contentDescription = if (normal) "Close ${item.name}" else "Options for ${item.name}"
             end.setTextColor(c.textSecondary)
             end.setOnClickListener {
                 if (tab != null && page.model.tabs.any { it === tab }) page.host.requestCloseTab(tab)
                 else if (recent != null) page.recentMenu(end, recent, item.path)
             }
-            sample.isVisible = page.grid
+            sample.isVisible = grid
             sample.text = ""
-            sample.setPadding(page.dp(12),0,page.dp(12),0)
             sample.setTextColor(c.textSecondary)
             detail.isVisible = tab != null || recent != null
             detail.setTextColor(c.textSecondary)
-            detail.setPadding(page.dp(if (normal && !page.grid) 54 else 12),0,page.dp(8),0)
+            detail.textSize = if (grid) 11f else 13f
+            detail.maxLines = if (!grid && page.host.resources.configuration.fontScale > 1f) 3 else 1
+            detail.ellipsize = if (detail.maxLines == 1) TextUtils.TruncateAt.START else TextUtils.TruncateAt.END
+            if (grid) detail.setPadding(page.dp(10), page.dp(8), page.dp(10), page.dp(6))
+            else detail.setPadding(if (dot.visibility != View.GONE) page.dp(14) else 0, 0, page.dp(4), page.dp(4))
             val time = recent?.let { android.text.format.DateFormat.getTimeFormat(page.host).format(java.util.Date(it.lastOpened)) }
-            detail.text = listOfNotNull(item.folder.ifEmpty { "Draft" }, time).joinToString(" · ")
+            detail.text = listOfNotNull(item.folder, time).joinToString(" · ")
             box.setOnClickListener {
                 if (tab != null) page.activate(tab) else if (recent != null) page.open(recent)
             }
@@ -194,6 +261,25 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
     }
 
     companion object {
+        fun providerLabel(context: Context, authority: String): String = runCatching {
+            val pm = context.packageManager
+            pm.resolveContentProvider(authority, 0)?.loadLabel(pm)?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() && "://" !in it }
+        }.getOrNull() ?: "External file"
+
+        fun location(path: String, peers: List<String>, provider: String?): String {
+            if (path.isEmpty()) return "Unsaved draft"
+            if (!path.startsWith('/')) return provider ?: "External file"
+            val parent = path.substringBeforeLast('/').ifEmpty { "/" }
+            val others = peers.filter { it != path && it.startsWith('/') }.map { it.substringBeforeLast('/') }
+            val parts = parent.split('/').filter { it.isNotEmpty() }
+            for (length in 1..parts.size) {
+                val suffix = parts.takeLast(length).joinToString("/")
+                if (others.none { it.endsWith("/$suffix") }) return suffix
+            }
+            return parent
+        }
+
         @Suppress("UNUSED_PARAMETER")
         fun formatDisplayPath(context: Context, uri: Uri): String {
             val id = if (uri.scheme == "content") runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty() else ""

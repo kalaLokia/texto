@@ -478,7 +478,7 @@ class ReleaseReadinessTest {
                     assertTrue(value(R.id.infoRecovery).contains("Recovery failed"))
                     assertTrue(value(R.id.infoRecovery).contains(dates.format(java.util.Date(confirmed))))
                     assertTrue(value(R.id.infoSummary).contains("Unsaved"))
-                    assertEquals(file.path, value(R.id.infoLocation))
+                    assertEquals(file.parentFile!!.name, value(R.id.infoLocation))
                     assertEquals("abc", file.readText())
                 }
             }
@@ -501,8 +501,9 @@ class ReleaseReadinessTest {
             scenario.onActivity { a ->
                 val sheet = a.currentBottomSheet!!
                 val path = sheet.findViewById<TextView>(R.id.infoLocation)!!
-                assertEquals(uri.toString(), path.text.toString())
+                assertEquals("External file", path.text.toString())
                 path.performClick()
+                assertEquals(uri.toString(), path.text.toString())
                 assertTrue(path.maxLines > 1)
                 assertTrue(sheet.findViewById<TextView>(R.id.infoSize)!!.text.isNullOrEmpty())
                 assertTrue(sheet.findViewById<TextView>(R.id.infoModified)!!.text.isNullOrEmpty())

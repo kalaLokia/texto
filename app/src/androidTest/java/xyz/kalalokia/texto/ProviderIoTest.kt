@@ -11,6 +11,7 @@ import android.provider.DocumentsContract.Document
 import android.content.pm.PackageManager
 import xyz.kalalokia.texto.core.inspectSource
 import android.os.ParcelFileDescriptor
+import androidx.core.view.descendants
 import android.view.View
 import android.view.inspector.WindowInspector
 import android.widget.TextView
@@ -486,5 +487,40 @@ class ProviderIoTest {
                 assertFalse(file.exists())
             }
         } finally { file.delete() }
+    }
+
+    @Test fun opaqueTwinsKeepIdentifiersSearchableButOutOfSummaries() {
+        DraftStore(base).clearAllDrafts()
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                for (token in listOf("alpha", "beta"))
+                    a.tabManager.createNewTab("same.txt", uri = Uri.parse("content://texto.unknown/$token"))
+                xyz.kalalokia.texto.data.RecentFilesStore(base).clear()
+                a.showTabSwitcher()
+                a.manager.search()
+                val overlay = a.findViewById<android.view.ViewGroup>(R.id.tabDropdownOverlay)
+                overlay.descendants.filterIsInstance<android.widget.EditText>().single().setText("beta")
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            s.onActivity { a ->
+                val list = a.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDropdownTabs)
+                assertEquals(2, list.adapter!!.itemCount)
+                val labels = list.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertTrue(labels.toString(), "External file" in labels)
+                assertFalse(labels.any { it.contains("content://") })
+                a.showFileInfo(a.tabManager.tabs[1])
+                a.currentBottomSheet!!.dismiss()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            s.onActivity { a ->
+                a.showFileInfo(a.tabManager.tabs.first())
+            }
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                assertNull(a.currentBottomSheet!!.findViewById<View>(R.id.infoLocation))
+                assertEquals("beta", a.tabManager.activeTab!!.uri!!.lastPathSegment)
+            }
+        }
     }
 }
