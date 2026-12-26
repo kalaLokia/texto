@@ -159,6 +159,46 @@ class ProviderIoTest {
         assertFalse(version.differs(xyz.kalalokia.texto.core.SourceVersion("other", 5, "123")))
     }
 
+    @Test fun failedProtectedCopyPreservesSourceAndRetryNeedsAnotherPicker() {
+        DraftStore(base).clearAllDrafts()
+        val source = File.createTempFile("protected", ".md", base.cacheDir)
+        val ctx = contextWith { throw IOException("Could not create destination") }
+        try {
+            source.writeText("original")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                val titles = mutableListOf<String>()
+                var retry: (() -> Unit)? = null
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.createNewTab("Orchid.md", "original", Uri.fromFile(source))
+                    tab.document.insert(0, "edit ")
+                    tab.document.setReadOnly(true)
+                    tab.isReadOnly = true
+                    val saves = SaveCoordinator(ctx, a.tabManager, a.fileTasks, { false }, { titles.add(it) }) {
+                        _, result, current ->
+                        assertTrue(result.isFailure)
+                        assertFalse(current)
+                    }
+                    saves.onFailure = { _, _, action -> retry = action }
+                    saves.request(tab, saveAs = true) { fail("closed after failed copy") }
+                    saves.picked(uri)
+                }
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    assertEquals(Uri.fromFile(source), tab.uri)
+                    assertEquals("Orchid.md", tab.title)
+                    assertTrue(tab.isReadOnly && tab.document.isReadOnly())
+                    assertTrue(tab.isModified)
+                    assertEquals("edit original", tab.document.getLine(0))
+                    checkNotNull(retry).invoke()
+                    assertEquals(listOf("Orchid.md", "Orchid.md"), titles)
+                }
+                assertEquals("original", source.readText())
+            }
+        } finally { source.delete() }
+    }
+
     @Test fun failedProviderWritesNeverCloseOrChangeDestination() {
         DraftStore(base).clearAllDrafts()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -219,7 +259,9 @@ class ProviderIoTest {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val file = File.createTempFile("slow-save", ".txt", base.cacheDir)
-        val ctx = contextWith { mode ->
+        val ctx = contextWith(metadata = {
+            MatrixCursor(arrayOf(Document.COLUMN_DISPLAY_NAME)).apply { addRow(arrayOf("Orchid copy.md")) }
+        }) { mode ->
             started.countDown()
             check(release.await(10, TimeUnit.SECONDS))
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
@@ -238,7 +280,8 @@ class ProviderIoTest {
                         completions++
                     }
                     saves.onProgress = { a.updateHeaderUI() }
-                    saves.write(tab, uri) { fail("closed a newer revision") }
+                    saves.request(tab, saveAs = true) { fail("closed a newer revision") }
+                    saves.picked(uri)
                 }
                 try {
                     assertTrue(started.await(5, TimeUnit.SECONDS))
@@ -258,6 +301,8 @@ class ProviderIoTest {
                     assertEquals(1, completions)
                     val tab = a.tabManager.activeTab!!
                     assertTrue(tab.isModified)
+                    assertEquals(uri, tab.uri)
+                    assertEquals("Orchid copy.md", tab.title)
                     assertEquals("snapshot newer", tab.document.getLine(0))
                 }
                 assertArrayEquals("snapshot".toByteArray(), file.readBytes())

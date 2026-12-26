@@ -1,5 +1,8 @@
 package xyz.kalalokia.texto
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.View
@@ -518,6 +521,49 @@ class FileOperationsTest {
                 assertEquals("external", file.readText())
             }
         } finally { file.delete() }
+    }
+
+    @Test fun editableSaveNamesUseGenericMimeAndCancellationKeepsDraft() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val launches = mutableListOf<Intent>()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CREATE_DOCUMENT) return null
+                launches.add(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            instrumentation.addMonitor(monitor)
+            try {
+                for (title in listOf("Orchid", "Orchid.md", "Plain.txt")) {
+                    scenario.onActivity { a ->
+                        val tab = a.tabManager.createNewTab(title)
+                        tab.document.insert(0, "# Orchid 🌸\n")
+                        a.saveActiveTabOrSaveAs(saveAs = true)
+                        val intent = launches.single()
+                        assertEquals("application/octet-stream", intent.type)
+                        assertEquals(if (title == "Orchid") "Orchid.txt" else title,
+                            intent.getStringExtra(Intent.EXTRA_TITLE))
+                        launches.clear()
+                    }
+                    instrumentation.waitForIdleSync()
+                    scenario.onActivity { a ->
+                        val tab = a.tabManager.activeTab!!
+                        assertFalse(a.saves.pendingFor(tab))
+                        assertEquals(title, tab.title)
+                        assertNull(tab.uri)
+                        assertTrue(tab.isModified)
+                        assertEquals("# Orchid 🌸\n", tab.document.getLine(0))
+                        tab.document.undo()
+                        assertEquals(0, tab.document.getUtf16Length())
+                    }
+                }
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+        }
     }
 
     @Test fun protectedSourceRequiresDifferentDestinationAndKeepsUndo() {

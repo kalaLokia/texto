@@ -272,7 +272,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val saveDocumentLauncher =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
             saves.picked(uri)
         }
 
