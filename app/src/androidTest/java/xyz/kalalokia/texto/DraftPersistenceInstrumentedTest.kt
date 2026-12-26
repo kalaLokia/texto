@@ -341,6 +341,33 @@ class DraftPersistenceInstrumentedTest {
         assertEquals("one two", payloads().single().readText())
     }
 
+    @Test fun failedFirstSnapshotStaysUnconfirmedUntilPrivateRetryPublishes() {
+        val source = File.createTempFile("draft", ".txt", context.cacheDir)
+        try {
+            source.writeText("source")
+            val tab = manager.createNewTab("draft.txt", "source", Uri.fromFile(source))
+            tab.document.insert(0, "unsaved ")
+            store.beforePublish = { throw IOException("storage unavailable") }
+            repeat(2) { attempt ->
+                store.saveDraft(tab, active = true, retry = attempt > 0)
+                store.awaitIdle()
+                assertNull(store.recovery(tab.id).time)
+                assertEquals("storage unavailable", store.recovery(tab.id).failure)
+                assertFalse(File(dir, "${tab.id}.meta").exists())
+                assertTrue(payloads().isEmpty())
+                assertTrue(tab.isModified)
+            }
+            store.beforePublish = {}
+            store.saveDraft(tab, active = true, retry = true)
+            store.awaitIdle()
+            assertNull(store.recovery(tab.id).failure)
+            assertNotNull(store.recovery(tab.id).time)
+            assertEquals("unsaved source", payloads().single().readText())
+            assertTrue(tab.isModified)
+            assertEquals("source", source.readText())
+        } finally { source.delete() }
+    }
+
     @Test fun privateRetryPublishesLatestTextWithoutSavingSource() {
         val source = File.createTempFile("private", ".txt", context.cacheDir)
         try {

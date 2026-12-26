@@ -1307,6 +1307,8 @@ class MainActivity : AppCompatActivity() {
         if (::manager.isInitialized) manager.refresh()
     }
 
+    internal fun openSettings() = startActivity(feedback.settingsIntent())
+
     internal fun retryRecovery(tab: Tab) {
         if (tab !== tabManager.activeTab) return
         captureEditorState(tab)
@@ -2166,7 +2168,7 @@ class MainActivity : AppCompatActivity() {
         action(R.id.menuDocumentFormat, visible = !settingsStore.showStatusBar) { showDocumentSheet() }
         action(R.id.menuFileInfo) { showFileInfo(tab) }
         action(R.id.menuReload, visible = tab.uri != null) { requestReload(tab) }
-        action(R.id.menuSettings) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        action(R.id.menuSettings) { openSettings() }
 
         menu.findViewById<MaterialSwitch>(R.id.menuWordWrap).bindSetting(settingsStore::wordWrap, palette)
         menu.findViewById<MaterialSwitch>(R.id.menuLineNumbers).bindSetting(settingsStore::showLineNumbers, palette)

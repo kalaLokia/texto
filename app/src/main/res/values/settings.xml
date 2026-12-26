@@ -41,6 +41,13 @@
     <string name="swipe_tip">Swipe the filename left or right to switch tabs, even when the tab strip is hidden.</string>
     <string name="open_in_view">Open in View mode</string>
     <string name="open_explanation">New files opened from other apps start in View. Open tabs keep their current mode.</string>
+    <string name="draft_recovery">Recovery</string>
+    <string name="draft_automatic">Automatic</string>
+    <string name="draft_warning">Needs attention</string>
+    <string name="draft_unavailable">Return to the editor to check recovery</string>
+    <string name="draft_details">Details</string>
+    <string name="draft_retry">Retry</string>
+    <string name="draft_help">Texto keeps drafts on this device to restore tabs and unsaved changes. Only Save writes to the original file.</string>
     <string name="private_drafts">Private drafts</string>
     <string name="draft_explanation">Texto keeps private drafts on this device to restore tabs after an interruption. Only Save writes to the original file.</string>
     <string name="fullscreen">Fullscreen</string>

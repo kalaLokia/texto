@@ -214,7 +214,7 @@ internal class TabPage(
                 action("Close saved tabs", saved.isNotEmpty()) { batch(saved, true) }
                 action("Settings") {
                     host.hideTabSwitcher()
-                    host.startActivity(Intent(host, SettingsActivity::class.java))
+                    host.openSettings()
                 }
                 show()
             }

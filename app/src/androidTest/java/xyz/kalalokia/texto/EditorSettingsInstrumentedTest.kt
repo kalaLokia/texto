@@ -1,6 +1,10 @@
 package xyz.kalalokia.texto
 
 import android.content.Intent
+import android.net.Uri
+import java.io.File
+import java.io.IOException
+import xyz.kalalokia.texto.ui.FileFeedback
 import android.graphics.Color
 import android.view.View
 import android.widget.CompoundButton
@@ -10,6 +14,7 @@ import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import android.widget.TextView
 import android.widget.EditText
+import androidx.lifecycle.LiveData
 import androidx.test.core.app.ActivityScenario
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -19,6 +24,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import xyz.kalalokia.texto.data.DraftStore
+import xyz.kalalokia.texto.data.Tab
 import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.ExtraKeyRow
@@ -60,6 +66,121 @@ class EditorSettingsInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val draftStore = DraftStore(context)
         draftStore.clearAllDrafts()
+    }
+
+    @SdkSuppress(minSdkVersion = 29)
+    @Test fun privateDraftWarningFollowsActiveTabAndRetryOnlyPublishesRecovery() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val source = File.createTempFile("settings", ".txt", inst.targetContext.cacheDir)
+        val monitor = inst.addMonitor(SettingsActivity::class.java.name, null, false)
+        fun settings() = (monitor.waitForActivityWithTimeout(5000) as SettingsActivity)
+            .also { inst.waitForIdleSync() }
+        fun status(a: SettingsActivity) = a.findViewById<View>(R.id.privateDrafts)
+            .findViewById<TextView>(R.id.settingValue).text.toString()
+        fun dialogText(id: Int) = WindowInspector.getGlobalWindowViews()
+            .mapNotNull { it.findViewById<TextView>(id) }.single()
+        try {
+            source.writeText("safe")
+            ActivityScenario.launch(MainActivity::class.java).use { main ->
+                main.awaitFileTasks()
+                lateinit var host: MainActivity
+                lateinit var store: DraftStore
+                lateinit var tab: Tab
+                main.onActivity { a ->
+                    host = a
+                    store = a.draftStore
+                    tab = a.tabManager.createNewTab("note.txt", "safe", Uri.fromFile(source))
+                    a.retryRecovery(tab)
+                }
+                store.awaitIdle()
+                val last = checkNotNull(store.recovery(tab.id).time)
+                main.onActivity { a ->
+                    store.beforePublish = { throw IOException("disk full") }
+                    tab.document.insert(4, " edit")
+                    a.retryRecovery(tab)
+                    a.openSettings()
+                }
+                var page = settings()
+                store.awaitIdle()
+                inst.runOnMainSync {
+                    page.findViewById<View>(R.id.categoryFiles).performClick()
+                    assertEquals("Needs attention", status(page))
+                    page.recreate()
+                }
+                page = settings()
+                lateinit var publisher: LiveData<FileFeedback.RecoveryStatus?>
+                inst.runOnMainSync {
+                    assertEquals("Needs attention", status(page))
+                    publisher = checkNotNull(FileFeedback.editor(page.intent)).recoveryStatus
+                    assertTrue(publisher.hasActiveObservers())
+                    page.findViewById<View>(R.id.privateDrafts).performClick()
+                    val details = dialogText(android.R.id.message).text.toString()
+                    assertTrue(details.contains("note.txt"))
+                    val formatted = java.text.DateFormat.getDateTimeInstance(
+                        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT
+                    ).format(java.util.Date(last))
+                    assertTrue(details.contains("Last snapshot · $formatted"))
+                    assertTrue(details.contains("disk full"))
+                    // A successful publication for a different tab must not dismiss these details.
+                    val background = host.tabManager.tabs.first { it !== tab }
+                    background.document.insert(0, "unrelated")
+                    DraftStore(host).saveDraft(background)
+                }
+                store.awaitIdle()
+                inst.runOnMainSync {
+                    assertEquals("Needs attention", status(page))
+                    assertTrue(dialogText(android.R.id.message).text.contains("note.txt"))
+                    dialogText(android.R.id.button1).performClick()
+                }
+                inst.waitForIdleSync()
+                store.awaitIdle()
+                inst.waitForIdleSync()
+                assertEquals(last, store.recovery(tab.id).time)
+                assertEquals("safe", store.draftsDir.listFiles()!!.single {
+                    it.name.startsWith(tab.id) && it.extension == "draft"
+                }.readText())
+                inst.runOnMainSync {
+                    assertEquals("Needs attention", status(page))
+                    val other = host.tabManager.createNewTab("other")
+                    assertEquals("Automatic", status(page))
+                    host.retryRecovery(other)
+                }
+                store.awaitIdle()
+                inst.runOnMainSync {
+                    assertEquals("Needs attention", status(page))
+                    page.findViewById<View>(R.id.privateDrafts).performClick()
+                    assertTrue(dialogText(android.R.id.message).text.contains("No confirmed snapshot"))
+                    dialogText(android.R.id.button2).performClick()
+                    host.tabManager.selectTab(tab)
+                    page.findViewById<View>(R.id.privateDrafts).performClick()
+                    store.beforePublish = {}
+                    dialogText(android.R.id.button1).performClick()
+                }
+                inst.waitForIdleSync()
+                store.awaitIdle()
+                inst.waitForIdleSync()
+                inst.runOnMainSync {
+                    assertNull(store.recovery(tab.id).failure)
+                    assertEquals("Automatic", status(page))
+                    assertTrue(tab.isModified)
+                    page.finish()
+                }
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+                var observing = true
+                while (observing && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    inst.runOnMainSync { observing = publisher.hasObservers() }
+                    android.os.SystemClock.sleep(10)
+                }
+                assertFalse(observing)
+                assertEquals("safe edit", store.draftsDir.listFiles()!!.single {
+                    it.name.startsWith(tab.id) && it.extension == "draft"
+                }.readText())
+                assertEquals("safe", source.readText())
+            }
+        } finally {
+            inst.removeMonitor(monitor)
+            source.delete()
+        }
     }
 
     @Test

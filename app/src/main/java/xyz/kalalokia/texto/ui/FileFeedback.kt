@@ -1,6 +1,11 @@
 package xyz.kalalokia.texto.ui
 
 import android.app.AlertDialog
+import android.content.Intent
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
+import java.lang.ref.WeakReference
+import java.util.UUID
 import android.view.View
 import android.widget.TextView
 import xyz.kalalokia.texto.R
@@ -20,7 +25,29 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
     private val observer: (String) -> Unit = { if (it == active?.id) render() }
     private var dialog: AlertDialog? = null
 
-    init { drafts.observe(observer) }
+    // Settings can outlive a configuration change. Route it to the launching editor,
+    // never to another task or to a tab inferred from the last disk manifest.
+    private val session = UUID.randomUUID().toString()
+    private val status = MutableLiveData<RecoveryStatus?>()
+    val recoveryStatus: LiveData<RecoveryStatus?> get() = status
+
+    companion object {
+        const val SESSION = "recoverySession"
+        private val editors = mutableMapOf<String, WeakReference<FileFeedback>>()
+        fun editor(intent: Intent) = editors[intent.getStringExtra(SESSION)]?.get()
+    }
+
+    init {
+        editors[session] = WeakReference(this)
+        drafts.observe(observer)
+    }
+
+    fun settingsIntent() = Intent(activity, SettingsActivity::class.java).putExtra(SESSION, session)
+
+    fun retry(id: String) {
+        val tab = active ?: return
+        if (tab.id == id && drafts.recovery(id).failure != null) activity.retryRecovery(tab)
+    }
 
     fun applyPalette(palette: EditorTheme) {
         for (row in listOf(recovery, file)) {
@@ -35,13 +62,17 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
     }
 
     fun close() {
+        editors.remove(session)
+        status.value = null
         drafts.stopObserving(observer)
         dialog?.dismiss()
     }
 
-    private fun DraftStore.Recovery.stamp() = time?.let {
-        " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
-    }.orEmpty()
+    data class RecoveryStatus(val id: String, val title: String, val state: DraftStore.Recovery) {
+        val last get() = if (state.time == null) "No confirmed snapshot" else "Last snapshot${state.stamp()}"
+        val details get() = "$title\n$last\n\nEdits since the last private snapshot could be lost if Texto closes. " +
+            "Retry updates private recovery only.\n\n${state.failure}"
+    }
 
     fun restored(tab: Tab) {
         val state = drafts.recovery(tab.id)
@@ -87,14 +118,11 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
     fun render() {
         notices.keys.retainAll(activity.tabManager.tabs.map { it.id }.toSet())
         val tab = active
-        val state = tab?.let { drafts.recovery(it.id) }
-        if (tab != null && state?.failure != null) {
-            val last = if (state.time == null) "No confirmed snapshot" else "Last snapshot${state.stamp()}"
-            val detail = "${tab.title}\n$last\n\nEdits since the last private snapshot could be lost if Texto closes. " +
-                "Retry updates private recovery only.\n\n${state.failure}"
-            bind(recovery, Notice("Recovery failed. Edits at risk.\n$last", detail, retry = {
-                if (active === tab) activity.retryRecovery(tab)
-            }), null)
+        val current = tab?.let { RecoveryStatus(it.id, it.title, drafts.recovery(it.id)) }
+        if (status.value != current) status.value = current
+        if (current?.state?.failure != null) {
+            bind(recovery, Notice("Recovery failed. Edits at risk.\n${current.last}", current.details,
+                retry = { retry(current.id) }), null)
         } else recovery.visibility = View.GONE
 
         val notice = notices[tab?.id]
@@ -132,3 +160,7 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
         action(R.id.feedbackDismiss, dismiss)
     }
 }
+
+private fun DraftStore.Recovery.stamp() = time?.let {
+    " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
+}.orEmpty()

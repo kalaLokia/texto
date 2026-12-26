@@ -54,6 +54,51 @@ class SettingsActivity : AppCompatActivity() {
     private var originY = 0
     private var generation = 0
 
+    private var draftDialog: AlertDialog? = null
+    private val recovery get() = FileFeedback.editor(intent)?.recoveryStatus?.value
+
+    private fun bindRecovery(row: View) {
+        val current = recovery
+        val failed = current?.state?.failure != null
+        val unavailable = current == null && intent.hasExtra(FileFeedback.SESSION)
+        row.findViewById<TextView>(R.id.settingSummary).apply {
+            isVisible = failed
+            setText(R.string.draft_details)
+            setTextColor(palette.accent)
+        }
+        row.findViewById<TextView>(R.id.settingValue).apply {
+            isVisible = true
+            setText(when {
+                unavailable -> R.string.draft_unavailable
+                failed -> R.string.draft_warning
+                else -> R.string.draft_automatic
+            })
+            setTextColor(if (failed) palette.warning else palette.textSecondary)
+        }
+    }
+
+    private fun showRecovery() {
+        val current = recovery
+        val builder = AlertDialog.Builder(this).setTitle(R.string.private_drafts)
+        if (current?.state?.failure != null) {
+            builder.setMessage(current.details)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.draft_retry) { _, _ ->
+                    FileFeedback.editor(intent)?.retry(current.id)
+                }
+        } else {
+            val last = current?.let { "\n\n${it.title}\n${it.last}" }.orEmpty()
+            builder.setMessage(getString(R.string.draft_help) + last)
+                .setPositiveButton(android.R.string.ok, null)
+        }
+        draftDialog = builder.show()
+    }
+
+    override fun onDestroy() {
+        draftDialog?.dismiss()
+        super.onDestroy()
+    }
+
     private fun indexPosition() = when {
         searching -> indexY
         wide -> pane.scrollY
@@ -250,6 +295,10 @@ class SettingsActivity : AppCompatActivity() {
         setupSearch(savedInstanceState)
         val savedPage = savedInstanceState?.getInt("pageY") ?: 0
         render(if (!wide && category == null && !searching) indexY else savedPage)
+        FileFeedback.editor(intent)?.recoveryStatus?.observe(this) {
+            draftDialog?.dismiss()
+            content.findViewById<View>(R.id.privateDrafts)?.let(::bindRecovery)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -414,7 +463,9 @@ class SettingsActivity : AppCompatActivity() {
                     choice(R.id.rowDefaultEnding, R.string.default_ending, R.id.defaultEndingValue,
                         settingsStore.defaultLineEnding) { chooseDefaultEnding() }
                 }
-                heading(R.string.private_drafts).id = R.id.privateDrafts
+                group(R.string.draft_recovery) {
+                    bindRecovery(row(R.id.privateDrafts, R.string.private_drafts, click = ::showRecovery))
+                }
                 note(R.string.draft_explanation)
             }
             Category.READER -> reader()
