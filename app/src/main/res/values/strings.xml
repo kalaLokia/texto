@@ -70,4 +70,5 @@
     <string name="cli_denied_help">Check that the shell can write the launcher folder and Texto can access the file. Choose a writable folder for new files.</string>
     <string name="cli_file_shell">ADB shell access does not grant Texto access. Use shared storage such as Download and grant Texto access.</string>
     <string name="cli_file_termux">Termux home is private. For a private file, choose Texto when termux-open prompts. For folders, use shared storage such as Download and grant access in both apps.</string>
+    <string name="reader_loading">Loading Markdown…</string>
 </resources>

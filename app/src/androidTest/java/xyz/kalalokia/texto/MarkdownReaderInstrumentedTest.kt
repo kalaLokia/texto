@@ -68,6 +68,7 @@ class MarkdownReaderInstrumentedTest {
             }
             scenario.onActivity { a ->
                 assertTrue(a.isReaderOpen)
+                assertFalse(a.findViewById<View>(R.id.tvReaderPlaceholder).isShown)
                 a.closeMarkdownReader()
                 assertEquals(5L * 1024 * 1024, a.editorView.document!!.getByteLength())
             }

@@ -20,6 +20,28 @@ import xyz.kalalokia.texto.ui.MainActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+// A pending keyboard resize cancels a scrub by design. An idle main queue or
+// a single pre-draw can precede the final IME insets from the system process.
+internal fun ActivityScenario<MainActivity>.awaitScrubViewport() {
+    val deadline = SystemClock.uptimeMillis() + 5000
+    var height = 0
+    var since = 0L
+    while (SystemClock.uptimeMillis() < deadline) {
+        var current = 0
+        onActivity { a ->
+            val view = a.editorView
+            if (view.hasWindowFocus() && !view.isLayoutRequested) current = view.height
+        }
+        if (current != height) {
+            height = current
+            since = SystemClock.uptimeMillis()
+        }
+        if (height > 0 && SystemClock.uptimeMillis() - since >= 350) return
+        SystemClock.sleep(20)
+    }
+    fail("Editor viewport did not settle before scrub")
+}
+
 class EdgeNavigationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
@@ -37,7 +59,7 @@ class EdgeNavigationTest {
                 view.setScrollOffsets(0f, 0f)
                 view.selectionManager.setSelection(5010, 5000, text.length)
             }
-            instrumentation.waitForIdleSync()
+            scenario.awaitScrubViewport()
             block(scenario)
         }
     }

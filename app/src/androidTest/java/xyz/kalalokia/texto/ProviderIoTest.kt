@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto
 
+import android.content.Intent
 import android.content.ContentProvider
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -37,6 +38,7 @@ class ProviderIoTest {
     private fun contextWith(
         metadata: () -> Cursor? = { null },
         writable: () -> Boolean = { false },
+        readable: () -> Boolean = writable,
         open: (String) -> ParcelFileDescriptor
     ): ContextWrapper {
         val provider = object : ContentProvider() {
@@ -52,9 +54,69 @@ class ProviderIoTest {
         val resolver = ContentResolver.wrap(provider)
         return object : ContextWrapper(base) {
             override fun getContentResolver() = resolver
-            override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int) =
-                if (writable()) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+            override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int): Int {
+                val granted = if (modeFlags == Intent.FLAG_GRANT_READ_URI_PERMISSION) readable() else writable()
+                return if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+            }
         }
+    }
+
+    @Test fun writeOnlyDownloadsSaveDoesNotRequestReadback() {
+        val downloads = Uri.parse("content://com.android.providers.downloads.documents/document/14")
+        val file = File.createTempFile("write-only", ".txt", base.cacheDir)
+        try {
+            val ctx = contextWith(metadata = {
+                MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_SIZE)).apply {
+                    addRow(arrayOf("14", file.length()))
+                }
+            }, writable = { true }, readable = { false }) { mode ->
+                assertEquals("wt", mode)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+            }
+            DocumentWrapper.fromText("saved").use {
+                DocumentFiles.saveTracked(ctx, downloads, it, false, null, emptySet(), null)
+            }
+            assertEquals("saved", file.readText())
+        } finally { file.delete() }
+    }
+
+    @Test fun downloadsDelayedMetadataRequiresMatchingBytesBeforeAdoption() {
+        val downloads = Uri.parse("content://com.android.providers.downloads.documents/document/13")
+        val file = File.createTempFile("downloads", ".txt", base.cacheDir)
+        try {
+            for (externalAt in listOf(0, 3, 4, 5)) {
+                file.writeText("old")
+                var queries = 0
+                var writes = 0
+                val ctx = contextWith(metadata = {
+                    queries++
+                    if (queries == externalAt) file.writeText("other")
+                    val stale = queries <= 3 && queries != externalAt
+                    MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_SIZE,
+                        Document.COLUMN_LAST_MODIFIED)).apply {
+                        addRow(arrayOf("13", if (stale) 3L else file.length(), if (stale) 100L else if (queries == 5 && externalAt == 5) 300L else 200L))
+                    }
+                }, writable = { true }) { mode ->
+                    if (mode != "r") writes++
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+                }
+                val external = externalAt != 0
+                try {
+                    val prior = DocumentWrapper.fromText(if (external) "mine!" else "").use {
+                        DocumentFiles.saveTracked(ctx, downloads, it, false, null, emptySet(), null)
+                    }
+                    assertFalse("a competing write must not be confirmed", external)
+                    DocumentWrapper.fromText("next").use {
+                        DocumentFiles.saveTracked(ctx, downloads, it, true, prior, emptySet(), null)
+                    }
+                } catch (failure: IOException) {
+                    if (!external) throw failure
+                    assertEquals("File changed during save", failure.message)
+                }
+                assertEquals(if (external) "other" else "next", file.readText())
+                assertEquals(if (external) 1 else 2, writes)
+            }
+        } finally { file.delete() }
     }
 
     @Test fun emptyMetadataBeforeAndAfterReadableStreamIsUnknown() {

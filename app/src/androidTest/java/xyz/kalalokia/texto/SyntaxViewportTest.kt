@@ -3,7 +3,6 @@ package xyz.kalalokia.texto
 import android.content.Intent
 import android.net.Uri
 import android.view.MotionEvent
-import androidx.core.view.doOnPreDraw
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -41,16 +40,12 @@ class SyntaxViewportTest {
 
     private fun checkGiantLineHold(scenario: ActivityScenario<MainActivity>) {
         scenario.awaitFileTasks()
-        val laidOut = CountDownLatch(1)
         scenario.onActivity { a ->
             assertFalse(a.editorView.isEditable)
             val view = a.editorView
             view.wordWrap = false
-            // A resize cancels any pending hold. Start after the new tab is laid out.
-            view.doOnPreDraw { laidOut.countDown() }
-            view.invalidate()
         }
-        assertTrue(laidOut.await(5, TimeUnit.SECONDS))
+        scenario.awaitScrubViewport()
         val excerptReady = CountDownLatch(1)
         scenario.onActivity { a ->
             val view = a.editorView

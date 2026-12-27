@@ -17,6 +17,7 @@ import java.io.File
 import xyz.kalalokia.texto.core.DocumentFiles
 import xyz.kalalokia.texto.core.FileTasks
 import xyz.kalalokia.texto.core.SourceState
+import xyz.kalalokia.texto.core.isMarkdownEligible
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -107,7 +108,7 @@ class MainActivity : AppCompatActivity() {
     lateinit var tvReaderTitle: TextView
     lateinit var btnReaderTheme: ImageView
     lateinit var readerContentContainer: FrameLayout
-    var tvReaderPlaceholder: TextView? = null
+    private lateinit var tvReaderPlaceholder: TextView
 
     var isReaderOpen: Boolean = false
         private set
@@ -153,12 +154,6 @@ class MainActivity : AppCompatActivity() {
         val scrollY: Float
     )
     private var savedEditorState: SavedEditorState? = null
-
-    fun isMarkdownEligible(fileName: String?): Boolean {
-        if (fileName.isNullOrEmpty()) return false
-        val lower = fileName.lowercase()
-        return lower.endsWith(".md") || lower.endsWith(".markdown")
-    }
 
     // Backwards compatibility accessors for test suites & helpers
     val titleText: TextView get() = tvActiveTitle
@@ -2832,6 +2827,7 @@ class MainActivity : AppCompatActivity() {
         cancelSearch()
         replacementUndo.dismiss()
         manager.dispose()
+        currentBottomSheet?.dismiss()
         fileInfo?.dialog?.dismiss()
         textTools.close()
         infoWorker.close()
@@ -3009,12 +3005,11 @@ class MainActivity : AppCompatActivity() {
         webView.setBackgroundColor(theme.editorBackground)
 
         if (webView.parent == null) {
-            readerContentContainer.removeAllViews()
             val lp = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            readerContentContainer.addView(webView, lp)
+            readerContentContainer.addView(webView, 0, lp)
         }
 
         // Security configuration
@@ -3051,6 +3046,11 @@ class MainActivity : AppCompatActivity() {
                 document.getRevision() == source.revision && getEffectiveReaderTheme() == key.theme &&
                 settingsStore.readerPreferences == key.prefs
         }
+
+        tvReaderPlaceholder.visibility = View.GONE
+        readerContentContainer.postDelayed({
+            if (valid() && displayedSource == null) tvReaderPlaceholder.visibility = View.VISIBLE
+        }, 500)
 
         // The worker and the first UI traversal can finish in either order.
         // Only the main thread joins their results.
@@ -3147,6 +3147,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isCurrent() || view !== webView) return
                 if (displayedSource == source) return
                 displayedSource = source
+                tvReaderPlaceholder.visibility = View.GONE
                 readerNavigation.ready(webView, headings)
                 val memory = readerScrollMemory[source.tabId]
                 if (memory?.source == source) {
@@ -3230,6 +3231,7 @@ class MainActivity : AppCompatActivity() {
         requestedPage = null
         if (retainedDiagram == null) readerWebView?.stopLoading()
 
+        tvReaderPlaceholder.visibility = View.GONE
         readerContainer.visibility = View.GONE
         mainEditorContainer.visibility = View.VISIBLE
 
@@ -3285,7 +3287,7 @@ class MainActivity : AppCompatActivity() {
 
         readerContentContainer.setBackgroundColor(theme.editorBackground)
         readerWebView?.setBackgroundColor(theme.editorBackground)
-        tvReaderPlaceholder?.setTextColor(theme.textMuted)
+        tvReaderPlaceholder.setTextColor(theme.textMuted)
     }
 
     private var lastDarkReaderTheme = EditorTheme.DARK

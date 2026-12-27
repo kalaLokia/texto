@@ -118,9 +118,24 @@ internal class TabPage(
         }
     }
 
-    fun dispose() = adapter.close()
+    private var activePopup: PopupMenu? = null
+
+    fun popup(anchor: View, configure: PopupMenu.() -> Unit) {
+        activePopup?.dismiss()
+        val popup = PopupMenu(host, anchor).apply(configure)
+        if (!popup.menu.hasVisibleItems()) return
+        activePopup = popup
+        popup.setOnDismissListener { if (activePopup === popup) activePopup = null }
+        popup.show()
+    }
+
+    fun dispose() {
+        activePopup?.dismiss()
+        adapter.close()
+    }
 
     fun hide() {
+        activePopup?.dismiss()
         if (searching) keyboardOff()
         searching = false
         selecting = false
@@ -228,7 +243,7 @@ internal class TabPage(
         top.addView(Space(host), LinearLayout.LayoutParams(0, 1, 1f))
         top.addView(button("⋮", "More options") { anchor ->
             val saved = model.tabs.filter { !it.pinned && eligible(it) }
-            PopupMenu(host, anchor).apply {
+            popup(anchor) {
                 action("New file") { draft() }
                 action("Open file") { picker() }
                 action("Reopen last closed", last != null) { last?.let { reopen(listOf(it)) } }
@@ -238,7 +253,6 @@ internal class TabPage(
                     host.hideTabSwitcher()
                     host.openSettings()
                 }
-                show()
             }
         })
     }
@@ -270,13 +284,12 @@ internal class TabPage(
     }
 
     fun menu(anchor: View, tab: Tab) {
-        PopupMenu(host, anchor).apply {
+        popup(anchor) {
             action(if (tab.pinned) "Unpin tab" else "Pin tab") { model.setPinned(setOf(tab.id), !tab.pinned) }
             action("Select tabs") { select(tab) }
             action(host.getString(R.string.file_info)) { host.showFileInfo(tab) }
             val others = model.tabs.filter { it !== tab && !it.pinned }
             action("Close others", others.isNotEmpty()) { batch(others, excludePins = true) }
-            show()
         }
     }
 
@@ -316,7 +329,7 @@ internal class TabPage(
     }
 
     fun recentMenu(view: View, item: RecentFile, path: String) {
-        PopupMenu(host, view).apply {
+        popup(view) {
             action("Open") { open(item) }
             action("Copy path") {
                 host.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Location", path))
@@ -329,7 +342,6 @@ internal class TabPage(
             action("Remove from Recents") { remove(item) }
             menu.getItem(menu.size() - 1).setIcon(android.R.drawable.ic_menu_recent_history)
             if (android.os.Build.VERSION.SDK_INT >= 29) setForceShowIcon(true)
-            show()
         }
     }
 

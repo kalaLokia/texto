@@ -447,7 +447,11 @@ class EditorSettingsInstrumentedTest {
             } finally {
                 instrumentation.removeMonitor(monitor)
             }
-            instrumentation.waitForIdleSync()
+            // Back callbacks are lifecycle-bound. Help can finish before Settings resumes.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+            while (settings.state != androidx.lifecycle.Lifecycle.State.RESUMED &&
+                android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(10)
+            assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, settings.state)
             settings.onActivity { a ->
                 a.onBackPressedDispatcher.onBackPressed()
                 a.findViewById<View>(R.id.categoryAbout).performClick()

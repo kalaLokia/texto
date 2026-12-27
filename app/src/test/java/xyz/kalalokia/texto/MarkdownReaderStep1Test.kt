@@ -3,16 +3,11 @@ package xyz.kalalokia.texto
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import xyz.kalalokia.texto.core.isMarkdownEligible
 import xyz.kalalokia.texto.data.InMemorySettingsStorage
 import xyz.kalalokia.texto.data.SettingsStore
 
 class MarkdownReaderStep1Test {
-
-    private fun isMarkdownEligible(fileName: String?): Boolean {
-        if (fileName.isNullOrEmpty()) return false
-        val lower = fileName.lowercase()
-        return lower.endsWith(".md") || lower.endsWith(".markdown")
-    }
 
     @Test
     fun testMarkdownEligibility() {
@@ -22,6 +17,15 @@ class MarkdownReaderStep1Test {
         assertTrue(isMarkdownEligible("GUIDE.MARKDOWN"))
         assertTrue(isMarkdownEligible("file.name.with.dots.md"))
         assertTrue(isMarkdownEligible("UPPER.CASE.MARKDOWN"))
+        assertTrue(isMarkdownEligible("OrchidV4.md (1)"))
+        assertTrue(isMarkdownEligible("Notes.MARKDOWN (12)"))
+        assertTrue(isMarkdownEligible("Orchid (1).md"))
+
+        assertFalse(isMarkdownEligible("Orchid.md (draft)"))
+        assertFalse(isMarkdownEligible("Orchid.md(1)"))
+        assertFalse(isMarkdownEligible("Orchid.md (1).txt"))
+        assertFalse(isMarkdownEligible("Orchid.md.txt (1)"))
+        assertFalse(isMarkdownEligible("md (1)"))
 
         assertFalse(isMarkdownEligible("document.txt"))
         assertFalse(isMarkdownEligible("main.rs"))

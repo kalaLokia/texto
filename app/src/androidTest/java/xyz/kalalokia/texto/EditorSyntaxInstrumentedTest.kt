@@ -1,6 +1,7 @@
 package xyz.kalalokia.texto
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import android.net.Uri
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -15,6 +16,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class EditorSyntaxInstrumentedTest {
@@ -93,6 +95,36 @@ class EditorSyntaxInstrumentedTest {
                 assertEquals("Ln 1, Col 2", it.findViewById<TextView>(R.id.tvStatusPos).text.toString())
             }
         }
+    }
+
+    @Test
+    fun saveAsKeepsDuplicateNameAndDetectsMarkdownForReader() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val copy = File.createTempFile("Orchid", ".md (1)", context.cacheDir)
+        val text = "# Orchid 🌸\n"
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitFileTasks()
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.createNewTab("note.txt")
+                    tab.document.insert(0, text)
+                    a.saves.launchPicker = { assertEquals("note.txt", it) }
+                    a.saveActiveTabOrSaveAs(saveAs = true)
+                    a.saves.picked(Uri.fromFile(copy))
+                }
+                scenario.awaitFileTasks()
+                assertEquals(text, copy.readText())
+                scenario.onActivity { a ->
+                    val tab = a.tabManager.activeTab!!
+                    assertEquals(copy.name, tab.title)
+                    assertEquals(Uri.fromFile(copy), tab.uri)
+                    assertEquals("Markdown", tab.document.getLanguage())
+                    a.openMarkdownReader()
+                    assertTrue(a.isReaderOpen)
+                    a.closeMarkdownReader()
+                }
+            }
+        } finally { copy.delete() }
     }
 
     @Test

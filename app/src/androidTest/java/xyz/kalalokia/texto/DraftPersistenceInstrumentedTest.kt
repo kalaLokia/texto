@@ -450,7 +450,11 @@ class DraftPersistenceInstrumentedTest {
         } finally { source.delete() }
     }
 
-    @Test fun privateRetryPublishesLatestTextWithoutSavingSource() {
+    @Test fun privateRetryPublishesLatestTextWithoutSavingSource() = checkPrivateRetry(false)
+
+    @Test fun visibleRetryCapturesEditsAfterEarlierWriteSucceeds() = checkPrivateRetry(true)
+
+    private fun checkPrivateRetry(finishOlderWrite: Boolean) {
         val source = File.createTempFile("private", ".txt", context.cacheDir)
         try {
             source.writeText("original")
@@ -483,8 +487,16 @@ class DraftPersistenceInstrumentedTest {
                     assertFalse(panel.isShown)
                     a.tabManager.selectTab(tab)
                     assertTrue(panel.isShown)
-                    tab.document.insert(9, " latest")
+                    // Finish a write of the previous edit while the warning is still
+                    // displayed. Its UI notification cannot run until this callback returns.
                     a.draftStore.beforePublish = {}
+                    if (finishOlderWrite) a.retryRecovery(tab)
+                    tab.document.insert(9, " latest")
+                    if (finishOlderWrite) {
+                        store.awaitIdle()
+                        assertNull(store.recovery(id).failure)
+                        assertTrue(panel.isShown)
+                    }
                     panel.findViewById<View>(R.id.feedbackRetry).performClick()
                 }
                 store.awaitIdle()

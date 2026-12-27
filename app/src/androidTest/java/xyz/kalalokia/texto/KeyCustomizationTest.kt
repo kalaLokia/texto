@@ -116,14 +116,17 @@ class KeyCustomizationTest {
     }
 
     @Test fun shortcutSearchAcceptsKeyOrAction() {
+        lateinit var sheet: android.app.Dialog
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.findViewById<View>(R.id.categoryKeyboard).performClick()
                 a.findViewById<View>(R.id.hardwareShortcuts).performClick()
+                sheet = checkNotNull(a.currentSheet)
             }
             search("ctrl+g", "Go to line")
             search("next match", "F3")
         }
+        instrumentation.runOnMainSync { assertFalse(sheet.isShowing) }
     }
 
     @Test fun addSheetKeepsFooterFixedAndAppliesOnlyToSelectedRow() {

@@ -338,7 +338,7 @@ class DocumentWrapper private constructor(private val handle: Long) : Closeable 
     fun autoDetectLanguage(fileName: String): String {
         checkValid()
         manualLanguage = false
-        return NativeLib.documentAutoDetectLanguage(handle, fileName)
+        return NativeLib.documentAutoDetectLanguage(handle, nameForLanguageDetection(fileName))
     }
 
     internal fun nextSyntaxRequest() = NativeLib.nextSyntaxRequest(handle)

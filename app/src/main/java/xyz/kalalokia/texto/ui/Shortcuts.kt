@@ -1,6 +1,5 @@
 package xyz.kalalokia.texto.ui
 
-import android.content.Context
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -26,8 +25,8 @@ internal val shortcuts = linkedMapOf(
     "Clipboard" to listOf("Cut" to "Ctrl+X", "Copy" to "Ctrl+C", "Paste" to "Ctrl+V")
 )
 
-internal fun showShortcuts(context: Context, theme: EditorTheme) {
-    val dialog = BottomSheetDialog(context)
+internal fun showShortcuts(dialog: BottomSheetDialog, theme: EditorTheme) {
+    val context = dialog.context
     val pad = (12 * context.resources.displayMetrics.density).toInt()
     val root = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL

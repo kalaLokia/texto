@@ -14,6 +14,7 @@ import android.widget.*
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import xyz.kalalokia.texto.core.isMarkdownEligible
 import xyz.kalalokia.texto.data.*
 import xyz.kalalokia.texto.R
 
@@ -181,7 +182,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
         }
 
         private fun reorder(anchor: View, tab: Tab) {
-            PopupMenu(page.host, anchor).apply {
+            page.popup(anchor) {
                 val index = page.model.tabs.indexOf(tab)
                 for (delta in listOf(-1, 1)) {
                     if (page.model.tabs.getOrNull(index + delta)?.pinned != tab.pinned) continue
@@ -190,7 +191,6 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
                         page.model.moveTab(from, from + delta)
                     }
                 }
-                show()
             }
         }
 
@@ -217,7 +217,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             box.isFocusable = tab != null || recent != null
             title.text = (if (tab?.pinned == true) "⚑ " else "") + item.name
             file.isVisible = tab != null || recent != null
-            file.setImageResource(if (item.name.endsWith(".md", true)) R.drawable.ic_reader else R.drawable.ic_files)
+            file.setImageResource(if (isMarkdownEligible(item.name)) R.drawable.ic_reader else R.drawable.ic_files)
             file.setColorFilter(c.textMuted)
             title.setTextColor(if (selected) c.managerSelectedTitle else c.textPrimary)
             title.setPadding(0, page.dp(4), 0, page.dp(4))

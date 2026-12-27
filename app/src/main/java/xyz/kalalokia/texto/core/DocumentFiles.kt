@@ -196,16 +196,56 @@ internal object DocumentFiles {
         }
 
         val initial = checkDestination()
+        // Some pickers only grant write access. Do not require a read after committing
+        // to a destination we already know cannot be read.
+        val canVerify = uri.authority == "com.android.providers.downloads.documents" &&
+            context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        var written: SourceVersion? = null
         try {
-            save(context, uri, snapshot) { checkDestination(initial) }
+            save(context, uri, snapshot, afterProviderWrite = { staged ->
+                val reported = inspectSource(context, uri).version
+                written = if (canVerify && initial?.identity != null && staged.length() <= 64 * 1024) {
+                    verifyDownloadsUpdate(context, uri, staged, initial, reported)
+                } else reported
+            }) { checkDestination(initial) }
         } catch (error: SecurityException) {
             if (original) throw SourceConflict(SourceState(protected = true))
             throw error
         }
-        return inspectSource(context, uri).version
+        return if (uri.scheme == "file") inspectSource(context, uri).version else written
     }
 
-    fun save(context: Context, uri: Uri, snapshot: DocumentWrapper, beforeCommit: () -> Unit = {}) {
+    // Downloads can still report the pre-write row just after close. A new timestamp
+    // could also belong to a concurrent writer. Only trust it after checking the
+    // exact encoded bytes, with unchanged metadata on both sides of the read.
+    private fun verifyDownloadsUpdate(
+        context: Context, uri: Uri, staged: File, initial: SourceVersion, reported: SourceVersion?
+    ): SourceVersion {
+        val updated = if (reported == initial) inspectSource(context, uri).version else reported
+        if (updated == null || updated.identity != initial.identity) {
+            throw IOException("Unable to confirm the saved document")
+        }
+        val expected = staged.readBytes()
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("Unable to verify the saved file")
+        java.io.DataInputStream(input).use {
+            val actual = ByteArray(expected.size)
+            it.readFully(actual)
+            if (it.read() != -1 || !expected.contentEquals(actual)) {
+                throw IOException("File changed during save")
+            }
+        }
+        // If publication is still pending, leave the conservative conflict check in place.
+        if (updated == initial) return initial
+        if (inspectSource(context, uri).version != updated) throw IOException("File changed during save")
+        return updated
+    }
+
+    fun save(
+        context: Context, uri: Uri, snapshot: DocumentWrapper,
+        afterProviderWrite: (File) -> Unit = {}, beforeCommit: () -> Unit = {}
+    ) {
         val target = if (uri.scheme == "file") File(requireNotNull(uri.path)).canonicalFile else null
         if (target != null && target.exists() && (!target.isFile || !target.canWrite())) {
             throw IOException("Destination is not a writable file")
@@ -232,6 +272,7 @@ internal object DocumentFiles {
                     if (size >= 0 && size != temp.length()) throw IOException("Provider length mismatch")
                     descriptor.checkError()
                 }
+                afterProviderWrite(temp)
             }
         } finally { temp.delete() }
     }

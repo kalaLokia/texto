@@ -46,7 +46,10 @@ internal class FileFeedback(private val activity: MainActivity, private val draf
 
     fun retry(id: String) {
         val tab = active ?: return
-        if (tab.id == id && drafts.recovery(id).failure != null) activity.retryRecovery(tab)
+        // The writer can clear an older failure before the UI receives its update.
+        // Honor the displayed Retry action for this tab and snapshot its current text.
+        val shown = status.value ?: return
+        if (tab.id == id && shown.id == id && shown.state.failure != null) activity.retryRecovery(tab)
     }
 
     fun applyPalette(palette: EditorTheme) {

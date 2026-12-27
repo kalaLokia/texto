@@ -57,6 +57,8 @@ class SettingsActivity : AppCompatActivity() {
     private var generation = 0
 
     private var draftDialog: AlertDialog? = null
+    internal var currentSheet: BottomSheetDialog? = null
+        private set
     private val recovery get() = FileFeedback.editor(intent)?.recoveryStatus?.value
 
     private fun bindRecovery(row: View) {
@@ -96,7 +98,16 @@ class SettingsActivity : AppCompatActivity() {
         draftDialog = builder.show()
     }
 
+    private fun newSheet(): BottomSheetDialog {
+        currentSheet?.dismiss()
+        val sheet = BottomSheetDialog(this)
+        currentSheet = sheet
+        sheet.setOnDismissListener { if (currentSheet === sheet) currentSheet = null }
+        return sheet
+    }
+
     override fun onDestroy() {
+        currentSheet?.dismiss()
         draftDialog?.dismiss()
         super.onDestroy()
     }
@@ -589,7 +600,7 @@ class SettingsActivity : AppCompatActivity() {
                     .putExtra(KeyRowCustomizerActivity.TOOLS, true))
             }
             row(R.id.hardwareShortcuts, R.string.hardwareShortcuts) {
-                showShortcuts(this@SettingsActivity, palette)
+                showShortcuts(newSheet(), palette)
             }
         }
     }
@@ -809,7 +820,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun chooseDefaultEncoding() {
-        val dialog = BottomSheetDialog(this)
+        val dialog = newSheet()
         val content = layoutInflater.inflate(R.layout.sheet_encoding, null)
         dialog.setContentView(content)
         content.findViewById<View>(R.id.segEncodingMode).visibility = View.GONE
@@ -862,7 +873,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun showThemeDialog() {
         val follow = "FOLLOW_SYSTEM"
         val current = settingsStore.theme.uppercase().let { if (it == "SYSTEM") follow else it }
-        val sheet = BottomSheetDialog(this)
+        val sheet = newSheet()
         val options = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(palette.surfacePopup)

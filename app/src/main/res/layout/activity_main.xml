@@ -487,7 +487,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:text="Markdown Preview"
+                android:text="@string/reader_loading"
+                android:visibility="gone"
+                android:accessibilityLiveRegion="polite"
                 android:textColor="@color/text_muted"
                 android:textSize="16sp" />
 

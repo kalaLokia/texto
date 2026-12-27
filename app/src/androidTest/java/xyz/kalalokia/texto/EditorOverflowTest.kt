@@ -68,6 +68,7 @@ class EditorOverflowTest {
     }
 
     @Test fun hiddenStatusUsesSameFormatPickers() {
+        lateinit var encoding: android.app.Dialog
         val original = settings.showStatusBar
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -80,9 +81,11 @@ class EditorOverflowTest {
                     a.endingPopup!!.dismiss()
                     a.showDocumentSheet()
                     a.currentBottomSheet!!.findViewById<View>(R.id.rowDocEncoding)!!.performClick()
-                    assertNotNull(a.currentBottomSheet!!.findViewById<View>(R.id.btnApplyEncoding))
+                    encoding = checkNotNull(a.currentBottomSheet)
+                    assertNotNull(encoding.findViewById<View>(R.id.btnApplyEncoding))
                 }
             }
+            instrumentation.runOnMainSync { assertFalse(encoding.isShowing) }
         } finally {
             settings.showStatusBar = original
         }

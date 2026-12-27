@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import androidx.core.view.descendants
+import androidx.core.view.doOnDetach
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -436,6 +437,39 @@ class TabPageTest {
                 }
             }
         } finally { settings.gridTabs = previous }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun hidingManagerDismissesReorderPopup() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.awaitFileTasks()
+            s.onActivity { a ->
+                a.tabManager.createNewTab("Other")
+                a.showTabSwitcher()
+            }
+            instrumentation.waitForIdleSync()
+            s.onActivity { a ->
+                val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                val handle = list.descendants.single { it.contentDescription == "Reorder Other" }
+                if (handle.isShown) handle.performClick() else {
+                    val title = list.descendants.filterIsInstance<android.widget.TextView>().single { it.text == "Other" }
+                    val action = title.createAccessibilityNodeInfo().actionList.single { it.label == "Reorder" }
+                    assertTrue(title.performAccessibilityAction(action.id, null))
+                }
+            }
+            val dismissed = java.util.concurrent.CountDownLatch(1)
+            instrumentation.waitForIdleSync()
+            s.onActivity { a ->
+                val popup = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .filterIsInstance<android.view.ViewGroup>().single { root ->
+                        root.descendants.filterIsInstance<android.widget.TextView>()
+                            .any { it.text.toString() == "Move earlier" }
+                    }
+                popup.doOnDetach { dismissed.countDown() }
+                a.hideTabSwitcher()
+            }
+            assertTrue(dismissed.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        }
     }
 
     @Test fun gridShowsBoundedPreviewAndDragOrderMatchesHeader() {
