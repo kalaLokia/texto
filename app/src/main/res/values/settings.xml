@@ -127,10 +127,18 @@
     <item type="id" name="cliTrouble" />
     <string name="tips_search">Search tips</string>
     <string name="typing_assistance">Typing assistance</string>
+    <string name="list_editing">Lists and continuation</string>
+    <string name="pair_editing">Brackets and quotes</string>
     <string name="smart_tab">Smart Tab</string>
     <string name="smart_backspace">Smart Backspace</string>
     <string name="auto_indent">Auto indent</string>
     <string name="continue_lists">Continue bullet and numbered lists</string>
     <string name="close_brackets">Auto-close brackets</string>
     <string name="close_quotes">Auto-close quotes</string>
+    <string name="smart_lists">Smart list nesting</string>
+    <string name="outdent_blank">Outdent empty lines on Enter</string>
+    <string name="align_continuation">Align text on Shift+Enter</string>
+    <string name="delete_pairs">Delete empty auto-inserted pairs</string>
+    <string name="surround_selection">Surround selection with brackets or quotes</string>
+    <string name="align_closing">Align closing brackets</string>
 </resources>

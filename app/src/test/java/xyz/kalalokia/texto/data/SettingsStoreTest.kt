@@ -129,7 +129,8 @@ class SettingsStoreTest {
         val storage = InMemorySettingsStorage()
         val prefs = SettingsStore(storage)
         fun values() = SettingsStore(storage).run {
-            listOf(smartTab, smartBackspace, autoIndent, continueLists, closeBrackets, closeQuotes)
+            listOf(smartTab, smartBackspace, autoIndent, continueLists, closeBrackets, closeQuotes,
+                smartLists, outdentBlank, alignContinuation, deletePairs, surroundSelection, alignClosing)
         }
         assertTrue(values().none { it })
         prefs.smartTab = true
@@ -138,6 +139,13 @@ class SettingsStoreTest {
         prefs.continueLists = true
         prefs.closeBrackets = true
         prefs.closeQuotes = true
+        prefs.smartLists = true
+        prefs.outdentBlank = true
+        prefs.alignContinuation = true
+        prefs.deletePairs = true
+        prefs.surroundSelection = true
+        prefs.alignClosing = true
+
         prefs.reset(SettingsStore.ResetScope.KEYBOARD)
         assertTrue(values().all { it })
         prefs.reset(SettingsStore.ResetScope.EDITOR)

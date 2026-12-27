@@ -4,6 +4,7 @@ import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import xyz.kalalokia.texto.core.DocumentWrapper
+import xyz.kalalokia.texto.editor.changeListLevel
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.ExtraKeyRow
 import xyz.kalalokia.texto.editor.InputConnectionImpl
@@ -24,6 +25,241 @@ class EditorEditingInstrumentedTest {
                 val input = view.onCreateInputConnection(EditorInfo()) as InputConnectionImpl
                 view.test(input, doc)
             }
+        }
+    }
+
+    @Test fun enterWalksUpParentsWithoutAddingBlankLines() {
+        typing("009) Shopping\r\n  - Fruits\r\n  \t• Apple") { input, doc ->
+            smartLists = true
+            autoIndent = true
+            doc.setLineEnding("CRLF")
+            val base = doc.getTextSlice(0, doc.getUtf16Length()) + "\r\n"
+            for (suffix in listOf("  \t• ", "  - ", "010) ", "", "\r\n")) {
+                input.commitText("\n", 1)
+                assertEquals(base + suffix, doc.getTextSlice(0, doc.getUtf16Length()))
+                assertEquals(doc.getUtf16Length(), selectionManager.end)
+            }
+            assertTrue(undo())
+            assertTrue(undo())
+            assertEquals("010) ", doc.getLine(3, true))
+            assertTrue(redo())
+            assertEquals("", doc.getLine(3, true))
+        }
+    }
+
+    @Test fun tabAndBackspaceUseParentStyleAndKeepTaskContent() {
+        typing("1. Parent\n  * [x] Done\n2. ") { input, doc ->
+            smartLists = true
+            input.commitText("\t", 1)
+            assertEquals("  * [ ] ", doc.getLine(2, true))
+            input.commitText("   ", 1)
+            input.deleteSurroundingText(1, 0)
+            assertEquals("2. ", doc.getLine(2, true))
+            input.commitText("\t", 1)
+            input.commitText("😀 apple", 1)
+            assertTrue(changeListLevel(true))
+            assertEquals("2. [ ] 😀 apple", doc.getLine(2, true))
+            assertEquals(doc.getUtf16Length(), selectionManager.end)
+            assertTrue(undo())
+            assertEquals("  * [ ] 😀 apple", doc.getLine(2, true))
+        }
+    }
+
+    @Test fun blankLineStopsListLookupAndMiddleOfItemSplits() {
+        typing("7. Old\n\n    - hello world") { input, doc ->
+            smartLists = true
+            val split = doc.getUtf16Length() - 5
+            input.setSelection(split, split)
+            input.commitText("\n", 1)
+            assertEquals("    - world", doc.getLine(3, true))
+            input.setSelection(split + 7, doc.getUtf16Length())
+            input.commitText("", 1)
+            input.commitText("\n", 1)
+            assertEquals("- ", doc.getLine(3, true))
+            input.deleteSurroundingTextInCodePoints(1, 0)
+            assertEquals("", doc.getLine(3, true))
+        }
+    }
+
+    @Test fun plainOutdentUsesActualLevelsAndMixedTabStops() {
+        typing("root\n  parent\n  \t    child") { input, doc ->
+            autoIndent = true
+            outdentBlank = true
+            smartBackspace = true
+            input.commitText("\n", 1)
+            assertEquals("  \t    ", doc.getLine(3, true))
+            input.deleteSurroundingText(1, 0)
+            assertEquals("  \t", doc.getLine(3, true))
+            input.commitText("\n", 1)
+            assertEquals("  ", doc.getLine(3, true))
+            input.commitText("\n", 1)
+            assertEquals("", doc.getLine(3, true))
+            assertEquals(4, doc.getLineCount())
+        }
+    }
+
+    @Test fun pairFollowsListNestingAndOrdinaryPrefixChanges() {
+        typing("- ") { input, doc ->
+            smartLists = true
+            closeBrackets = true
+            deletePairs = true
+            input.commitText("(", 1)
+            input.commitText("\t", 1)
+            assertEquals("    - ()", doc.getLine(0, true))
+            input.deleteSurroundingText(1, 0)
+            assertEquals("    - ", doc.getLine(0, true))
+            input.commitText("[", 1)
+            assertTrue(changeListLevel(true))
+            assertEquals("- []", doc.getLine(0, true))
+            input.setSelection(0, 0)
+            input.commitText("😀", 1)
+            input.setSelection(5, 5)
+            input.deleteSurroundingTextInCodePoints(1, 0)
+            assertEquals("😀- ", doc.getLine(0, true))
+        }
+    }
+
+    @Test fun overwritingEitherDelimiterRetiresPair() {
+        for (index in 0..1) typing("") { input, doc ->
+            closeBrackets = true
+            deletePairs = true
+            input.commitText("(", 1)
+            input.setSelection(index, index + 1)
+            input.commitText("()"[index].toString(), 1)
+            input.setSelection(1, 1)
+            input.deleteSurroundingText(1, 0)
+            assertEquals(")", doc.getLine(0, true))
+        }
+    }
+
+    @Test fun onlyGeneratedEmptyPairsDeleteTogether() {
+        typing("()") { input, doc ->
+            closeBrackets = true
+            deletePairs = true
+            input.commitText("[", 1)
+            input.deleteSurroundingText(1, 0)
+            assertEquals("()", doc.getLine(0, true))
+            assertTrue(undo())
+            assertEquals("()[]", doc.getLine(0, true))
+            input.setSelection(1, 1)
+            input.deleteSurroundingText(1, 0)
+            assertEquals(")[]", doc.getLine(0, true))
+        }
+    }
+
+    @Test fun wrapReversedSelectionWithoutChangingItsText() {
+        typing("x😀\r\ny") { input, doc ->
+            surroundSelection = true
+            input.setSelection(5, 1)
+            input.commitText("\"", 1)
+            assertEquals("x\"😀\r\n\"y", doc.getTextSlice(0, doc.getUtf16Length()))
+            assertEquals(6, selectionManager.start)
+            assertEquals(2, selectionManager.end)
+            assertTrue(undo())
+            assertEquals("x😀\r\ny", doc.getTextSlice(0, doc.getUtf16Length()))
+        }
+    }
+
+    @Test fun manualBracesIndentAndAlignWithoutAutoClosing() {
+        typing("  if (ok) {") { input, doc ->
+            autoIndent = true
+            alignClosing = true
+            input.commitText("\n", 1)
+            assertEquals("      ", doc.getLine(1, true))
+            input.commitText("}", 1)
+            assertEquals("  }", doc.getLine(1, true))
+            assertTrue(undo())
+            assertEquals("      ", doc.getLine(1, true))
+        }
+        typing("{}") { input, doc ->
+            autoIndent = true
+            input.setSelection(1, 1)
+            input.commitText("\n", 1)
+            assertEquals("{\n    \n}", doc.getTextSlice(0, doc.getUtf16Length()))
+        }
+    }
+
+    @Test fun shiftEnterCanAlignUnderTaskText() {
+        typing("  - [ ] note") { input, doc ->
+            alignContinuation = true
+            smartLists = true
+            input.sendKeyEvent(android.view.KeyEvent(0, 0, 0, android.view.KeyEvent.KEYCODE_ENTER,
+                0, android.view.KeyEvent.META_SHIFT_ON))
+            assertEquals("        ", doc.getLine(1, true))
+        }
+    }
+
+    @Test fun noSmartEditsDuringCompositionOrAfterLosingWriteAccess() {
+        typing("- draft") { input, doc ->
+            smartLists = true
+            surroundSelection = true
+            closeQuotes = true
+            input.setComposingRegion(2, 7)
+            input.commitText("\"", 1)
+            assertEquals("- \"", doc.getLine(0, true))
+            input.setSelection(0, 3)
+            doc.setReadOnly(true)
+            assertFalse(input.commitText("(", 1))
+            assertFalse(input.deleteSurroundingText(1, 0))
+            assertEquals("- \"", doc.getLine(0, true))
+        }
+    }
+
+    @Test fun explicitTabPreservesCheckedMarkerWithoutDescription() {
+        typing("- Parent\n- [X] ") { input, doc ->
+            smartLists = true
+            input.commitText("\t", 1)
+            assertEquals("    - [X] ", doc.getLine(1, true))
+            assertTrue(changeListLevel(true))
+            assertEquals("- [X] ", doc.getLine(1, true))
+            assertTrue(changeListLevel(true))
+            assertEquals("- [X] ", doc.getLine(1, true))
+            input.commitText("\n", 1)
+            assertEquals("- [X] ", doc.getLine(1, true))
+            assertEquals("- [ ] ", doc.getLine(2, true))
+        }
+    }
+
+    @Test fun parentLookupSkipsAlignedContinuationButStopsAtProse() {
+        for ((middle, expected) in listOf("   more info" to "2. ", "new section" to "- ")) {
+            typing("1. Shopping\n$middle\n    - Fruits\n    - ") { input, doc ->
+                smartLists = true
+                input.commitText("\n", 1)
+                assertEquals(expected, doc.getLine(3, true))
+            }
+        }
+    }
+
+    @Test fun movingCheckedTaskKeepsStateAndTabKeyOutdents() {
+        typing("008) Parent\n009) [x] Task") { input, doc ->
+            smartLists = true
+            fun tab(meta: Int) = input.sendKeyEvent(android.view.KeyEvent(0, 0, 0,
+                android.view.KeyEvent.KEYCODE_TAB, 0, meta))
+            assertTrue(tab(0))
+            assertEquals("    001) [x] Task", doc.getLine(1, true))
+            assertTrue(tab(android.view.KeyEvent.META_SHIFT_ON))
+            assertEquals("009) [x] Task", doc.getLine(1, true))
+            assertTrue(tab(android.view.KeyEvent.META_SHIFT_ON))
+            assertEquals("009) [x] Task", doc.getLine(1, true))
+        }
+    }
+
+    @Test fun blankCodeLineKeepsIndentAndClosingKeyUsesGeneratedDelimiter() {
+        typing("  if (ok) ") { input, doc ->
+            outdentBlank = true
+            autoIndent = true
+            closeBrackets = true
+            alignClosing = true
+            input.commitText("{", 1)
+            input.commitText("\n", 1)
+            input.commitText("\n", 1)
+            assertEquals("      ", doc.getLine(2, true))
+            input.commitText("\n", 1)
+            assertEquals("      ", doc.getLine(3, true))
+            val end = doc.lineColToOffset(4, Int.MAX_VALUE) - 1
+            input.setSelection(end, end)
+            input.commitText("}", 1)
+            assertEquals("  }", doc.getLine(4, true))
         }
     }
 

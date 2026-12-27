@@ -96,15 +96,13 @@ class InputConnectionImpl(
         val to = end.coerceAtMost(length)
         val replacement = text.toString()
 
-        editorView.generatedClosers.beforeEdit(doc, to)
         doc.beginUndoGroup()
         try {
-            if (to > from) doc.delete(from, to - from)
-            if (replacement.isNotEmpty()) doc.insert(from, replacement)
+            if (to > from) editorView.generatedClosers.delete(doc, from, to - from)
+            if (replacement.isNotEmpty()) editorView.generatedClosers.insert(doc, from, replacement)
         } finally {
             doc.endUndoGroup()
         }
-        editorView.generatedClosers.afterEdit(doc)
 
         shiftedComposition = false
         composingStart = -1
@@ -147,20 +145,19 @@ class InputConnectionImpl(
         if (text.isNotEmpty()) editorView.consumeModifiers()
         val docLen = doc.getUtf16Length()
 
-        editorView.generatedClosers.beforeEdit(doc, if (composingStart >= 0) composingEnd else selectionManager.maxOffset)
         doc.beginUndoGroup()
         if (composingStart >= 0 && composingEnd >= composingStart) {
             val validStart = composingStart.coerceIn(0, docLen)
             val validLen = (composingEnd - composingStart).coerceIn(0, docLen - validStart)
             if (validLen > 0) {
-                doc.delete(validStart, validLen)
+                editorView.generatedClosers.delete(doc, validStart, validLen)
             }
             selectionManager.setCursor(validStart, doc.getUtf16Length())
             composingStart = validStart
         } else if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
-            doc.delete(start, len)
+            editorView.generatedClosers.delete(doc, start, len)
             selectionManager.setCursor(start, doc.getUtf16Length())
             composingStart = start
         } else {
@@ -168,7 +165,7 @@ class InputConnectionImpl(
         }
 
         val insertOffset = selectionManager.cursorOffset
-        doc.insert(insertOffset, textStr)
+        editorView.generatedClosers.insert(doc, insertOffset, textStr)
         composingEnd = insertOffset + textStr.length
 
         val cursor = if (newCursorPosition > 0) {
@@ -179,7 +176,6 @@ class InputConnectionImpl(
 
         selectionManager.setCursor(cursor, doc.getUtf16Length())
         doc.endUndoGroup()
-        editorView.generatedClosers.afterEdit(doc)
 
         editorView.onComposingRegionChanged(this)
         editorView.onTextOrSelectionChanged()
@@ -204,7 +200,7 @@ class InputConnectionImpl(
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
-            doc.delete(start, len)
+            editorView.generatedClosers.delete(doc, start, len)
             selectionManager.setCursor(start, doc.getUtf16Length())
             editorView.onTextOrSelectionChanged()
             return true
@@ -217,9 +213,7 @@ class InputConnectionImpl(
         if (beforeLength > 0 && cursor > 0) {
             val deleteStart = max(0, cursor - beforeLength)
             val deleteLen = cursor - deleteStart
-            editorView.generatedClosers.beforeEdit(doc, cursor)
-            doc.delete(deleteStart, deleteLen)
-            editorView.generatedClosers.afterEdit(doc)
+            editorView.generatedClosers.delete(doc, deleteStart, deleteLen)
             newCursor = deleteStart
         }
 
@@ -228,7 +222,7 @@ class InputConnectionImpl(
             val totalLen = doc.getUtf16Length()
             if (newCursor < totalLen) {
                 val deleteLen = min(afterLength, totalLen - newCursor)
-                doc.delete(newCursor, deleteLen)
+                editorView.generatedClosers.delete(doc, newCursor, deleteLen)
             }
         }
 
@@ -246,7 +240,7 @@ class InputConnectionImpl(
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
-            doc.delete(start, len)
+            editorView.generatedClosers.delete(doc, start, len)
             selectionManager.setCursor(start, doc.getUtf16Length())
             editorView.onTextOrSelectionChanged()
             return true
@@ -257,9 +251,7 @@ class InputConnectionImpl(
         val end = doc.offsetByCodePoints(cursor, afterLength.coerceAtLeast(0))
         if (start < 0 || end < start) return false
         if (end > start) {
-            editorView.generatedClosers.beforeEdit(doc, end)
-            doc.delete(start, end - start)
-            editorView.generatedClosers.afterEdit(doc)
+            editorView.generatedClosers.delete(doc, start, end - start)
         }
         selectionManager.setCursor(start, doc.getUtf16Length())
         editorView.onTextOrSelectionChanged()
@@ -364,9 +356,17 @@ class InputConnectionImpl(
                 KeyEvent.KEYCODE_FORWARD_DEL -> {
                     return deleteSurroundingText(0, 1)
                 }
+                KeyEvent.KEYCODE_TAB -> {
+                    val shift = event.isShiftPressed || editorView.isShiftModifierActive()
+                    if (!isCtrl && !isAlt && !hasComposingText && editorView.tryTypingKey('\t', shift)) {
+                        editorView.consumeModifiers()
+                        return true
+                    }
+                }
                 KeyEvent.KEYCODE_ENTER -> {
                     if (event.isShiftPressed && !hasComposingText) {
                         val doc = document ?: return false
+                        if (editorView.tryTypingKey('\n', shift = true)) return true
                         return commitRange(doc, selectionManager.minOffset, selectionManager.maxOffset, doc.getLineEnding(), 1)
                     }
                     return commitText("\n", 1)

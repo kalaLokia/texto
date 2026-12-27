@@ -625,9 +625,19 @@ class SettingsActivity : AppCompatActivity() {
             toggle(R.id.switchSmartTab, R.string.smart_tab, settingsStore::smartTab)
             toggle(R.id.switchSmartBackspace, R.string.smart_backspace, settingsStore::smartBackspace)
             toggle(R.id.switchAutoIndent, R.string.auto_indent, settingsStore::autoIndent)
+            toggle(R.id.switchOutdentBlank, R.string.outdent_blank, settingsStore::outdentBlank)
+        }
+        group(R.string.list_editing) {
             toggle(R.id.switchContinueLists, R.string.continue_lists, settingsStore::continueLists)
+            toggle(R.id.switchSmartLists, R.string.smart_lists, settingsStore::smartLists)
+            toggle(R.id.switchAlignContinuation, R.string.align_continuation, settingsStore::alignContinuation)
+        }
+        group(R.string.pair_editing) {
             toggle(R.id.switchCloseBrackets, R.string.close_brackets, settingsStore::closeBrackets)
             toggle(R.id.switchCloseQuotes, R.string.close_quotes, settingsStore::closeQuotes)
+            toggle(R.id.switchDeletePairs, R.string.delete_pairs, settingsStore::deletePairs)
+            toggle(R.id.switchSurroundSelection, R.string.surround_selection, settingsStore::surroundSelection)
+            toggle(R.id.switchAlignClosing, R.string.align_closing, settingsStore::alignClosing)
         }
     }
 

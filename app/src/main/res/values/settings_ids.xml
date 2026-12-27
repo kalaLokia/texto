@@ -61,4 +61,10 @@
     <item type="id" name="switchContinueLists" />
     <item type="id" name="switchCloseBrackets" />
     <item type="id" name="switchCloseQuotes" />
+    <item type="id" name="switchSmartLists" />
+    <item type="id" name="switchOutdentBlank" />
+    <item type="id" name="switchAlignContinuation" />
+    <item type="id" name="switchDeletePairs" />
+    <item type="id" name="switchSurroundSelection" />
+    <item type="id" name="switchAlignClosing" />
 </resources>

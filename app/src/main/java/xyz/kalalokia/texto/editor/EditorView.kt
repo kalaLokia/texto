@@ -63,6 +63,7 @@ class EditorView @JvmOverloads constructor(
         get() = isEditable && editAllowed() && validDocument?.isReadOnly() == false
 
     private fun invalidateInputSession() {
+        extraKeyRow?.cancelInputGestures()
         inputSession++
         currentInputConnection = null
     }
@@ -610,6 +611,12 @@ class EditorView @JvmOverloads constructor(
     internal var continueLists = false
     internal var closeBrackets = false
     internal var closeQuotes = false
+    internal var smartLists = false
+    internal var outdentBlank = false
+    internal var alignContinuation = false
+    internal var deletePairs = false
+    internal var surroundSelection = false
+    internal var alignClosing = false
     var useSpacesForTab: Boolean = true
 
     var fontFamily: String = "Monospace"
@@ -1858,7 +1865,7 @@ class EditorView @JvmOverloads constructor(
         val len = selectionManager.length
         val text = doc.getTextSlice(start, len)
         copyToClipboard(text)
-        doc.delete(start, len)
+        generatedClosers.delete(doc, start, len)
         selectionManager.setCursor(start, doc.getUtf16Length())
         hideSelectionActionMode()
         onTextOrSelectionChanged()
@@ -1875,11 +1882,11 @@ class EditorView @JvmOverloads constructor(
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
-            doc.delete(start, len)
+            generatedClosers.delete(doc, start, len)
             selectionManager.setCursor(start, doc.getUtf16Length())
         }
 
-        val newCursor = doc.insert(selectionManager.cursorOffset, clipText)
+        val newCursor = generatedClosers.insert(doc, selectionManager.cursorOffset, clipText)
         selectionManager.setCursor(newCursor, doc.getUtf16Length())
         hideSelectionActionMode()
         onTextOrSelectionChanged()
@@ -2445,19 +2452,17 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return
         if (!canEdit) return
 
-        generatedClosers.beforeEdit(doc, selectionManager.maxOffset)
         doc.beginUndoGroup()
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
-            doc.delete(start, len)
+            generatedClosers.delete(doc, start, len)
             selectionManager.setCursor(start, doc.getUtf16Length())
         }
 
-        val newCursor = doc.insert(selectionManager.cursorOffset, text)
+        val newCursor = generatedClosers.insert(doc, selectionManager.cursorOffset, text)
         selectionManager.setCursor(newCursor, doc.getUtf16Length())
         doc.endUndoGroup()
-        generatedClosers.afterEdit(doc)
         onTextOrSelectionChanged()
     }
 
@@ -2470,7 +2475,10 @@ class EditorView @JvmOverloads constructor(
         if (!selectionManager.hasSelection) {
             val indent = if (smartTab && useSpacesForTab) {
                 val column = doc.offsetToLineCol(selectionManager.cursorOffset).second
-                indentStr.drop(column % tabWidth)
+                val visual = if (column <= PREFIX_LIMIT) {
+                    doc.getTextSlice(selectionManager.cursorOffset - column, column).columns(tabWidth)
+                } else column
+                indentStr.drop(visual % tabWidth)
             } else indentStr
             insertTextAtCursor(indent)
             return
@@ -2489,7 +2497,7 @@ class EditorView @JvmOverloads constructor(
         var firstLineInserted = 0
         for (line in sLine..endLine) {
             val lineStart = doc.lineColToOffset(line, 0)
-            doc.insert(lineStart, indentStr)
+            generatedClosers.insert(doc, lineStart, indentStr)
             insertedTotal += indentStr.length
             if (line == sLine) {
                 firstLineInserted = indentStr.length
@@ -2528,7 +2536,7 @@ class EditorView @JvmOverloads constructor(
 
             if (deleteCount > 0) {
                 val lineStart = doc.lineColToOffset(line, 0)
-                doc.delete(lineStart, deleteCount)
+                generatedClosers.delete(doc, lineStart, deleteCount)
                 deletedTotal += deleteCount
                 if (line == sLine) {
                     firstLineDeleted = deleteCount
@@ -2555,14 +2563,14 @@ class EditorView @JvmOverloads constructor(
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
             val len = selectionManager.length
-            doc.delete(start, len)
+            generatedClosers.delete(doc, start, len)
             selectionManager.setCursor(start, doc.getUtf16Length())
         } else {
             val cursor = selectionManager.cursorOffset
             val total = doc.getUtf16Length()
             if (cursor < total) {
                 val end = adjacentCharacter(doc, cursor, right = true) ?: return
-                doc.delete(cursor, end - cursor)
+                generatedClosers.delete(doc, cursor, end - cursor)
             }
         }
         onTextOrSelectionChanged()
@@ -2685,7 +2693,7 @@ class EditorView @JvmOverloads constructor(
         val (wStart, _) = findWordBoundaries(doc, (offset - 1).coerceAtLeast(0), preferPrecedingWordForTap = false)
         val len = offset - wStart
         if (len > 0) {
-            doc.delete(wStart, len)
+            generatedClosers.delete(doc, wStart, len)
             selectionManager.setCursor(wStart, doc.getUtf16Length())
             onTextOrSelectionChanged()
         }
@@ -2703,7 +2711,7 @@ class EditorView @JvmOverloads constructor(
         if (offset >= total) return
         val (_, wEnd) = findWordBoundaries(doc, offset, preferPrecedingWordForTap = false)
         val len = if (wEnd > offset) wEnd - offset else 1
-        doc.delete(offset, len)
+        generatedClosers.delete(doc, offset, len)
         selectionManager.setCursor(offset, doc.getUtf16Length())
         onTextOrSelectionChanged()
     }

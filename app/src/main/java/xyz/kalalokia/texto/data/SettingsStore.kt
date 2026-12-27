@@ -343,6 +343,48 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var smartLists: Boolean
+        get() = storage.getBoolean(KEY_SMART_LISTS, false)
+        set(value) {
+            storage.putBoolean(KEY_SMART_LISTS, value)
+            notifyChanged()
+        }
+
+    var outdentBlank: Boolean
+        get() = storage.getBoolean(KEY_OUTDENT_BLANK, false)
+        set(value) {
+            storage.putBoolean(KEY_OUTDENT_BLANK, value)
+            notifyChanged()
+        }
+
+    var alignContinuation: Boolean
+        get() = storage.getBoolean(KEY_ALIGN_CONTINUATION, false)
+        set(value) {
+            storage.putBoolean(KEY_ALIGN_CONTINUATION, value)
+            notifyChanged()
+        }
+
+    var deletePairs: Boolean
+        get() = storage.getBoolean(KEY_DELETE_PAIRS, false)
+        set(value) {
+            storage.putBoolean(KEY_DELETE_PAIRS, value)
+            notifyChanged()
+        }
+
+    var surroundSelection: Boolean
+        get() = storage.getBoolean(KEY_SURROUND_SELECTION, false)
+        set(value) {
+            storage.putBoolean(KEY_SURROUND_SELECTION, value)
+            notifyChanged()
+        }
+
+    var alignClosing: Boolean
+        get() = storage.getBoolean(KEY_ALIGN_CLOSING, false)
+        set(value) {
+            storage.putBoolean(KEY_ALIGN_CLOSING, value)
+            notifyChanged()
+        }
+
     var adbInstructions: Boolean
         get() = storage.getBoolean(KEY_ADB_INSTRUCTIONS, false)
         set(value) = storage.putBoolean(KEY_ADB_INSTRUCTIONS, value)
@@ -417,7 +459,8 @@ class SettingsStore(private val storage: SettingsStorage) {
         APPEARANCE(KEY_THEME, KEY_SYSTEM_DARK_AMOLED, KEY_FONT_FAMILY, KEY_FONT_SIZE_SP),
         EDITOR(KEY_SHOW_LINE_NUMBERS, KEY_SHOW_STATUS_BAR, KEY_WORD_WRAP, KEY_HIGHLIGHT_CURRENT_LINE,
             KEY_SHOW_WHITESPACE, KEY_HIGHLIGHT_TRAILING_SPACES, KEY_INDENT_GUIDES, KEY_TAB_WIDTH, KEY_USE_SPACES_FOR_TAB,
-            KEY_SMART_TAB, KEY_SMART_BACKSPACE, KEY_AUTO_INDENT, KEY_CONTINUE_LISTS, KEY_CLOSE_BRACKETS, KEY_CLOSE_QUOTES),
+            KEY_SMART_TAB, KEY_SMART_BACKSPACE, KEY_AUTO_INDENT, KEY_CONTINUE_LISTS, KEY_CLOSE_BRACKETS, KEY_CLOSE_QUOTES,
+            KEY_SMART_LISTS, KEY_OUTDENT_BLANK, KEY_ALIGN_CONTINUATION, KEY_DELETE_PAIRS, KEY_SURROUND_SELECTION, KEY_ALIGN_CLOSING),
         KEYBOARD(KEY_EXTRA_KEYS_ENABLED, KEY_SECOND_ROW_ENABLED, KEY_KEY_ROW_KEYS, KEY_TOP_ROW_KEYS, KEY_QUICK_TOOLS),
         TABS(KEY_TAB_STRIP_ENABLED, KEY_GRID_TABS, KEY_EDGE_SCRUBBER, KEY_SCRUBBER_LEFT, KEY_WRAPPED_LINES),
         FILES(KEY_OPEN_IN_VIEW_MODE, KEY_REMEMBER_POSITION, KEY_REMEMBER_RECENTS, KEY_DEFAULT_ENCODING, KEY_DEFAULT_LINE_ENDING),
@@ -471,6 +514,12 @@ class SettingsStore(private val storage: SettingsStorage) {
         private const val KEY_CONTINUE_LISTS = "continue_lists"
         private const val KEY_CLOSE_BRACKETS = "close_brackets"
         private const val KEY_CLOSE_QUOTES = "close_quotes"
+        private const val KEY_SMART_LISTS = "smart_lists"
+        private const val KEY_OUTDENT_BLANK = "outdent_blank"
+        private const val KEY_ALIGN_CONTINUATION = "align_continuation"
+        private const val KEY_DELETE_PAIRS = "delete_pairs"
+        private const val KEY_SURROUND_SELECTION = "surround_selection"
+        private const val KEY_ALIGN_CLOSING = "align_closing"
         const val KEY_USE_SPACES_FOR_TAB = "use_spaces_for_tab"
         private const val KEY_ADB_INSTRUCTIONS = "adb_instructions"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"

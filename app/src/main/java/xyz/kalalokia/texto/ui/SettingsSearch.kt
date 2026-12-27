@@ -49,9 +49,15 @@ internal object SettingsSearch {
             item(R.id.switchSmartTab, R.string.smart_tab, "align spaces to next tab stop", R.string.typing_assistance) { smartTab }
             item(R.id.switchSmartBackspace, R.string.smart_backspace, "remove indentation spaces", R.string.typing_assistance) { smartBackspace }
             item(R.id.switchAutoIndent, R.string.auto_indent, "continue indentation on enter", R.string.typing_assistance) { autoIndent }
-            item(R.id.switchContinueLists, R.string.continue_lists, "markdown checklist task enter", R.string.typing_assistance) { continueLists }
-            item(R.id.switchCloseBrackets, R.string.close_brackets, "parentheses braces pairs", R.string.typing_assistance) { closeBrackets }
-            item(R.id.switchCloseQuotes, R.string.close_quotes, "double single backtick pairs", R.string.typing_assistance) { closeQuotes }
+            item(R.id.switchOutdentBlank, R.string.outdent_blank, "indent whitespace return", R.string.typing_assistance) { outdentBlank }
+            item(R.id.switchContinueLists, R.string.continue_lists, "markdown checklist task enter", R.string.list_editing) { continueLists }
+            item(R.id.switchSmartLists, R.string.smart_lists, "tab bullets numbering outdent backspace", R.string.list_editing) { smartLists }
+            item(R.id.switchAlignContinuation, R.string.align_continuation, "list continuation newline", R.string.list_editing) { alignContinuation }
+            item(R.id.switchCloseBrackets, R.string.close_brackets, "parentheses braces pairs", R.string.pair_editing) { closeBrackets }
+            item(R.id.switchCloseQuotes, R.string.close_quotes, "double single backtick pairs", R.string.pair_editing) { closeQuotes }
+            item(R.id.switchDeletePairs, R.string.delete_pairs, "brackets quotes backspace", R.string.pair_editing) { deletePairs }
+            item(R.id.switchSurroundSelection, R.string.surround_selection, "wrap selected text", R.string.pair_editing) { surroundSelection }
+            item(R.id.switchAlignClosing, R.string.align_closing, "outdent braces parentheses", R.string.pair_editing) { alignClosing }
         }
         with(SettingsCategory.KEYBOARD) {
             item(R.id.switchExtraKeys, R.string.extra_keys) { extraKeysEnabled }

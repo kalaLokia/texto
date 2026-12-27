@@ -50,6 +50,50 @@ class ExtraKeysTest {
         }
     }
 
+    @Test fun switchingTabsCancelsPendingAndRepeatingDelete() = withRows {
+        val original = "A".repeat(120)
+        val untouched = "Keep this text"
+        onActivity { a ->
+            a.tabManager.createNewTab("B", untouched)
+            a.tabManager.createNewTab("A", original)
+            a.switchToEditMode(true)
+            a.findViewById<ExtraKeyRow>(R.id.extraKeyRow).configureKeys(listOf("Del"))
+        }
+        until { it.findViewById<View>(R.id.extraKeyRow).isShown }
+        for (alreadyRepeating in listOf(false, true)) {
+            onActivity { a ->
+                a.editorView.selectionManager.setCursor(0, original.length)
+                a.editorView.onTextOrSelectionChanged()
+            }
+            instrumentation.waitForIdleSync()
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int) = onActivity { a ->
+                val row = a.findViewById<ExtraKeyRow>(R.id.extraKeyRow)
+                val key = row.key("Del")
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    key.left + key.width / 2f - row.scrollX, row.height / 2f, 0)
+                row.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN)
+            if (alreadyRepeating) until { it.editorView.document!!.getUtf16Length() < original.length - 1 }
+            onActivity { a ->
+                assertTrue(a.tabManager.prevTab())
+                assertEquals("B", a.tabManager.activeTab!!.title)
+                a.editorView.selectionManager.setCursor(0, untouched.length)
+                a.editorView.onTextOrSelectionChanged()
+            }
+            SystemClock.sleep(if (alreadyRepeating) 230L else android.view.ViewConfiguration.getLongPressTimeout() + 240L)
+            touch(MotionEvent.ACTION_UP)
+            instrumentation.waitForIdleSync()
+            onActivity { a ->
+                val doc = a.editorView.document!!
+                assertEquals(untouched, doc.getTextSlice(0, doc.getUtf16Length()))
+                assertTrue(a.tabManager.nextTab())
+            }
+        }
+    }
+
     @Test fun holdArrowRepeatsUntilRelease() = withRows {
         val down = SystemClock.uptimeMillis()
         fun touch(action: Int) = onActivity { a ->

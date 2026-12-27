@@ -107,13 +107,23 @@ class ExtraKeyRow @JvmOverloads constructor(
             val button = repeating ?: return
             if (!button.isPressed || !button.isShown || !button.isEnabled || dragging) return
             button.performClick()
-            postDelayed(this, 75)
+            if (repeating === button) postDelayed(this, 75)
         }
     }
 
     private fun stopRepeat() {
         repeating = null
         removeCallbacks(repeatKey)
+    }
+
+    // All rows share one editor. A held gesture must never follow a tab
+    // switch, even when it hasn't reached Android's long-press timeout yet.
+    internal fun cancelInputGestures() {
+        for (row in modifiers.rows) {
+            row.stopRepeat()
+            row.cancelPendingInputEvents()
+            row.buttons.values.forEach { it.isPressed = false }
+        }
     }
 
     override fun onDetachedFromWindow() {

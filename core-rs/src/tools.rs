@@ -23,6 +23,8 @@ fn body(s: &str) -> &str {
 fn word_case(s: &str, op: &str, out: &mut String, caret: usize) -> usize {
     // Resolve gaps and acronym boundaries with the full line available.
     // A separately transformed prefix would retain an internal gap as whitespace.
+    static MARK: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\p{M}").unwrap());
     let mut units = 0;
     let mut mapped = None;
     let mut chars = s.char_indices().peekable();
@@ -45,6 +47,28 @@ fn word_case(s: &str, op: &str, out: &mut String, caret: usize) -> usize {
             mapped = Some(offset);
         }
         units += ch.len_utf16();
+        // Keep an internal apostrophe in the same title word, including
+        // when the input is all caps. Quotation marks still delimit words.
+        if op == "TITLE"
+            && matches!(ch, '\'' | '’')
+            && gap.is_none()
+            && previous.is_some_and(char::is_alphabetic)
+            && chars.peek().is_some_and(|(_, next)| next.is_alphabetic())
+        {
+            out.push(ch);
+            previous = Some(ch);
+            continue;
+        }
+        // Keep the base letter for case boundaries. Some Unicode marks are
+        // also alphabetic, so check their category before is_alphanumeric.
+        if previous.is_some()
+            && gap.is_none()
+            && !ch.is_ascii()
+            && MARK.is_match(&s[i..i + ch.len_utf8()])
+        {
+            out.push(ch);
+            continue;
+        }
         if !ch.is_alphanumeric() {
             if previous.is_some() && matches!(ch, ' ' | '_' | '-') {
                 gap.get_or_insert(i);
@@ -552,6 +576,20 @@ mod tests {
         edit("a\nb", "COMMENT://", 0, 3, "// a\n// b");
         edit("  // a", "COMMENT://", 0, 0, "  a");
         edit("a\n", "UP", 2, 2, "\na");
+    }
+
+    #[test]
+    fn case_preserves_contractions_and_combining_marks() {
+        edit("don't stop", "TITLE", 0, 0, "Don't Stop");
+        edit("DON'T STOP", "TITLE", 0, 0, "Don't Stop");
+        edit("IT’S READY", "TITLE", 0, 0, "It’s Ready");
+        edit("'hello' world", "TITLE", 0, 0, "'Hello' World");
+        assert_eq!(
+            edit("cafe\u{301} world", "CAMEL", 6, 6, "cafe\u{301}World"),
+            [5, 5]
+        );
+        edit("a\u{308}pple pie", "TITLE", 0, 0, "A\u{308}pple Pie");
+        edit("cafe\u{301}Menu", "SNAKE", 0, 0, "cafe\u{301}_menu");
     }
 
     #[test]

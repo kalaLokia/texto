@@ -68,6 +68,7 @@ import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.data.Tab
 import xyz.kalalokia.texto.data.TabManager
 import xyz.kalalokia.texto.data.ViewportAnchor
+import xyz.kalalokia.texto.editor.changeListLevel
 import xyz.kalalokia.texto.editor.tryTypingKey
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.ExtraKeyRow
@@ -1643,6 +1644,12 @@ class MainActivity : AppCompatActivity() {
         editorView.continueLists = settingsStore.continueLists
         editorView.closeBrackets = settingsStore.closeBrackets
         editorView.closeQuotes = settingsStore.closeQuotes
+        editorView.smartLists = settingsStore.smartLists
+        editorView.outdentBlank = settingsStore.outdentBlank
+        editorView.alignContinuation = settingsStore.alignContinuation
+        editorView.deletePairs = settingsStore.deletePairs
+        editorView.surroundSelection = settingsStore.surroundSelection
+        editorView.alignClosing = settingsStore.alignClosing
         editorView.useSpacesForTab = settingsStore.useSpacesForTab
         applyEditorPalette()
         refreshReader()
@@ -2648,6 +2655,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun indentKey(outdent: Boolean) {
         if (!editorView.canEdit) return
+        editorView.currentInputConnection?.takeIf { it.hasComposingText }?.finishComposingText()
+        if (editorView.changeListLevel(outdent)) return
         if (!outdent && !editorView.selectionManager.hasSelection) editorView.indentSelection()
         else textTools.run(if (outdent) ExtraKeyRow.KeyAction.OUTDENT else ExtraKeyRow.KeyAction.INDENT, isImeVisible)
     }

@@ -42,10 +42,11 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 - Tap Ctrl, Alt or Shift for one key, double-tap to lock and tap again to release. Combine Shift with movement to extend a selection.
 
 ### Typing assistance
-- Under **Settings → Editor → Typing assistance**, turn on each behavior independently. All six start off.
-- With spaces enabled, Smart Tab advances to the next tab stop and Smart Backspace removes leading spaces to the preceding stop. Auto indent carries indentation onto the next line.
-- Continue bullets, numbered lists and Markdown checkboxes with Enter. Enter again on an empty item removes the marker. Shift+Enter inserts a plain newline.
-- Auto-close brackets and quotes place the cursor inside the pair. Type the matching closer to move past it. With Auto indent and Auto-close brackets enabled, Enter inside a pair creates an indented line.
+All typing options under **Settings → Editor** start off.
+
+- **Typing assistance** — Smart Tab advances to the next tab stop when using spaces. Smart Backspace removes leading indentation to the preceding stop, including mixed tabs and spaces. Auto indent carries indentation onto the next line and indents inside brackets, including manually typed pairs. Outdent empty lines on Enter steps back through previous indentation levels.
+- **Lists and continuation** — Continue bullets and numbered lists repeats markers, increments numbers and resets Markdown checkboxes. Smart list nesting includes continuation. Tab nests the current list item and Shift+Tab moves it up. Enter or Backspace on an empty item returns to its parent style and numbering, then exits at the root. A blank line ends the lookup. Shift+Enter inserts a plain newline unless alignment is enabled, in which case text starts under the item content.
+- **Brackets and quotes** — Auto-close places the cursor inside a pair. Type its closer to move past it. Optional controls delete empty generated pairs together, surround selected text and align a closing bracket with its opener when typed on an indented line.
 
 ### 🔍 Find, Replace & Go to Line
 - Tap **Aa**, underlined **ab** or `.*` for Match case, Whole word or Regular expression. Hold a button to see its name. Search within selection appears when Find opens with selected text.
