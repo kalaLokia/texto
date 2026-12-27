@@ -30,6 +30,40 @@ class EditorTabsInstrumentedTest {
         draftStore.clearAllDrafts()
     }
 
+    @Test fun statusShortcutYieldsToLabelsAndOpensExistingManager() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val bar = a.findViewById<View>(R.id.statusBar)
+                val shortcut = a.findViewById<TextView>(R.id.statusTabs)
+                val original = a.settingsStore.showStatusBar
+                try {
+                    a.settingsStore.showStatusBar = true
+                    fun resize(dp: Int) {
+                        bar.measure(View.MeasureSpec.makeMeasureSpec((dp * a.resources.displayMetrics.density).toInt(),
+                            View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                    }
+                    resize(900)
+                    assertEquals(View.VISIBLE, shortcut.visibility)
+                    val height = bar.measuredHeight
+                    resize(240)
+                    assertEquals(View.GONE, shortcut.visibility)
+                    assertEquals(height, bar.measuredHeight)
+                    a.tabManager.createNewTab()
+                    resize(900)
+                    assertEquals(a.resources.getQuantityString(R.plurals.status_tabs, 2, 2), shortcut.text.toString())
+                    shortcut.performClick()
+                    assertTrue(a.findViewById<View>(R.id.tabDropdownOverlay).isShown)
+                    a.hideTabSwitcher()
+                    a.settingsStore.showStatusBar = false
+                    assertFalse(shortcut.isShown)
+                } finally {
+                    a.settingsStore.showStatusBar = original
+                }
+            }
+        }
+    }
+
     @Test
     fun changingPaletteKeepsBackwardSelectionAndDocument() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

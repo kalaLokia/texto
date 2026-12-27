@@ -68,6 +68,88 @@ class EditorSettingsInstrumentedTest {
         draftStore.clearAllDrafts()
     }
 
+    @Test fun layoutRadiosAndInlineEditorSizePersistAndReset() {
+        val store = SettingsStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        val grid = store.gridTabs
+        val theme = store.theme
+        val family = store.fontFamily
+        val amoled = store.systemDarkAmoled
+        val strip = store.tabStripEnabled
+        val edge = store.edgeScrubber
+        val left = store.scrubberLeft
+        val lines = store.wrappedLines
+        val size = store.fontSizeSp
+        val reader = store.readerSize
+        try {
+            store.gridTabs = false
+            store.fontSizeSp = 17f
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.categoryTabs).performClick()
+                    val cards = a.findViewById<CompoundButton>(R.id.layoutGrid)
+                    val list = a.findViewById<CompoundButton>(R.id.layoutList)
+                    assertTrue(list.isChecked && !cards.isChecked)
+                    assertTrue(list.createAccessibilityNodeInfo().isChecked)
+                    assertFalse(cards.createAccessibilityNodeInfo().isChecked)
+                    cards.performClick()
+                    assertTrue(store.gridTabs && cards.isChecked && !list.isChecked)
+                }
+                scenario.recreate()
+                scenario.onActivity { a ->
+                    assertTrue(a.findViewById<CompoundButton>(R.id.layoutGrid).isChecked)
+                    a.findViewById<View>(R.id.layoutList).performClick()
+                    assertFalse(store.gridTabs)
+                    a.findViewById<View>(R.id.layoutGrid).performClick()
+                }
+            }
+            store.reset(SettingsStore.ResetScope.TABS)
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.settingsSearch).performClick()
+                    a.findViewById<EditText>(R.id.settingsQuery).setText("grid")
+                    a.findViewById<View>(R.id.settingsContent).findViewWithTag<View>(R.id.switchGrid).performClick()
+                    assertTrue(a.findViewById<CompoundButton>(R.id.layoutList).isChecked)
+                }
+            }
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.findViewById<View>(R.id.categoryAppearance).performClick()
+                    val minus = a.findViewById<View>(R.id.fontMinus)
+                    val plus = a.findViewById<View>(R.id.fontPlus)
+                    val sample = a.findViewById<ViewGroup>(R.id.editorSample).descendants.filterIsInstance<TextView>().first()
+                    val before = sample.textSize
+                    assertEquals(17f, store.fontSizeSp, 0f)
+                    plus.performClick()
+                    assertEquals(18f, store.fontSizeSp, 0f)
+                    assertTrue(sample.textSize > before)
+                    repeat(2) { plus.performClick() }
+                    assertFalse(plus.isEnabled)
+                    assertEquals(24f, store.fontSizeSp, 0f)
+                    repeat(6) { minus.performClick() }
+                    assertFalse(minus.isEnabled)
+                    assertEquals(10f, store.fontSizeSp, 0f)
+                    assertEquals(reader, store.readerSize)
+                }
+                scenario.recreate()
+                scenario.onActivity {
+                    assertEquals("10 sp", it.findViewById<TextView>(R.id.tvFontSizeValue).text.toString())
+                }
+            }
+            store.reset(SettingsStore.ResetScope.APPEARANCE)
+            assertEquals(14f, store.fontSizeSp, 0f)
+        } finally {
+            store.theme = theme
+            store.systemDarkAmoled = amoled
+            store.fontFamily = family
+            store.tabStripEnabled = strip
+            store.edgeScrubber = edge
+            store.scrubberLeft = left
+            store.wrappedLines = lines
+            store.gridTabs = grid
+            store.fontSizeSp = size
+        }
+    }
+
     @SdkSuppress(minSdkVersion = 29)
     @Test fun privateDraftWarningFollowsActiveTabAndRetryOnlyPublishesRecovery() {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -385,6 +467,21 @@ class EditorSettingsInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val store = SettingsStore(context)
+        fun awaitFocus(viewId: Int) {
+            // Clipboard reads require a focused window even after the main queue goes idle.
+            val deadline = android.os.SystemClock.uptimeMillis() + 5000
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                var focused = false
+                instrumentation.runOnMainSync {
+                    focused = WindowInspector.getGlobalWindowViews().any {
+                        it.hasWindowFocus() && it.findViewById<View>(viewId) != null
+                    }
+                }
+                if (focused) return
+                Thread.sleep(30)
+            }
+            fail("Window did not gain focus for view $viewId")
+        }
         val previous = store.adbInstructions
         val launcher = context.resources.openRawResource(R.raw.texto_launcher).bufferedReader().use { it.readText() }
         assertTrue(launcher.startsWith("#!/system/bin/sh"))
@@ -400,6 +497,7 @@ class EditorSettingsInstrumentedTest {
                         scenario.onActivity { it.findViewById<View>(R.id.cliAdb).performClick() }
                         scenario.recreate()
                     }
+                    awaitFocus(R.id.cliCopy)
                     val expected = env.script(launcher)
                     scenario.onActivity { a ->
                         val active = if (env == TerminalSetup.ADB) R.id.cliAdb else R.id.cliTermux
@@ -413,16 +511,34 @@ class EditorSettingsInstrumentedTest {
                             button.performClick()
                             assertEquals(example.first, clipboard())
                         }
-                        val trouble = a.findViewById<TextView>(R.id.cliTrouble)
-                        trouble.performClick()
-                        assertEquals("Hide troubleshooting", trouble.text.toString())
+                    }
+                    for (key in listOf(R.id.cliUpdate, R.id.cliRemove, R.id.cliTrouble, R.id.cliDenied, R.id.cliInaccessible)) {
+                        scenario.onActivity { it.findViewById<View>(key).performClick() }
+                        awaitFocus(android.R.id.message)
+                        if (key == R.id.cliTrouble) {
+                            scenario.recreate()
+                            awaitFocus(android.R.id.message)
+                        }
+                        scenario.onActivity {
+                            val message = WindowInspector.getGlobalWindowViews().firstNotNullOf {
+                                it.findViewById<TextView>(android.R.id.message)
+                            }
+                            assertTrue(message.isShown)
+                            if (key != R.id.cliDenied) assertTrue(message.text.contains(
+                                if (env == TerminalSetup.ADB) "shell" else "Termux", ignoreCase = true))
+                        }
+                        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                        awaitFocus(R.id.cliCopy)
+                        assertEquals(TerminalSetup.examples.last().first, clipboard())
+                    }
+                    scenario.onActivity { a ->
                         val copy = a.findViewById<TextView>(R.id.cliCopy)
                         copy.performClick()
                         assertEquals(expected, clipboard())
                         assertEquals(a.getString(R.string.help_copied), copy.text.toString())
                         a.findViewById<View>(R.id.cliPreview).performClick()
                     }
-                    instrumentation.waitForIdleSync()
+                    awaitFocus(R.id.cliScript)
                     scenario.onActivity {
                         val sheet = WindowInspector.getGlobalWindowViews().first { it.findViewById<View>(R.id.cliScript) != null }
                         val code = sheet.findViewById<TextView>(R.id.cliScript)

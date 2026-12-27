@@ -26,6 +26,112 @@ class TabPageTest {
 
     @After fun cleanup() = history.clear()
 
+    @Test fun recentLabelsUseLocalDatesAcrossYearAndDaylightSaving() {
+        val config = android.content.res.Configuration(context.resources.configuration)
+        config.setLocale(java.util.Locale.US)
+        val us = context.createConfigurationContext(config)
+        val zone = java.time.ZoneId.of("America/New_York")
+        for (day in listOf("2026-01-01", "2026-03-09", "2026-11-02")) {
+            val today = java.time.LocalDate.parse(day)
+            val previous = today.atStartOfDay(zone).minusSeconds(1).toLocalDate()
+            assertEquals("Today", xyz.kalalokia.texto.ui.recentDayLabel(us, today, today))
+            assertEquals("Yesterday", xyz.kalalokia.texto.ui.recentDayLabel(us, previous, today))
+        }
+    }
+
+    @Test fun olderRecentDatesKeepAndroidCalendarAndDigits() {
+        val day = java.time.LocalDate.of(2025, 12, 28)
+        val instant = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        for (tag in listOf("ar-EG", "th-TH")) {
+            val config = android.content.res.Configuration(context.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(tag))
+            val local = context.createConfigurationContext(config)
+            val expected = android.text.format.DateFormat.getMediumDateFormat(local).format(java.util.Date.from(instant))
+            assertEquals(expected, xyz.kalalokia.texto.ui.recentDayLabel(local, day, day.plusDays(4)))
+        }
+    }
+
+    @Test fun recentsKeepFileOrderAndLocalTimes() {
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val opened = listOf(0L, 1L, 4L).map { today.minusDays(it).atTime(8, 30).atZone(zone).toInstant().toEpochMilli() }
+        val records = org.json.JSONArray()
+        opened.forEachIndexed { i, stamp ->
+            records.put(org.json.JSONObject().put("uri", "file:///Download/$i.txt").put("title", "$i.txt")
+                .put("lastOpened", stamp))
+        }
+        context.getSharedPreferences("texto_recent_files", 0).edit().putString("recent_files_json", records.toString()).apply()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.showTabSwitcher()
+                a.findViewById<android.view.ViewGroup>(R.id.tabDropdownOverlay).descendants
+                    .single { it.contentDescription == "Recent files" }.performClick()
+                val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                val adapter = list.adapter as xyz.kalalokia.texto.ui.TabsAdapter
+                assertEquals(6, adapter.itemCount)
+                fun labels(index: Int): List<String> {
+                    val holder = adapter.createViewHolder(list, adapter.getItemViewType(index))
+                    adapter.bindViewHolder(holder, index)
+                    return (holder.itemView as android.view.ViewGroup).descendants
+                        .filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
+                }
+                opened.forEachIndexed { i, stamp ->
+                    val date = java.time.Instant.ofEpochMilli(stamp).atZone(zone).toLocalDate()
+                    val header = if (i == 2) android.text.format.DateFormat.getMediumDateFormat(a).format(java.util.Date(stamp))
+                        else xyz.kalalokia.texto.ui.recentDayLabel(a, date, today)
+                    assertTrue(header in labels(2 * i))
+                    val file = labels(2 * i + 1)
+                    assertTrue("$i.txt" in file)
+                    val time = android.text.format.DateFormat.getTimeFormat(a).format(java.util.Date(stamp))
+                    assertTrue(file.any { it.endsWith(time) })
+                }
+            }
+        }
+    }
+
+    @Test fun recentBodyAndManagerTargetsFollowHistory() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { it.showTabSwitcher() }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { a ->
+                val overlay = a.findViewById<android.view.ViewGroup>(R.id.tabDropdownOverlay)
+                val count = a.findViewById<android.widget.TextView>(R.id.tvTabCountHeader)
+                val recent = overlay.descendants.single { it.contentDescription == "Recent files" }
+                val target = (48 * a.resources.displayMetrics.density).toInt()
+                assertTrue(count.isSelected)
+                assertEquals(target, count.width)
+                assertEquals(target, count.height)
+                assertFalse(recent.isSelected)
+                assertEquals(target, recent.width)
+                assertEquals(target, recent.height)
+                assertTrue(count.layout.getEllipsisCount(0) == 0)
+                recent.performClick()
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { a ->
+                val overlay = a.findViewById<android.view.ViewGroup>(R.id.tabDropdownOverlay)
+                assertFalse(a.findViewById<View>(R.id.tvTabCountHeader).isSelected)
+                assertTrue(overlay.descendants.single { it.contentDescription == "Recent files" }.isSelected)
+                val empty = overlay.descendants.filterIsInstance<android.widget.TextView>()
+                    .single { it.text == a.getString(R.string.recent_empty) }
+                assertTrue(empty.isShown)
+                val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
+                assertEquals(list.height, empty.height)
+                assertEquals(android.view.Gravity.CENTER, empty.gravity)
+                history.addRecent(Uri.parse("file:///a.txt"), "a.txt")
+                a.manager.refresh()
+                assertFalse(empty.isShown)
+                assertEquals(2, list.adapter!!.itemCount)
+                history.clear()
+                a.manager.refresh()
+                assertTrue(empty.isShown)
+                assertTrue(a.findViewById<View>(R.id.btnDropdownNewTab).isShown)
+            }
+        }
+    }
+
     @Test fun managerAndRecentsDismissEditorMenusWithoutClearingSelection() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()

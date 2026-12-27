@@ -1,6 +1,10 @@
 package xyz.kalalokia.texto.ui
 
 import android.content.Context
+import android.icu.text.RelativeDateTimeFormatter
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import android.graphics.Typeface
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -12,6 +16,19 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import xyz.kalalokia.texto.data.*
 import xyz.kalalokia.texto.R
+
+internal fun recentDayLabel(context: Context, date: LocalDate, today: LocalDate): String {
+    val locale = context.resources.configuration.locales[0]
+    if (date == today || date == today.minusDays(1)) {
+        val formatter = RelativeDateTimeFormatter.getInstance(locale)
+        val direction = if (date == today) RelativeDateTimeFormatter.Direction.THIS
+            else RelativeDateTimeFormatter.Direction.LAST
+        return formatter.format(direction, RelativeDateTimeFormatter.AbsoluteUnit.DAY)
+            .replaceFirstChar { it.titlecase(locale) }
+    }
+    val instant = date.atStartOfDay(ZoneId.systemDefault()).toInstant()
+    return android.text.format.DateFormat.getMediumDateFormat(context).format(java.util.Date.from(instant))
+}
 
 internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<TabsAdapter.Holder>() {
     private data class Row(val name: String, val path: String = "", val tab: Tab? = null,
@@ -61,10 +78,14 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
         if (recent || page.searching) {
             val files = locations(history.map { Row(it.title, path(Uri.parse(it.uriString)), recent = it) })
             if (page.searching) section("Recent files", files)
-            else files.groupBy { android.text.format.DateFormat.getMediumDateFormat(page.host).format(java.util.Date(it.recent!!.lastOpened)) }
-                .forEach { (date, items) -> section(date, items) }
+            else {
+                val zone = ZoneId.systemDefault()
+                val today = LocalDate.now(zone)
+                files.groupBy { Instant.ofEpochMilli(it.recent!!.lastOpened).atZone(zone).toLocalDate() }
+                    .forEach { (date, items) -> section(recentDayLabel(page.host, date, today), items) }
+            }
         }
-        if (rows.isEmpty()) rows.add(Row(if (page.searching) "No matching files" else "No recent files"))
+        if (rows.isEmpty() && page.searching) rows.add(Row("No matching files"))
         notifyDataSetChanged()
     }
 
@@ -191,14 +212,14 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             val normal = tab != null && !page.searching
             val c = page.colors
             val selected = tab != null && if (page.selecting) tab.id in page.checked else tab === page.model.activeTab
-            box.background = page.shape(if (selected) c.accentBg else if (page.grid) c.surface else c.pageBackground)
+            box.background = page.shape(if (selected) c.managerSelected else if (page.grid) c.surface else c.pageBackground)
             box.isSelected = selected
             box.isFocusable = tab != null || recent != null
             title.text = (if (tab?.pinned == true) "⚑ " else "") + item.name
             file.isVisible = tab != null || recent != null
             file.setImageResource(if (item.name.endsWith(".md", true)) R.drawable.ic_reader else R.drawable.ic_files)
             file.setColorFilter(c.textMuted)
-            title.setTextColor(if (selected) c.accent else c.textPrimary)
+            title.setTextColor(if (selected) c.managerSelectedTitle else c.textPrimary)
             title.setPadding(0, page.dp(4), 0, page.dp(4))
             handle.icon(if (page.selecting) 0 else R.drawable.ic_grip, c.textSecondary)
             handle.isVisible = normal && (!grid || page.selecting)

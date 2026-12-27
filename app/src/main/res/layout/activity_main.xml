@@ -222,6 +222,24 @@
                 android:paddingHorizontal="12dp">
 
                 <TextView
+                    android:id="@+id/statusTabs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:textSize="11sp"
+                    android:paddingHorizontal="6dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:visibility="gone" />
+
+                <Space
+                    android:id="@+id/statusGap"
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/tvStatusPos"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"

@@ -32,6 +32,11 @@ internal class TabPage(
         clipToPadding = false
         itemAnimator = null
     }
+    private val emptyRecent = TextView(host).apply {
+        setText(R.string.recent_empty)
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, dp(72))
+    }
     private val adapter = TabsAdapter(this)
     private var recent = false
     var searching = false
@@ -79,7 +84,10 @@ internal class TabPage(
     init {
         root.addView(page, -1, -1)
         page.addView(top, -1, -2)
-        page.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(FrameLayout(host).apply {
+            addView(list, -1, -1)
+            addView(emptyRecent, -1, -1)
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
         page.addView(bottom, -1, -2)
         root.addView(plus, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.END).apply {
             marginEnd = dp(12)
@@ -178,6 +186,8 @@ internal class TabPage(
             if (selecting) selectionBar() else toolbar()
         }
         adapter.update(recent, query.trim())
+        emptyRecent.setTextColor(colors.textSecondary)
+        emptyRecent.isVisible = recent && !searching && adapter.itemCount == 0
     }
 
     private fun icon(resource: Int, label: String, action: () -> Unit) = ImageButton(host).apply {
@@ -195,13 +205,25 @@ internal class TabPage(
         val count = model.tabs.size
         top.addView(button(count.toString(), "Open files, $count") { recent = false; refresh(); list.scrollToPosition(0) }.apply {
             id = R.id.tvTabCountHeader
-            background = shape(if (recent) colors.surface else colors.accentBg).apply { setStroke(dp(1), this@TabPage.colors.accent) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            val outline = shape(if (recent) colors.surface else colors.accentBg, 5).apply {
+                setStroke(dp(1), this@TabPage.colors.accent)
+            }
+            background = android.graphics.drawable.InsetDrawable(outline, dp(12))
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            maxLines = 1
+            includeFontPadding = false
+            setAutoSizeTextTypeUniformWithConfiguration(4, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            isSelected = !recent
         })
         top.addView(icon(android.R.drawable.ic_menu_recent_history, "Recent files") {
             recent = true
             refresh()
             list.scrollToPosition(0)
-        }.apply { if (recent) background = shape(colors.accentBg) })
+        }.apply {
+            isSelected = recent
+            if (recent) background = shape(colors.accentBg)
+        })
         top.addView(icon(R.drawable.ic_find, "Search") { search() })
         top.addView(Space(host), LinearLayout.LayoutParams(0, 1, 1f))
         top.addView(button("⋮", "More options") { anchor ->

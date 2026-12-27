@@ -394,7 +394,16 @@ class SettingsActivity : AppCompatActivity() {
             Category.TABS -> {
                 group {
                     toggle(R.id.switchTabStrip, R.string.show_tab_strip, settingsStore::tabStripEnabled)
-                    toggle(R.id.switchGrid, R.string.grid_tabs, settingsStore::gridTabs)
+                    addRow(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(context).apply {
+                            setText(R.string.grid_tabs)
+                            setTextColor(palette.textPrimary)
+                            textSize = 16f
+                            setPadding(dp(16), dp(12), dp(16), 0)
+                        })
+                        addView(layoutChoices())
+                    })
                     toggle(R.id.switchEdgeScrubber, R.string.edge_scrubber, settingsStore::edgeScrubber)
                     val sides = resources.getStringArray(R.array.scrubber_sides)
                     val side = if (settingsStore.scrubberLeft) 1 else 0
@@ -522,7 +531,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun appearance() {
-        content.addView(editorSample(settingsStore, palette))
+        val sample = editorSample(settingsStore, palette)
+        content.addView(sample)
+        group { addRow(editorSizeRow(settingsStore, palette, sample)) }
         val follow = settingsStore.theme.uppercase() in setOf("FOLLOW_SYSTEM", "SYSTEM")
         val name = if (follow) getString(R.string.follow_system, palette.displayName) else palette.displayName
         group {
@@ -535,8 +546,6 @@ class SettingsActivity : AppCompatActivity() {
         group {
             choice(R.id.rowFontFamily, R.string.font_family, R.id.tvFontFamilyValue, settingsStore.fontFamily,
                 ::showFontFamilyDialog)
-            choice(R.id.rowFontSize, R.string.font_size, R.id.tvFontSizeValue,
-                getString(R.string.font_sp, settingsStore.fontSizeSp.toInt()), ::showFontSizeDialog)
         }
     }
 
@@ -775,20 +784,28 @@ class SettingsActivity : AppCompatActivity() {
         addRow(toggle)
     }
 
-    private fun showFontSizeDialog() {
-        val sizes = arrayOf(10f, 12f, 14f, 16f, 18f, 20f, 24f)
-        val display = sizes.map { "${it.toInt()} sp" }.toTypedArray()
-        val currentIdx = sizes.indexOfFirst { it == settingsStore.fontSizeSp }.coerceAtLeast(0)
-
-        AlertDialog.Builder(this)
-            .setTitle("Font size")
-            .setSingleChoiceItems(display, currentIdx) { dialog, which ->
-                settingsStore.fontSizeSp = sizes[which]
-                render()
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun layoutChoices() = android.widget.RadioGroup(this).apply {
+        id = R.id.switchGrid
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        fun option(key: Int, label: Int, icon: Int) {
+            addView(android.widget.RadioButton(context).apply {
+                id = key
+                setText(label)
+                gravity = Gravity.CENTER
+                setTextColor(palette.textPrimary)
+                setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0)
+                buttonTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this, buttonTintList)
+                compoundDrawablePadding = dp(4)
+                minHeight = dp(56)
+                isSaveEnabled = false
+            }, android.widget.RadioGroup.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        option(R.id.layoutGrid, R.string.layout_grid, R.drawable.ic_layout_grid)
+        option(R.id.layoutList, R.string.layout_list, R.drawable.ic_layout_list)
+        check(if (settingsStore.gridTabs) R.id.layoutGrid else R.id.layoutList)
+        setOnCheckedChangeListener { _, key -> settingsStore.gridTabs = key == R.id.layoutGrid }
     }
 
     private fun chooseDefaultEncoding() {

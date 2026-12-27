@@ -29,7 +29,7 @@
     <string name="follow_editor">Follow editor</string>
     <string name="font_size">Font size</string>
     <string name="font_family">Font family</string>
-    <string name="font_sp">%1$d sp</string>
+    <string name="font_sp">%1$s sp</string>
     <string name="highlight_line">Highlight current line</string>
     <string name="whitespace">Show whitespace</string>
     <string name="status_bar">Status bar</string>
@@ -59,7 +59,7 @@
     <string name="version_build">Version %1$s (%2$d)</string>
     <string name="about_description">Offline text editor for Android</string>
     <string name="developer_credit">Created by kalaLokia</string>
-    <string name="grid_tabs">Grid layout for open files</string>
+    <string name="grid_tabs">Open files layout</string>
     <string name="remember_positions">Remember reading position</string>
     <string name="remember_history">Remember recent files</string>
     <string name="clear_history">Clear history</string>

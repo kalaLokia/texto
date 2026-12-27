@@ -48,4 +48,26 @@
     <string name="regex_capture">Parentheses capture groups in order.</string>
     <string name="regex_replace">Replace with</string>
     <string name="regex_example">“trail fork” becomes “fork trail”.</string>
+    <string name="recent_empty">No recent files</string>
+    <plurals name="status_tabs">
+        <item quantity="one">%1$d tab</item>
+        <item quantity="other">%1$d tabs</item>
+    </plurals>
+    <string name="layout_grid">Grid</string>
+    <string name="layout_list">List</string>
+    <string name="font_minus">Decrease editor font size</string>
+    <string name="font_plus">Increase editor font size</string>
+    <string name="cli_update">Update launcher</string>
+    <string name="cli_remove">Remove launcher</string>
+    <string name="cli_missing">Command missing</string>
+    <string name="cli_denied">Permission denied</string>
+    <string name="cli_inaccessible">File inaccessible</string>
+    <string name="cli_update_help">Review the new setup script and paste it in %1$s. Check the printed path after installation.</string>
+    <string name="cli_remove_shell">Delete only /data/local/tmp/texto in the device shell. Close the shell to drop its alias.</string>
+    <string name="cli_remove_termux">In Termux, delete only the launcher at the printed path, usually $PREFIX/bin/texto or $PREFIX/texto.</string>
+    <string name="cli_missing_shell">Try /data/local/tmp/texto in adb shell. The alias expires when the session ends.</string>
+    <string name="cli_missing_termux">Try the printed path. Check that $PREFIX/bin is in PATH and that Termux is up to date.</string>
+    <string name="cli_denied_help">Check that the shell can write the launcher folder and Texto can access the file. Choose a writable folder for new files.</string>
+    <string name="cli_file_shell">ADB shell access does not grant Texto access. Use shared storage such as Download and grant Texto access.</string>
+    <string name="cli_file_termux">Termux home is private. For a private file, choose Texto when termux-open prompts. For folders, use shared storage such as Download and grant access in both apps.</string>
 </resources>

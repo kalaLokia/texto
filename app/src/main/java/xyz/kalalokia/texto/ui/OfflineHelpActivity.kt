@@ -39,6 +39,15 @@ internal fun Context.copyHelpText(label: String, value: String) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, value))
 }
 
+class LauncherTopicDialog : androidx.fragment.app.DialogFragment() {
+    override fun onCreateDialog(savedInstanceState: Bundle?): android.app.Dialog =
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(requireArguments().getInt("title"))
+            .setMessage(requireArguments().getString("message"))
+            .setPositiveButton(android.R.string.ok, null)
+            .create()
+}
+
 class OfflineHelpActivity : AppCompatActivity() {
     companion object {
         const val TIPS = "tips"
@@ -51,7 +60,6 @@ class OfflineHelpActivity : AppCompatActivity() {
     private lateinit var body: LinearLayout
     private lateinit var scroll: ScrollView
     private var preview: BottomSheetDialog? = null
-    private var expanded = false
     private var noticesWorker: LatestTask? = null
     private var noticeDialog: androidx.appcompat.app.AlertDialog? = null
     private var noticeSource: String? = null
@@ -109,7 +117,6 @@ class OfflineHelpActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        expanded = savedInstanceState?.getBoolean("expanded") == true
         val tips = intent.getBooleanExtra(TIPS, false)
         val root = column()
         setContentView(root)
@@ -160,7 +167,6 @@ class OfflineHelpActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("notice", noticeSource)
-        outState.putBoolean("expanded", expanded)
         outState.putBoolean("preview", preview?.isShowing == true)
         super.onSaveInstanceState(outState)
     }
@@ -297,7 +303,6 @@ class OfflineHelpActivity : AppCompatActivity() {
             check(if (store.adbInstructions) R.id.cliAdb else R.id.cliTermux)
             setOnCheckedChangeListener { _, selected ->
                 store.adbInstructions = selected == R.id.cliAdb
-                expanded = false
                 instructions(environment())
                 scroll.scrollTo(0, 0)
             }
@@ -333,29 +338,24 @@ class OfflineHelpActivity : AppCompatActivity() {
             card.copy(command, View.generateViewId(), "Copy command")
             addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
-        section("Update or remove")
-        label("To update, review and paste the new setup script in the same environment. To remove, delete only the launcher at the printed path." +
-            if (adb) " Close the shell to drop the alias." else "")
-        val help = column()
-        val toggle = action("Troubleshooting", R.id.cliTrouble)
-        addView(help)
-        help.section("Command missing")
-        help.label(if (adb) "Try /data/local/tmp/texto in adb shell. The alias expires when the session ends."
-            else "Try the printed path. Check that \$PREFIX/bin is in PATH and that Termux is up to date.")
-        help.section("Permission denied")
-        help.label("Check that the shell can write the launcher folder and that Texto has access to the file. Choose a writable folder for new files.")
-        help.section("File inaccessible")
-        help.label("Termux home is private. For a single private file, choose Texto when termux-open prompts. For folders, use shared Android storage such as Download. Grant the required storage access in both apps. ADB shell access does not grant Texto access.")
-        fun updateHelp() {
-            help.isVisible = expanded
-            toggle.text = if (expanded) "Hide troubleshooting" else "Show troubleshooting"
+        fun topic(key: Int, title: Int, message: String) {
+            action(getString(title), key) {
+                LauncherTopicDialog().apply {
+                    arguments = androidx.core.os.bundleOf("title" to title, "message" to message)
+                }.show(supportFragmentManager, "launcherTopic")
+            }
         }
-        toggle.setOnClickListener {
-            expanded = !expanded
-            updateHelp()
-            if (expanded) help.post { scroll.smoothScrollTo(0, toggle.top) }
-        }
-        updateHelp()
+        section("Launcher")
+        topic(R.id.cliUpdate, R.string.cli_update,
+            getString(R.string.cli_update_help, if (adb) "adb shell" else "Termux"))
+        topic(R.id.cliRemove, R.string.cli_remove,
+            getString(if (adb) R.string.cli_remove_shell else R.string.cli_remove_termux))
+        section("Troubleshooting")
+        topic(R.id.cliTrouble, R.string.cli_missing,
+            getString(if (adb) R.string.cli_missing_shell else R.string.cli_missing_termux))
+        topic(R.id.cliDenied, R.string.cli_denied, getString(R.string.cli_denied_help))
+        topic(R.id.cliInaccessible, R.string.cli_inaccessible,
+            getString(if (adb) R.string.cli_file_shell else R.string.cli_file_termux))
     }
 
     private fun showPreview(env: TerminalSetup) {

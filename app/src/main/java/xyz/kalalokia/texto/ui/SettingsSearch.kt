@@ -33,7 +33,7 @@ internal object SettingsSearch {
         with(SettingsCategory.APPEARANCE) {
             item(R.id.rowTheme, R.string.theme, "night black dark light colors amoled") { theme }
             item(R.id.switchSystemDarkAmoled, R.string.system_amoled, "black") { systemDarkAmoled }
-            item(R.id.rowFontSize, R.string.font_size, "zoom text size") { "${fontSizeSp.toInt()} sp" }
+            item(R.id.rowFontSize, R.string.font_size, "zoom text size") { "${fontSizeSp.toString().removeSuffix(".0")} sp" }
             item(R.id.rowFontFamily, R.string.font_family, "typeface monospace serif") { fontFamily }
         }
         with(SettingsCategory.EDITOR) {
@@ -57,7 +57,7 @@ internal object SettingsSearch {
         }
         with(SettingsCategory.TABS) {
             item(R.id.switchTabStrip, R.string.show_tab_strip, "swipe") { tabStripEnabled }
-            item(R.id.switchGrid, R.string.grid_tabs, "list") { gridTabs }
+            item(R.id.switchGrid, R.string.grid_tabs, "grid list") { if (gridTabs) "Grid" else "List" }
             item(R.id.switchEdgeScrubber, R.string.edge_scrubber) { edgeScrubber }
             item(R.id.rowScrubberSide, R.string.scrubber_side, "left right") { if (scrubberLeft) "Left" else "Right" }
             item(R.id.rowWrappedLines, R.string.wrapped_lines, "bands arrows") { wrappedLines }

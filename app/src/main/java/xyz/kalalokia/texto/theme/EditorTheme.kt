@@ -19,6 +19,8 @@ data class EditorTheme(
     val textMuted: Int,
     val accent: Int,
     val accentBg: Int,
+    val managerSelected: Int,
+    val managerSelectedTitle: Int,
     val onAccent: Int,
     val danger: Int,
     val warning: Int,
@@ -77,6 +79,8 @@ data class EditorTheme(
             textMuted = 0xFFA9A9B4.toInt(),
             accent = 0xFFC4A7FF.toInt(),
             accentBg = 0xFF392F4B.toInt(),
+            managerSelected = 0xFF403651.toInt(),
+            managerSelectedTitle = 0xFFCEB3FF.toInt(), // Keep the original title contrast on the lighter fill.
             onAccent = 0xFF202124.toInt(),
             danger = 0xFFFF8585.toInt(),
             warning = 0xFFFFC267.toInt(),
@@ -106,6 +110,8 @@ data class EditorTheme(
 
         val AMOLED = DARK.copy(
             id = "amoled",
+            managerSelected = 0xFF35294A.toInt(),
+            managerSelectedTitle = DARK.accent,
             displayName = "AMOLED Black",
             pageBackground = Color.BLACK,
             editorBackground = Color.BLACK,
@@ -138,6 +144,8 @@ data class EditorTheme(
             textMuted = 0xFF62636D.toInt(),
             accent = 0xFF7046BC.toInt(),
             accentBg = 0xFFEBE3FC.toInt(),
+            managerSelected = 0xFFEBE3FC.toInt(),
+            managerSelectedTitle = 0xFF7046BC.toInt(),
             onAccent = 0xFFFFFFFF.toInt(),
             danger = 0xFFA32937.toInt(),
             warning = 0xFF895100.toInt(),

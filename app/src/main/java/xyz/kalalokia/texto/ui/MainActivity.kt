@@ -168,6 +168,7 @@ class MainActivity : AppCompatActivity() {
     val btnModeToggle: ImageView get() = btnModeToggleView
 
     private lateinit var statusBar: View
+    private lateinit var statusTabs: TextView
     private lateinit var tvStatusPos: TextView
     private lateinit var tvStatusEncoding: TextView
     private lateinit var tvStatusLineEnding: TextView
@@ -428,6 +429,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusBar = findViewById(R.id.statusBar)
+        statusTabs = findViewById(R.id.statusTabs)
         tvStatusPos = findViewById(R.id.tvStatusPos)
         tvStatusEncoding = findViewById(R.id.tvStatusEncoding)
         tvStatusLineEnding = findViewById(R.id.tvStatusLineEnding)
@@ -554,6 +556,7 @@ class MainActivity : AppCompatActivity() {
             showOverflowMenu(it)
         }
 
+        statusTabs.setOnClickListener { showTabSwitcher() }
         tvStatusPos.setOnClickListener {
             showGotoLineBar()
         }
@@ -1387,6 +1390,10 @@ class MainActivity : AppCompatActivity() {
         tvActiveTitle.text = current?.title ?: "No open files"
         tvTabCountChip.text = tabs.size.toString()
         chipTabList.contentDescription = if (tabs.size == 1) "1 open tab, show tabs" else "${tabs.size} open tabs, show tabs"
+        statusTabs.apply {
+            text = resources.getQuantityString(R.plurals.status_tabs, tabs.size, tabs.size)
+            contentDescription = chipTabList.contentDescription
+        }
         chipTabList.isSelected = tabDropdownOverlay.visibility == View.VISIBLE
         btnModeToggleView.visibility = if (current == null) View.GONE else View.VISIBLE
         if (current == null) {
@@ -1600,7 +1607,7 @@ class MainActivity : AppCompatActivity() {
         tvTabCountChip.setTextColor(palette.textPrimary)
         btnMore.setColorFilter(palette.textPrimary)
         btnCloseActiveTab.setColorFilter(palette.textSecondary)
-        for (label in listOf(tvSecondTitle, tvStatusPos, tvStatusEncoding, tvStatusLineEnding, tvStatusLanguage)) {
+        for (label in listOf(tvSecondTitle, statusTabs, tvStatusPos, tvStatusEncoding, tvStatusLineEnding, tvStatusLanguage)) {
             label.setTextColor(palette.textSecondary)
         }
         if (tvStatusLineEnding.text == "Mixed") tvStatusLineEnding.setTextColor(palette.warning)
