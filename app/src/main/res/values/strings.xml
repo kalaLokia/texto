@@ -42,7 +42,6 @@
         <item quantity="other">%1$d lines</item>
     </plurals>
     <string name="syntax_search">Search language or extension</string>
-    <string name="menu_text_tools">Text tools</string>
     <string name="pattern_help">Pattern help</string>
     <string name="regex_help_action">Help</string>
     <string name="regex_capture">Parentheses capture groups in order.</string>
@@ -71,4 +70,8 @@
     <string name="cli_file_shell">ADB shell access does not grant Texto access. Use shared storage such as Download and grant Texto access.</string>
     <string name="cli_file_termux">Termux home is private. For a private file, choose Texto when termux-open prompts. For folders, use shared storage such as Download and grant access in both apps.</string>
     <string name="reader_loading">Loading Markdown…</string>
+    <string name="find_match_case">Match case</string>
+    <string name="find_whole_word">Whole word</string>
+    <string name="find_regex">Regular expression</string>
+    <string name="find_scope">Search within selection</string>
 </resources>

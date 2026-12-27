@@ -129,7 +129,7 @@ Open a rounded popup directly below the editor’s top-right three-dot button. U
 | File shortcuts | One horizontal row with icons above **New**, **Open**, **Save** and **Save as**. New creates an empty draft. Open launches the Android file picker. Save as lets the user choose a destination. |
 | Navigation | **Find**, **Replace** and **Go to line** open their respective docked controls. Replace opens with the replacement field expanded. |
 | Display | **Word wrap** and **Line numbers** have switches showing their current state. Include **Read as Markdown** first for eligible files and **Document format** when the status bar is hidden. Apply switch changes immediately behind the popup, keep it open and skip confirmation toasts. |
-| More | **Text tools** opens the full tools sheet in writable Edit mode, including when the keyboard is closed. **File info** opens the document information sheet. Include **Reload** before Settings for existing sources. **Settings** opens application settings. |
+| More | **File info** opens the document information sheet. Include **Reload** before Settings for existing sources. **Settings** opens application settings. |
 
 - Give Save a subtle lavender accent for a modified writable document. Dim and disable it when unchanged. Saving an untitled draft opens the destination picker.
 - For read-only files, disable Save and relabel Save as to **Save a copy**. Disable Replace whenever editing is unavailable, including View mode.
@@ -229,8 +229,8 @@ Keep the right-aligned status bar above the active tool. Find, Replace and Go to
 
 ### Find and Replace
 
-- **Find.** Keep one docked row with a leading Replace toggle, filter sliders, a query field containing the match count, previous and next arrows and Close. Prefill from a single-line selection. Show a clear button when populated. Keep queries in the current session only. When the controls cannot fit at full target sizes, use the [compact-window layout](#large-text-in-the-editor) even at normal font scale.
-- **Filters.** Use a single sliders button in portrait and landscape, exclusively for search filters. Anchor a compact popup to it without dismissing the keyboard. Offer Match case, Whole word and Regular expression, plus Search within selection when text is selected. All start off. Tint the sliders lavender when filters are active. Keep the selected range as the scope while navigating matches.
+- **Find.** Keep one docked row with a leading Replace toggle, search options, a query field containing the match count, previous and next arrows and Close. Prefill from a single-line selection. Show a clear button when populated. Keep queries in the current session only. When the controls cannot fit at full target sizes, use the [compact-window layout](#large-text-in-the-editor) even at normal font scale.
+- **Filters.** Show separate Match case, Whole word and Regular expression buttons with long-press labels. Show Search within selection when text is selected. Tint active options individually and preserve the original selection scope during navigation.
 - **Replace.** Use opposing horizontal arrows for the toggle. Label it **Show Replace** or **Hide Replace** for accessibility and highlight it while expanded. Disable it outside writable Edit. Tapping it shows or hides a second row with the replacement field, Replace and Replace all. Preserve both fields, filters and scope. Opening Replace directly starts expanded. Allow both fields to expand for multiline input. Enter advances and Shift+Enter goes back in compact Find. In expanded multiline input allow literal line breaks and use the arrows for navigation.
 - **Matches.** Use muted amber for matches and brighter amber for the current one. Scroll the current match into view above the controls and keyboard. Briefly announce “Wrapped to beginning” or “Wrapped to end” when navigation cycles.
 
@@ -281,10 +281,9 @@ Use a muted lavender selection fill, legible text and lavender handles with gene
 
 | Control | Finalized behavior |
 | --- | --- |
-| Quick tools | Default order is Move up, Move down, Indent, Outdent, Duplicate and More. Allow customization of the first five in Settings. Keep More fixed at the end. Give each icon an accessible name and long-press tooltip. |
-| More tools | Temporarily hide the keyboard and native popup. Keep the selection highlighted and show the affected line or range above a two-column grid. Pair every command with its icon and name, including the quick tools. Dismissal restores the prior keyboard and editing state. |
+| Quick tools | Default order is Move up, Move down, Indent, Outdent, and Duplicate. Scroll the active tools horizontally. Hide the wrench when all tools are inactive. Give each icon an accessible name and long-press tooltip. |
 | Full command list | Include the five default quick commands plus Copy lines, Insert above, Insert below, Join lines, Toggle comment, Trim line ends, Change case, Sort lines, Remove duplicates, Tabs and spaces and Delete lines. Use singular labels where appropriate and muted red for destructive actions. |
-| Advanced commands | Show choices and a preview where useful, such as sort order and case sensitivity. State the affected range before applying. Back returns to More tools. |
+| Advanced commands | Show choices and a preview where useful, such as sort order and case sensitivity. State the affected range before applying. Back dismisses the preview and restores editing. |
 
 **Scope and safeguards**
 
@@ -408,7 +407,7 @@ Disable dependent controls when their parent setting is off and retain the user�
 - **Key order.** Drag handles to reorder within or between rows. Tapping a key offers Move up, Move down and Move to other row where applicable. Minus hides a key and offers Undo.
 - **Add keys.** Open a multi-select bottom sheet grouped into Modifiers, Editing, Navigation, Brackets, Symbols and Actions. Show a Top row / Main row selector only when both rows are enabled. Dim and check keys already present. Update the action count as keys are selected, for example **Add 2 keys**. Append keys in selection order to the chosen row.
 - **Actions.** Offer Find, Replace, Go to line, Markdown Reader, Toggle word wrap, Toggle bookmark, Previous tab, Next tab and Tab manager as optional keys. Users can put them anywhere in either row. Disable unavailable commands, including Reader for unsupported files. Keep Save and Save as out of the key picker.
-- **Quick tools.** Show a live icon strip above a named list. Drag the five customizable tools to reorder them. Tap a tool to replace it from an icon-and-name picker. Prevent duplicates. Show More locked at the end. Keep destructive commands such as Delete lines available only through More tools.
+- **Quick tools.** Drag active tools to reorder them. Move commands between active and inactive sections using + and −. Allow Delete lines as an optional tool.
 - **Hardware shortcuts.** Provide a searchable reference grouped into Files and tabs, Search and navigation, Selection, Editing and Clipboard. Pair each action with keycaps. Match either the action name or the combination, such as Go to line or `Ctrl+G`. Leave remapping for future consideration.
 - **Reset scope.** Regular key order and quick tools each have independent **Reset to defaults** actions. Name the affected layout in the confirmation.
 

@@ -46,6 +46,12 @@ internal object SettingsSearch {
             item(R.id.switchStatusBar, R.string.status_bar, section = R.string.display) { showStatusBar }
             item(R.id.rowTabWidth, R.string.tab_width, "spaces", R.string.indentation) { tabWidth }
             item(R.id.switchUseSpaces, R.string.use_spaces, "spaces indentation", R.string.indentation) { useSpacesForTab }
+            item(R.id.switchSmartTab, R.string.smart_tab, "align spaces to next tab stop", R.string.typing_assistance) { smartTab }
+            item(R.id.switchSmartBackspace, R.string.smart_backspace, "remove indentation spaces", R.string.typing_assistance) { smartBackspace }
+            item(R.id.switchAutoIndent, R.string.auto_indent, "continue indentation on enter", R.string.typing_assistance) { autoIndent }
+            item(R.id.switchContinueLists, R.string.continue_lists, "markdown checklist task enter", R.string.typing_assistance) { continueLists }
+            item(R.id.switchCloseBrackets, R.string.close_brackets, "parentheses braces pairs", R.string.typing_assistance) { closeBrackets }
+            item(R.id.switchCloseQuotes, R.string.close_quotes, "double single backtick pairs", R.string.typing_assistance) { closeQuotes }
         }
         with(SettingsCategory.KEYBOARD) {
             item(R.id.switchExtraKeys, R.string.extra_keys) { extraKeysEnabled }

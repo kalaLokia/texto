@@ -56,6 +56,8 @@ class InputConnectionImpl(
         }
         if (text.isNotEmpty()) editorView.consumeModifiers()
         val composing = composingStart >= 0 && composingEnd >= composingStart
+        if (!composing && newCursorPosition == 1 && text.length == 1 &&
+            editorView.tryTypingKey(text[0], shift)) return true
         val start = if (composing) composingStart else selectionManager.minOffset
         val end = if (composing) composingEnd else selectionManager.maxOffset
         val input = when {
@@ -94,6 +96,7 @@ class InputConnectionImpl(
         val to = end.coerceAtMost(length)
         val replacement = text.toString()
 
+        editorView.generatedClosers.beforeEdit(doc, to)
         doc.beginUndoGroup()
         try {
             if (to > from) doc.delete(from, to - from)
@@ -101,6 +104,7 @@ class InputConnectionImpl(
         } finally {
             doc.endUndoGroup()
         }
+        editorView.generatedClosers.afterEdit(doc)
 
         shiftedComposition = false
         composingStart = -1
@@ -143,6 +147,7 @@ class InputConnectionImpl(
         if (text.isNotEmpty()) editorView.consumeModifiers()
         val docLen = doc.getUtf16Length()
 
+        editorView.generatedClosers.beforeEdit(doc, if (composingStart >= 0) composingEnd else selectionManager.maxOffset)
         doc.beginUndoGroup()
         if (composingStart >= 0 && composingEnd >= composingStart) {
             val validStart = composingStart.coerceIn(0, docLen)
@@ -174,6 +179,7 @@ class InputConnectionImpl(
 
         selectionManager.setCursor(cursor, doc.getUtf16Length())
         doc.endUndoGroup()
+        editorView.generatedClosers.afterEdit(doc)
 
         editorView.onComposingRegionChanged(this)
         editorView.onTextOrSelectionChanged()
@@ -191,8 +197,9 @@ class InputConnectionImpl(
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
         val doc = document ?: return false
-
+        val singleBackspace = beforeLength == 1 && afterLength == 0 && !hasComposingText
         finishComposingText()
+        if (singleBackspace && editorView.trySmartBackspace()) return true
 
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
@@ -210,7 +217,9 @@ class InputConnectionImpl(
         if (beforeLength > 0 && cursor > 0) {
             val deleteStart = max(0, cursor - beforeLength)
             val deleteLen = cursor - deleteStart
+            editorView.generatedClosers.beforeEdit(doc, cursor)
             doc.delete(deleteStart, deleteLen)
+            editorView.generatedClosers.afterEdit(doc)
             newCursor = deleteStart
         }
 
@@ -230,8 +239,9 @@ class InputConnectionImpl(
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
         val doc = document ?: return false
-
+        val singleBackspace = beforeLength == 1 && afterLength == 0 && !hasComposingText
         finishComposingText()
+        if (singleBackspace && editorView.trySmartBackspace()) return true
 
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
@@ -246,7 +256,11 @@ class InputConnectionImpl(
         val start = doc.offsetByCodePoints(cursor, -beforeLength.coerceAtLeast(0))
         val end = doc.offsetByCodePoints(cursor, afterLength.coerceAtLeast(0))
         if (start < 0 || end < start) return false
-        if (end > start) doc.delete(start, end - start)
+        if (end > start) {
+            editorView.generatedClosers.beforeEdit(doc, end)
+            doc.delete(start, end - start)
+            editorView.generatedClosers.afterEdit(doc)
+        }
         selectionManager.setCursor(start, doc.getUtf16Length())
         editorView.onTextOrSelectionChanged()
         return true
@@ -351,6 +365,10 @@ class InputConnectionImpl(
                     return deleteSurroundingText(0, 1)
                 }
                 KeyEvent.KEYCODE_ENTER -> {
+                    if (event.isShiftPressed && !hasComposingText) {
+                        val doc = document ?: return false
+                        return commitRange(doc, selectionManager.minOffset, selectionManager.maxOffset, doc.getLineEnding(), 1)
+                    }
                     return commitText("\n", 1)
                 }
             }

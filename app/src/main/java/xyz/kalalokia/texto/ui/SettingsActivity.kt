@@ -613,13 +613,21 @@ class SettingsActivity : AppCompatActivity() {
             toggle(R.id.switchHighlightCurrentLine, R.string.highlight_line, settingsStore::highlightCurrentLine) { render() }
             toggle(R.id.switchShowWhitespace, R.string.whitespace, settingsStore::showWhitespace) { render() }
             toggle(R.id.switchTrailingSpaces, R.string.highlight_trailing_spaces, settingsStore::highlightTrailingSpaces)
-            toggle(R.id.switchIndentGuides, R.string.indent_guides, settingsStore::indentGuides)
+            toggle(R.id.switchIndentGuides, R.string.indent_guides, settingsStore::indentGuides) { render() }
             toggle(R.id.switchStatusBar, R.string.status_bar, settingsStore::showStatusBar)
         }
         group(R.string.indentation) {
             choice(R.id.rowTabWidth, R.string.tab_width, R.id.tvTabWidthValue, settingsStore.tabWidth.toString(),
                 ::showTabWidthDialog)
             toggle(R.id.switchUseSpaces, R.string.use_spaces, settingsStore::useSpacesForTab)
+        }
+        group(R.string.typing_assistance) {
+            toggle(R.id.switchSmartTab, R.string.smart_tab, settingsStore::smartTab)
+            toggle(R.id.switchSmartBackspace, R.string.smart_backspace, settingsStore::smartBackspace)
+            toggle(R.id.switchAutoIndent, R.string.auto_indent, settingsStore::autoIndent)
+            toggle(R.id.switchContinueLists, R.string.continue_lists, settingsStore::continueLists)
+            toggle(R.id.switchCloseBrackets, R.string.close_brackets, settingsStore::closeBrackets)
+            toggle(R.id.switchCloseQuotes, R.string.close_quotes, settingsStore::closeQuotes)
         }
     }
 

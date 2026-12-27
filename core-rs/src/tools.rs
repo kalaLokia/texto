@@ -18,6 +18,69 @@ fn body(s: &str) -> &str {
     ])
 }
 
+// Join identifier words only across internal separators. Keep punctuation,
+// leading indentation and trailing whitespace intact.
+fn word_case(s: &str, op: &str, out: &mut String, caret: usize) -> usize {
+    // Resolve gaps and acronym boundaries with the full line available.
+    // A separately transformed prefix would retain an internal gap as whitespace.
+    let mut units = 0;
+    let mut mapped = None;
+    let mut chars = s.char_indices().peekable();
+    let mut previous: Option<char> = None;
+    let mut gap: Option<usize> = None;
+    while let Some((i, ch)) = chars.next() {
+        if mapped.is_none() && caret < units + ch.len_utf16() {
+            let mut offset = out.encode_utf16().count();
+            if let Some(start) = gap {
+                // Separators are ASCII. An internal run becomes one separator
+                // (zero for camelCase), while a literal run keeps its length.
+                let rest = s[i..].trim_start_matches([' ', '_', '-']);
+                let internal = rest.starts_with(char::is_alphanumeric);
+                offset += if internal {
+                    usize::from(op != "CAMEL")
+                } else {
+                    i - start
+                };
+            }
+            mapped = Some(offset);
+        }
+        units += ch.len_utf16();
+        if !ch.is_alphanumeric() {
+            if previous.is_some() && matches!(ch, ' ' | '_' | '-') {
+                gap.get_or_insert(i);
+            } else {
+                if let Some(start) = gap.take() {
+                    out.push_str(&s[start..i]);
+                }
+                out.push(ch);
+                previous = None;
+            }
+            continue;
+        }
+        let boundary = gap.take().is_some()
+            || previous.is_some_and(|prev| {
+                ch.is_uppercase()
+                    && (prev.is_lowercase()
+                        || prev.is_numeric()
+                        || (prev.is_uppercase()
+                            && chars.peek().is_some_and(|(_, next)| next.is_lowercase())))
+            });
+        if boundary && op != "CAMEL" {
+            out.push(if op == "TITLE" { ' ' } else { '_' });
+        }
+        if (op == "TITLE" && (previous.is_none() || boundary)) || (op == "CAMEL" && boundary) {
+            out.extend(ch.to_uppercase());
+        } else {
+            out.extend(ch.to_lowercase());
+        }
+        previous = Some(ch);
+    }
+    if let Some(start) = gap {
+        out.push_str(&s[start..]);
+    }
+    mapped.unwrap_or_else(|| out.encode_utf16().count())
+}
+
 pub fn stage(
     doc: &mut Document,
     op: &str,
@@ -44,7 +107,16 @@ pub fn stage(
     let mut count = stop - first;
     let independent = matches!(
         op,
-        "INDENT" | "OUTDENT" | "TRIM" | "UPPER" | "LOWER" | "SPACES" | "TABS"
+        "INDENT"
+            | "OUTDENT"
+            | "TRIM"
+            | "UPPER"
+            | "LOWER"
+            | "TITLE"
+            | "CAMEL"
+            | "SNAKE"
+            | "SPACES"
+            | "TABS"
     ) || op.starts_with("COMMENT:");
     let mut preserves_endings = independent;
     if !independent
@@ -146,6 +218,7 @@ pub fn stage(
                 let s = body(raw);
                 let sep = &raw[s.len()..];
                 rendered.clear();
+                let mut mapped_caret = None;
                 match op {
                     "INDENT" => {
                         rendered.push_str(indent);
@@ -155,6 +228,14 @@ pub fn stage(
                         &s[s.bytes().take(width_abs).take_while(|&c| c == b' ').count()..]
                     })),
                     "TRIM" => rendered.push_str(s.trim_end()),
+                    "TITLE" | "CAMEL" | "SNAKE" => {
+                        mapped_caret = Some(word_case(
+                            s,
+                            op,
+                            &mut rendered,
+                            if low == high { col } else { 0 },
+                        ));
+                    }
                     "UPPER" => rendered.push_str(&s.to_uppercase()),
                     "LOWER" => rendered.push_str(&s.to_lowercase()),
                     "SPACES" => {
@@ -204,6 +285,9 @@ pub fn stage(
                 }
                 let len = rendered.encode_utf16().count();
                 let adjust = |c: usize| {
+                    if let Some(mapped) = mapped_caret.filter(|_| low == high) {
+                        return mapped;
+                    }
                     if low == high && matches!(op, "UPPER" | "LOWER" | "SPACES" | "TABS") {
                         let n = s
                             .chars()
@@ -471,12 +555,33 @@ mod tests {
     }
 
     #[test]
+    fn case_caret_follows_full_word_boundaries() {
+        assert_eq!(edit("a   b😀", "CAMEL", 3, 3, "aB😀"), [1, 1]);
+        assert_eq!(edit("hello world", "CAMEL", 6, 6, "helloWorld"), [5, 5]);
+        assert_eq!(edit("HTTPServer", "SNAKE", 5, 5, "http_server"), [6, 6]);
+        assert_eq!(edit("a   b", "TITLE", 4, 4, "A B"), [2, 2]);
+        assert_eq!(edit("a   ", "TITLE", 3, 3, "A   "), [3, 3]);
+    }
+
+    #[test]
     fn range_transforms_preserve_untouched_lines() {
         edit("z\nb\na\nb\nd", "ASC", 2, 8, "z\na\nb\nb\nd");
         edit("z\nb\nA\nB\nd", "UNIQUE_FOLD", 2, 8, "z\nb\nA\nd");
         edit("a  \nb  ", "TRIM", 1, 1, "a\nb  ");
         edit("\ta", "SPACES", 0, 0, "  a");
         edit("  a", "TABS", 0, 0, "\ta");
+        edit("  HTTPServer_name  ", "TITLE", 0, 0, "  Http Server Name  ");
+        edit(
+            "first-name here\r\nlast_name",
+            "CAMEL",
+            0,
+            26,
+            "firstNameHere\r\nlastName",
+        );
+        assert_eq!(
+            edit("helloWorld 😀", "SNAKE", 13, 13, "hello_world 😀"),
+            [14, 14]
+        );
         edit("ß", "UPPER", 0, 0, "SS");
         assert_eq!(edit("ß😀", "UPPER", 3, 3, "SS😀"), [4, 4]);
     }

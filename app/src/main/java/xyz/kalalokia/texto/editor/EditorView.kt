@@ -481,8 +481,11 @@ class EditorView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    internal val generatedClosers = GeneratedClosers()
+
     var document: DocumentWrapper? = null
         set(value) {
+            generatedClosers.clear()
             preferredColumn = null
             pendingTapGeneration = null
             navigation.reset()
@@ -601,6 +604,12 @@ class EditorView @JvmOverloads constructor(
         }
 
     var tabWidth: Int = 4
+    internal var smartTab = false
+    internal var smartBackspace = false
+    internal var autoIndent = false
+    internal var continueLists = false
+    internal var closeBrackets = false
+    internal var closeQuotes = false
     var useSpacesForTab: Boolean = true
 
     var fontFamily: String = "Monospace"
@@ -1808,6 +1817,14 @@ class EditorView @JvmOverloads constructor(
             return true
         }
         if (moveByEvent(keyCode, event)) return true
+        if (canEdit && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed &&
+            currentInputConnection?.hasComposingText != true) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DEL -> if (trySmartBackspace()) return true
+                KeyEvent.KEYCODE_ENTER -> if (tryTypingKey('\n', event.isShiftPressed)) return true
+                else -> if (event.unicodeChar in 1..65535 && tryTypingKey(event.unicodeChar.toChar())) return true
+            }
+        }
         if (keyCode == KeyEvent.KEYCODE_ESCAPE && selectionManager.hasSelection) {
             moveTo(selectionManager.end, false)
             return true
@@ -2428,6 +2445,7 @@ class EditorView @JvmOverloads constructor(
         val doc = document ?: return
         if (!canEdit) return
 
+        generatedClosers.beforeEdit(doc, selectionManager.maxOffset)
         doc.beginUndoGroup()
         if (selectionManager.hasSelection) {
             val start = selectionManager.minOffset
@@ -2439,6 +2457,7 @@ class EditorView @JvmOverloads constructor(
         val newCursor = doc.insert(selectionManager.cursorOffset, text)
         selectionManager.setCursor(newCursor, doc.getUtf16Length())
         doc.endUndoGroup()
+        generatedClosers.afterEdit(doc)
         onTextOrSelectionChanged()
     }
 
@@ -2449,7 +2468,11 @@ class EditorView @JvmOverloads constructor(
         val indentStr = if (useSpacesForTab) " ".repeat(tabWidth) else "\t"
 
         if (!selectionManager.hasSelection) {
-            insertTextAtCursor(indentStr)
+            val indent = if (smartTab && useSpacesForTab) {
+                val column = doc.offsetToLineCol(selectionManager.cursorOffset).second
+                indentStr.drop(column % tabWidth)
+            } else indentStr
+            insertTextAtCursor(indent)
             return
         }
 
@@ -2538,7 +2561,8 @@ class EditorView @JvmOverloads constructor(
             val cursor = selectionManager.cursorOffset
             val total = doc.getUtf16Length()
             if (cursor < total) {
-                doc.delete(cursor, 1)
+                val end = adjacentCharacter(doc, cursor, right = true) ?: return
+                doc.delete(cursor, end - cursor)
             }
         }
         onTextOrSelectionChanged()
@@ -2602,10 +2626,14 @@ class EditorView @JvmOverloads constructor(
             moveTo(characterBoundary(doc, if (right) bounds.second else bounds.first, right), extend)
             return
         }
-        val window = TextWindow.read(doc, offset, offset, limit = 128) ?: return
+        adjacentCharacter(doc, offset, right)?.let { moveTo(it, extend) }
+    }
+
+    private fun adjacentCharacter(doc: DocumentWrapper, offset: Int, right: Boolean): Int? {
+        val window = TextWindow.read(doc, offset, offset, limit = 128) ?: return null
         characterBreaks.setText(window.text)
         val next = if (right) characterBreaks.following(window.end) else characterBreaks.preceding(window.end)
-        if (next >= 0) moveTo(window.offset + next, extend)
+        return if (next >= 0) window.offset + next else null
     }
 
     // Word scans and visual columns use UTF-16 cells and may land inside a cluster.
@@ -2633,7 +2661,10 @@ class EditorView @JvmOverloads constructor(
         val row = layout?.getVisualRowForLogicalLine(line, sub) ?: line
         val count = layout?.totalVisualRows ?: doc.getLineCount()
         val target = (row + delta).coerceIn(0, count - 1)
-        if (target == row) return
+        if (target == row) {
+            if (extend) moveTo(if (delta < 0) 0 else doc.getUtf16Length(), true)
+            return
+        }
         val (dest, part) = layout?.getLogicalLineForVisualRow(target) ?: (target to 0)
         val continues = part + 1 < (layout?.lineRowCounts?.getOrNull(dest) ?: 1)
         val x = if (continues) min(column, width - 1) else column

@@ -37,10 +37,18 @@ Whether reading a 100 MB log file, tweaking a configuration script, or taking qu
 - **Settings** has eight searchable categories and a two-pane layout on wide displays. Preview Appearance and Reader changes independently. Each preference category can be reset separately.
 
 ### ⌨️ Extra keys and line tools
-- Customize the main row, optional second row and quick tools under Keyboard. The wrench stays in reach while the keys scroll.
+- Customize the main row, optional second row and quick tools under Keyboard. Move tools between Active and Inactive and drag to reorder. The wrench stays in reach while the keys scroll and hides when no tools are active.
+- Hold an arrow, page key or Del to repeat. Hold a paired symbol to insert its counterpart, such as `(` for `)`. Change case previews uppercase, lowercase, Title Case, camelCase and snake_case for the current line or selected lines.
 - Tap Ctrl, Alt or Shift for one key, double-tap to lock and tap again to release. Combine Shift with movement to extend a selection.
 
+### Typing assistance
+- Under **Settings → Editor → Typing assistance**, turn on each behavior independently. All six start off.
+- With spaces enabled, Smart Tab advances to the next tab stop and Smart Backspace removes leading spaces to the preceding stop. Auto indent carries indentation onto the next line.
+- Continue bullets, numbered lists and Markdown checkboxes with Enter. Enter again on an empty item removes the marker. Shift+Enter inserts a plain newline.
+- Auto-close brackets and quotes place the cursor inside the pair. Type the matching closer to move past it. With Auto indent and Auto-close brackets enabled, Enter inside a pair creates an indented line.
+
 ### 🔍 Find, Replace & Go to Line
+- Tap **Aa**, underlined **ab** or `.*` for Match case, Whole word or Regular expression. Hold a button to see its name. Search within selection appears when Find opens with selected text.
 - Use literal or regular expression search, case and whole-word filters, multiline queries and a fixed selection scope. Tap the count for grouped results alongside the document.
 - Find navigates up to 1,000 matches. Replace All prepares the full set, including matches beyond the display limit. Review the count, scope and examples before confirming. Undo reverts the change in one step.
 - Tap the cursor position to preview a line or `line:column` and browse bookmarks.

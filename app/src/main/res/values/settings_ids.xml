@@ -55,4 +55,10 @@
     <item type="id" name="cliRemove" />
     <item type="id" name="cliDenied" />
     <item type="id" name="cliInaccessible" />
+    <item type="id" name="switchSmartTab" />
+    <item type="id" name="switchSmartBackspace" />
+    <item type="id" name="switchAutoIndent" />
+    <item type="id" name="switchContinueLists" />
+    <item type="id" name="switchCloseBrackets" />
+    <item type="id" name="switchCloseQuotes" />
 </resources>

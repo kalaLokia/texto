@@ -125,6 +125,25 @@ class SettingsStoreTest {
         assertTrue(store.extraKeysEnabled)
     }
 
+    @Test fun typingAssistanceIsOptInAndResetsWithEditor() {
+        val storage = InMemorySettingsStorage()
+        val prefs = SettingsStore(storage)
+        fun values() = SettingsStore(storage).run {
+            listOf(smartTab, smartBackspace, autoIndent, continueLists, closeBrackets, closeQuotes)
+        }
+        assertTrue(values().none { it })
+        prefs.smartTab = true
+        prefs.smartBackspace = true
+        prefs.autoIndent = true
+        prefs.continueLists = true
+        prefs.closeBrackets = true
+        prefs.closeQuotes = true
+        prefs.reset(SettingsStore.ResetScope.KEYBOARD)
+        assertTrue(values().all { it })
+        prefs.reset(SettingsStore.ResetScope.EDITOR)
+        assertTrue(values().none { it })
+    }
+
     @Test fun categoryResetsOnlyRemoveOwnedChoices() {
         val storage = InMemorySettingsStorage()
         val updated = SettingsStore(storage)
@@ -294,7 +313,13 @@ class SettingsStoreTest {
         assertEquals("Duplicate", store.quickTools.first())
         store.quickTools = List(5) { "Move up" }
         assertEquals(SettingsStore.DEFAULT_TOOLS, store.quickTools)
-        store.quickTools = SettingsStore.DEFAULT_TOOLS.take(4) + "Delete lines"
+        store.quickTools = listOf("Delete lines")
+        assertEquals(listOf("Delete lines"), store.quickTools)
+        store.quickTools = SettingsStore.QUICK_OPTIONS
+        assertEquals(SettingsStore.QUICK_OPTIONS, store.quickTools)
+        store.quickTools = emptyList()
+        assertTrue(store.quickTools.isEmpty())
+        store.quickTools = listOf("Invalid")
         assertEquals(SettingsStore.DEFAULT_TOOLS, store.quickTools)
         assertTrue(store.keyRowKeys.isEmpty())
         assertFalse(SettingsStore.ALL_AVAILABLE_KEYS.any { it.startsWith("Save") })

@@ -88,7 +88,7 @@ class KeyCustomizationTest {
         }
     }
 
-    @Test fun quickReplacementKeepsMoreFixedAndRegularLayoutIntact() {
+    @Test fun quickToolsCanBeRemovedAndAddedIndependently() {
         val before = settings.quickTools
         val main = settings.keyRowKeys
         try {
@@ -96,16 +96,17 @@ class KeyCustomizationTest {
             val intent = Intent(context, KeyRowCustomizerActivity::class.java)
                 .putExtra(KeyRowCustomizerActivity.TOOLS, true)
             ActivityScenario.launch<KeyRowCustomizerActivity>(intent).use { scenario ->
-                tap("Move up")
+                tap("Hide Move up")
+                assertFalse("Move up" in settings.quickTools)
                 tap("Copy lines")
-                assertEquals("Copy lines", settings.quickTools.first())
+                assertEquals("Copy lines", settings.quickTools.last())
                 scenario.onActivity { a ->
-                    assertEquals(settings.quickTools + "More", a.findViewById<ExtraKeyRow>(R.id.keyPreview).currentKeys)
+                    assertEquals(settings.quickTools, a.findViewById<ExtraKeyRow>(R.id.keyPreview).currentKeys)
                 }
                 interact("Button", { it.id == R.id.btnResetKeyRow }) { it.performClick() }
                 interact("Button", { it.id == android.R.id.button1 }) { it.performClick() }
                 interact("Reset preview", {
-                    it.id == R.id.keyPreview && (it as ExtraKeyRow).currentKeys == SettingsStore.DEFAULT_TOOLS + "More"
+                    it.id == R.id.keyPreview && (it as ExtraKeyRow).currentKeys == SettingsStore.DEFAULT_TOOLS
                 }) {}
                 assertEquals(SettingsStore.DEFAULT_TOOLS, settings.quickTools)
                 assertEquals(main, settings.keyRowKeys)

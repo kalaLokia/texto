@@ -1,6 +1,7 @@
 package xyz.kalalokia.texto
 
 import android.net.Uri
+import xyz.kalalokia.texto.editor.ExtraKeyRow.KeyAction
 import androidx.core.view.descendants
 import android.view.View
 import android.widget.TextView
@@ -34,16 +35,14 @@ class EditorOverflowTest {
             scenario.onActivity { a ->
                 a.editorView.insertTextAtCursor("one")
                 a.editorView.selectionManager.setSelection(3, 0, 3)
-                a.menu().findViewById<View>(R.id.menuTextTools).performClick()
+                a.textTools.run(KeyAction.CASE, false)
                 a.currentBottomSheet!!.dismiss()
             }
             instrumentation.waitForIdleSync()
             scenario.onActivity { a ->
                 assertEquals(3, a.editorView.selectionManager.start)
                 assertEquals(0, a.editorView.selectionManager.end)
-                a.menu().findViewById<View>(R.id.menuTextTools).performClick()
-                val root = a.currentBottomSheet!!.window!!.decorView as android.view.ViewGroup
-                root.descendants.filterIsInstance<TextView>().single { it.text == "Duplicate" }.performClick()
+                a.textTools.run(KeyAction.DUPLICATE, false)
             }
             var applied = false
             for (i in 1..100) {
@@ -56,13 +55,10 @@ class EditorOverflowTest {
                 assertTrue(a.editorView.undo())
                 assertEquals(3, a.editorView.document!!.getUtf16Length())
                 assertEquals("one", a.editorView.document!!.getTextSlice(0, 3))
-                a.menu().findViewById<View>(R.id.menuTextTools).performClick()
-                val root = a.currentBottomSheet!!.window!!.decorView as android.view.ViewGroup
-                val stale = root.descendants.filterIsInstance<TextView>().single { it.text == "Duplicate" }
                 a.switchToViewMode()
-                stale.performClick()
+                a.textTools.run(KeyAction.DUPLICATE, false)
+                assertNull(a.currentBottomSheet)
                 assertEquals(3, a.editorView.document!!.getUtf16Length())
-                assertEquals(View.GONE, a.menu().findViewById<View>(R.id.menuTextTools).visibility)
             }
         }
     }
@@ -138,7 +134,6 @@ class EditorOverflowTest {
             scenario.onActivity { a ->
                 a.tabManager.createNewTab("protected.md", isReadOnly = true)
                 val menu = a.menu()
-                assertEquals(View.GONE, menu.findViewById<View>(R.id.menuTextTools).visibility)
                 assertFalse(menu.findViewById<View>(R.id.menuSave).isEnabled)
                 assertFalse(menu.findViewById<View>(R.id.menuReplace).isEnabled)
                 assertEquals("Save a copy", menu.findViewById<TextView>(R.id.tvMenuSaveAsTitle).text)

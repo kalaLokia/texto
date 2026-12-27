@@ -93,7 +93,7 @@
         <item quantity="other">Add %1$d keys</item>
     </plurals>
     <string name="reset_appearance">Theme, system dark AMOLED, font family and font size.</string>
-    <string name="reset_editor">Line numbers, status bar, word wrap, current line highlight, whitespace, trailing spaces, indent guides, tab width and spaces for tabs.</string>
+    <string name="reset_editor">Line numbers, status bar, word wrap, current line highlight, whitespace, trailing spaces, indent guides, tab width, spaces for tabs and typing assistance.</string>
     <string name="reset_keyboard">Extra keys, second row, both key layouts and Quick tools.</string>
     <string name="reset_tabs">Tab strip, grid view, edge scrubber, scrubber side and wrapped lines.</string>
     <string name="reset_files">Open in View mode, remember position, remember recents, default encoding and line endings. Existing history and private drafts stay intact.</string>
@@ -126,4 +126,11 @@
     <item type="id" name="cliDestination" />
     <item type="id" name="cliTrouble" />
     <string name="tips_search">Search tips</string>
+    <string name="typing_assistance">Typing assistance</string>
+    <string name="smart_tab">Smart Tab</string>
+    <string name="smart_backspace">Smart Backspace</string>
+    <string name="auto_indent">Auto indent</string>
+    <string name="continue_lists">Continue bullet and numbered lists</string>
+    <string name="close_brackets">Auto-close brackets</string>
+    <string name="close_quotes">Auto-close quotes</string>
 </resources>

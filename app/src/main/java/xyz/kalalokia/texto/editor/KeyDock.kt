@@ -46,7 +46,10 @@ internal class KeyDock(
             second != store.secondRowEnabled || enabled != store.extraKeysEnabled) {
             main.clearModifiers()
         }
-        quick.configureKeys(store.quickTools + "More")
+        quick.configureKeys(store.quickTools)
+        tools.isVisible = quick.currentKeys.isNotEmpty()
+        if (!tools.isVisible) tools.isSelected = false
+        styleTools()
         main.configureKeys(keys)
         top.configureKeys(upper)
         second = store.secondRowEnabled

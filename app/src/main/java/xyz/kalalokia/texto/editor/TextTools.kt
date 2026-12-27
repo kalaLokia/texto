@@ -8,7 +8,6 @@ import android.widget.*
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.util.concurrent.Executors
 import xyz.kalalokia.texto.core.DocumentWrapper
-import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.editor.ExtraKeyRow.KeyAction as Key
 import xyz.kalalokia.texto.ui.MainActivity
 
@@ -57,7 +56,8 @@ internal class TextTools(
         Key.SORT to listOf("Ascending" to "ASC", "Descending" to "DESC",
             "Ascending · ignore case" to "ASC_FOLD", "Descending · ignore case" to "DESC_FOLD"),
         Key.UNIQUE to listOf("Match case" to "UNIQUE", "Ignore case" to "UNIQUE_FOLD"),
-        Key.CASE to listOf("UPPERCASE" to "UPPER", "lowercase" to "LOWER"),
+        Key.CASE to listOf("UPPERCASE" to "UPPER", "lowercase" to "LOWER",
+            "Title Case" to "TITLE", "camelCase" to "CAMEL", "snake_case" to "SNAKE"),
         Key.CONVERT to listOf("Tabs to spaces" to "SPACES", "Spaces to tabs" to "TABS")
     )
 
@@ -99,7 +99,7 @@ internal class TextTools(
             val (key, keyboard) = pending.removeFirst()
             val scope = ToolScope(editor)
             if (!scope.enabled(key.label)) continue
-            if (key == Key.MORE || key in choices) {
+            if (key in choices) {
                 pending.clear()
                 show(scope, key, keyboard)
                 return
@@ -193,7 +193,7 @@ internal class TextTools(
         }
     }
 
-    private fun show(scope: ToolScope, initial: Key, keyboard: Boolean) {
+    private fun show(scope: ToolScope, key: Key, keyboard: Boolean) {
         val doc = scope.doc
         val version = doc.fileVersion()
         val anchor = editor.viewportAnchor()
@@ -210,93 +210,45 @@ internal class TextTools(
         }
         val scroll = androidx.core.widget.NestedScrollView(activity).apply { addView(content) }
         dialog.setContentView(scroll)
-        var advanced = false
-        fun render(key: Key) {
-            cancel()
-            content.removeAllViews()
-            scroll.scrollTo(0, 0)
-            advanced = key in choices
-            fun label(value: String) = TextView(activity).apply {
-                text = value
-                setTextColor(palette.textPrimary)
-                textSize = 16f
-                setPadding(pad, pad, pad, pad)
-                content.addView(this)
-            }
-            label((if (advanced) "‹  ${key.label}" else "Text tools") + "   ·   " + scope.title).apply {
-                if (advanced) setOnClickListener { render(Key.MORE) }
-            }
-            fun valid() = editor.validDocument === doc && editor.canEdit && doc.fileVersion() == version &&
-                selection.start == scope.start && selection.end == scope.end
-            if (advanced) {
-                val options = choices.getValue(key)
-                val group = RadioGroup(activity)
-                content.addView(group)
-                val sample = label("")
-                val apply = Button(activity).apply { tag = "applyTool"; text = "Apply"; content.addView(this) }
-                options.forEach { (name, op) ->
-                    group.addView(RadioButton(activity).apply {
-                        id = View.generateViewId()
-                        text = name
-                        setTextColor(palette.textPrimary)
-                        setOnCheckedChangeListener { _, checked ->
-                            if (checked && valid()) {
-                                apply.isEnabled = false
-                                sample.text = "Preparing preview…"
-                                prepare(scope, op) { text, publish ->
-                                    sample.text = text.ifEmpty { "Empty line" }
-                                    apply.isEnabled = publish != null
-                                    if (publish != null) apply.setOnClickListener { publish(); dialog.dismiss() }
-                                }
-                            }
-                        }
-                    })
-                }
-                group.check(group.getChildAt(0).id)
-                return
-            }
-            val keys = (SettingsStore.QUICK_OPTIONS + "Delete lines").map { name ->
-                Key.entries.first { it.label == name }
-            }.filter { it != Key.COMMENT || scope.comment != null }
-            keys.chunked(2).forEach { pair ->
-                val row = LinearLayout(activity)
-                content.addView(row)
-                pair.forEach { action ->
-                    val color = if (action == Key.DELETE) palette.danger else palette.textPrimary
-                    row.addView(Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
-                        text = if (scope.first == scope.last && action in listOf(Key.COPY_LINES, Key.DELETE))
-                            action.label.dropLast(1) else action.label
-                        isAllCaps = false
-                        gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-                        setTextColor(color)
-                        setCompoundDrawablesRelativeWithIntrinsicBounds(action.icon, 0, 0, 0)
-                        compoundDrawablesRelative[0].mutate().setTint(color)
-                        compoundDrawablePadding = pad / 2
-                        isEnabled = scope.enabled(action.label)
-                        if (!isEnabled) alpha = 0.4f
-                        setOnClickListener {
-                            if (!valid()) dialog.dismiss()
-                            else if (action in choices) render(action)
-                            else {
-                                dialog.dismiss()
-                                ui.post { if (valid() && !activity.isDestroyed) run(action, keyboard) }
-                            }
-                        }
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
-                }
-            }
+        fun label(value: String) = TextView(activity).apply {
+            text = value
+            setTextColor(palette.textPrimary)
+            textSize = 16f
+            setPadding(pad, pad, pad, pad)
+            content.addView(this)
         }
-        render(initial)
-        dialog.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (advanced) render(Key.MORE) else dialog.dismiss()
-            }
-        })
+        label(key.label + "   ·   " + scope.title)
+        fun valid() = editor.validDocument === doc && editor.canEdit && doc.fileVersion() == version &&
+            selection.start == scope.start && selection.end == scope.end
+        val options = choices.getValue(key)
+        val group = RadioGroup(activity)
+        content.addView(group)
+        val sample = label("")
+        val apply = Button(activity).apply { tag = "applyTool"; text = "Apply"; content.addView(this) }
+        options.forEach { (name, op) ->
+            group.addView(RadioButton(activity).apply {
+                id = View.generateViewId()
+                text = name
+                setTextColor(palette.textPrimary)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked && valid()) {
+                        apply.isEnabled = false
+                        sample.text = "Preparing preview…"
+                        prepare(scope, op) { text, publish ->
+                            sample.text = text.ifEmpty { "Empty line" }
+                            apply.isEnabled = publish != null
+                            if (publish != null) apply.setOnClickListener { publish(); dialog.dismiss() }
+                        }
+                    }
+                }
+            })
+        }
+        group.check(group.getChildAt(0).id)
         dialog.setOnKeyListener { _, code, event ->
-            if (advanced && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE)) {
-                if (event.action == KeyEvent.ACTION_UP) render(Key.MORE)
+            if (code != KeyEvent.KEYCODE_ESCAPE) false else {
+                if (event.action == KeyEvent.ACTION_UP) dialog.dismiss()
                 true
-            } else false
+            }
         }
         dialog.setOnDismissListener {
             sheet = null

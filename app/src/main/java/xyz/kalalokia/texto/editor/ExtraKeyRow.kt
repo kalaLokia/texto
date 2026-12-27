@@ -86,7 +86,7 @@ class ExtraKeyRow @JvmOverloads constructor(
         REPLACE("Replace"), GOTO("Go to line"), READER("Markdown Reader"), WRAP("Toggle word wrap"),
         BOOKMARK("Toggle bookmark"), PREVIOUS("Previous tab"), NEXT("Next tab"), MANAGER("Tab manager"),
         UP("Move up", R.drawable.ic_move_up), DOWN("Move down", R.drawable.ic_move_down),
-        DUPLICATE("Duplicate", R.drawable.ic_duplicate), MORE("More", R.drawable.ic_more_tools),
+        DUPLICATE("Duplicate", R.drawable.ic_duplicate),
         COPY_LINES("Copy lines", R.drawable.ic_copy_value), ABOVE("Insert above", R.drawable.ic_above),
         BELOW("Insert below", R.drawable.ic_below), JOIN("Join lines", R.drawable.ic_join),
         COMMENT("Toggle comment", R.drawable.ic_comment), TRIM("Trim line ends", R.drawable.ic_trim),
@@ -96,6 +96,31 @@ class ExtraKeyRow @JvmOverloads constructor(
     }
 
     private var palette = EditorTheme.DARK
+    private val alternatives = mapOf(
+        "(" to ")", ")" to "(", "[" to "]", "]" to "[", "{" to "}", "}" to "{",
+        "<" to ">", ">" to "<", "/" to "\\", "\\" to "/", "'" to "\"", "\"" to "'",
+        ":" to ";", ";" to ":"
+    )
+    private var repeating: KeyButton? = null
+    private val repeatKey = object : Runnable {
+        override fun run() {
+            val button = repeating ?: return
+            if (!button.isPressed || !button.isShown || !button.isEnabled || dragging) return
+            button.performClick()
+            postDelayed(this, 75)
+        }
+    }
+
+    private fun stopRepeat() {
+        repeating = null
+        removeCallbacks(repeatKey)
+    }
+
+    override fun onDetachedFromWindow() {
+        stopRepeat()
+        super.onDetachedFromWindow()
+    }
+
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var dragging = false
@@ -112,15 +137,19 @@ class ExtraKeyRow @JvmOverloads constructor(
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
+                stopRepeat()
                 downX = event.x
                 dragging = false
             }
             android.view.MotionEvent.ACTION_MOVE -> if (!dragging && kotlin.math.abs(event.x - downX) > slop) {
+                stopRepeat()
                 dragging = true
                 // Also suppress the tap on short rows that cannot scroll.
                 container.cancelPendingInputEvents()
             }
         }
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+            event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) stopRepeat()
         return super.dispatchTouchEvent(event)
     }
 
@@ -137,6 +166,7 @@ class ExtraKeyRow @JvmOverloads constructor(
 
     fun configureKeys(keys: List<String>) {
         if (keys == currentKeys) return
+        stopRepeat()
         currentKeys = keys.toList()
         container.removeAllViews()
         buttons.clear()
@@ -167,6 +197,22 @@ class ExtraKeyRow @JvmOverloads constructor(
                         key in modifiers.states -> tapModifier(key)
                         action != null -> onKeyAction?.invoke(action)
                         else -> onInsertText?.invoke(key)
+                    }
+                }
+                val alternate = alternatives[key]
+                val repeatable = key in listOf("←", "↑", "↓", "→", "PgUp", "PgDn", "Del")
+                if (repeatable || alternate != null) {
+                    tooltipText = null
+                    setOnLongClickListener {
+                        if (!preview && !dragging) {
+                            if (alternate != null) onInsertText?.invoke(alternate)
+                            else {
+                                stopRepeat()
+                                repeating = this
+                                repeatKey.run()
+                            }
+                        }
+                        true
                     }
                 }
                 setOnFocusChangeListener { v, focused ->
@@ -209,7 +255,11 @@ class ExtraKeyRow @JvmOverloads constructor(
     private fun styleKey(button: KeyButton, state: ModifierState) {
         val key = button.tag as String
         val active = state != ModifierState.OFF
-        val tint = if (active) palette.onAccent else palette.textPrimary
+        val tint = when {
+            active -> palette.onAccent
+            key == KeyAction.DELETE.label -> palette.danger
+            else -> palette.textPrimary
+        }
         val shape = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(9).toFloat()
             setColor(if (active) palette.accent else palette.surfacePopup)
@@ -219,7 +269,7 @@ class ExtraKeyRow @JvmOverloads constructor(
             android.content.res.ColorStateList.valueOf(0x33888888), shape, null)
         button.setTextColor(tint)
         button.isSelected = active
-        button.contentDescription = name(key) + when (state) {
+        button.contentDescription = name(key) + alternatives[key]?.let { ", hold for $it" }.orEmpty() + when (state) {
             ModifierState.OFF -> ""
             ModifierState.ONCE -> ", active"
             ModifierState.LOCKED -> ", locked"

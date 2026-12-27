@@ -33,14 +33,52 @@
                 android:src="@drawable/ic_replace"
                 app:tint="@color/text_primary" />
             <ImageView
-                android:id="@+id/findFilters"
+                android:id="@+id/findMatchCase"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Search filters"
+                android:contentDescription="@string/find_match_case"
+                android:tooltipText="@string/find_match_case"
                 android:focusable="true"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_sliders"
+                android:src="@drawable/ic_find_match_case"
+                app:tint="@color/text_primary" />
+
+            <ImageView
+                android:id="@+id/findWholeWord"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/find_whole_word"
+                android:tooltipText="@string/find_whole_word"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_find_whole_word"
+                app:tint="@color/text_primary" />
+
+            <ImageView
+                android:id="@+id/findRegex"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/find_regex"
+                android:tooltipText="@string/find_regex"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_find_regex"
+                app:tint="@color/text_primary" />
+
+            <ImageView
+                android:id="@+id/findScope"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/find_scope"
+                android:tooltipText="@string/find_scope"
+                android:focusable="true"
+                android:visibility="gone"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_select_line"
                 app:tint="@color/text_primary" />
 
             <LinearLayout

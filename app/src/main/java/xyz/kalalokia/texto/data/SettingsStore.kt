@@ -301,6 +301,48 @@ class SettingsStore(private val storage: SettingsStorage) {
             notifyChanged()
         }
 
+    var smartTab: Boolean
+        get() = storage.getBoolean(KEY_SMART_TAB, false)
+        set(value) {
+            storage.putBoolean(KEY_SMART_TAB, value)
+            notifyChanged()
+        }
+
+    var smartBackspace: Boolean
+        get() = storage.getBoolean(KEY_SMART_BACKSPACE, false)
+        set(value) {
+            storage.putBoolean(KEY_SMART_BACKSPACE, value)
+            notifyChanged()
+        }
+
+    var autoIndent: Boolean
+        get() = storage.getBoolean(KEY_AUTO_INDENT, false)
+        set(value) {
+            storage.putBoolean(KEY_AUTO_INDENT, value)
+            notifyChanged()
+        }
+
+    var continueLists: Boolean
+        get() = storage.getBoolean(KEY_CONTINUE_LISTS, false)
+        set(value) {
+            storage.putBoolean(KEY_CONTINUE_LISTS, value)
+            notifyChanged()
+        }
+
+    var closeBrackets: Boolean
+        get() = storage.getBoolean(KEY_CLOSE_BRACKETS, false)
+        set(value) {
+            storage.putBoolean(KEY_CLOSE_BRACKETS, value)
+            notifyChanged()
+        }
+
+    var closeQuotes: Boolean
+        get() = storage.getBoolean(KEY_CLOSE_QUOTES, false)
+        set(value) {
+            storage.putBoolean(KEY_CLOSE_QUOTES, value)
+            notifyChanged()
+        }
+
     var adbInstructions: Boolean
         get() = storage.getBoolean(KEY_ADB_INSTRUCTIONS, false)
         set(value) = storage.putBoolean(KEY_ADB_INSTRUCTIONS, value)
@@ -341,8 +383,8 @@ class SettingsStore(private val storage: SettingsStorage) {
         }
 
     var quickTools: List<String>
-        get() = storage.getString(KEY_QUICK_TOOLS, "").split(",").takeIf {
-            it.size == 5 && it.distinct().size == 5 && it.all(QUICK_OPTIONS::contains)
+        get() = storage.getString(KEY_QUICK_TOOLS, DEFAULT_TOOLS.joinToString(",")).split(",").filter(String::isNotEmpty).takeIf {
+            it.distinct().size == it.size && it.all(QUICK_OPTIONS::contains)
         } ?: DEFAULT_TOOLS
         set(value) {
             storage.putString(KEY_QUICK_TOOLS, value.joinToString(","))
@@ -374,7 +416,8 @@ class SettingsStore(private val storage: SettingsStorage) {
     enum class ResetScope(vararg keys: String) {
         APPEARANCE(KEY_THEME, KEY_SYSTEM_DARK_AMOLED, KEY_FONT_FAMILY, KEY_FONT_SIZE_SP),
         EDITOR(KEY_SHOW_LINE_NUMBERS, KEY_SHOW_STATUS_BAR, KEY_WORD_WRAP, KEY_HIGHLIGHT_CURRENT_LINE,
-            KEY_SHOW_WHITESPACE, KEY_HIGHLIGHT_TRAILING_SPACES, KEY_INDENT_GUIDES, KEY_TAB_WIDTH, KEY_USE_SPACES_FOR_TAB),
+            KEY_SHOW_WHITESPACE, KEY_HIGHLIGHT_TRAILING_SPACES, KEY_INDENT_GUIDES, KEY_TAB_WIDTH, KEY_USE_SPACES_FOR_TAB,
+            KEY_SMART_TAB, KEY_SMART_BACKSPACE, KEY_AUTO_INDENT, KEY_CONTINUE_LISTS, KEY_CLOSE_BRACKETS, KEY_CLOSE_QUOTES),
         KEYBOARD(KEY_EXTRA_KEYS_ENABLED, KEY_SECOND_ROW_ENABLED, KEY_KEY_ROW_KEYS, KEY_TOP_ROW_KEYS, KEY_QUICK_TOOLS),
         TABS(KEY_TAB_STRIP_ENABLED, KEY_GRID_TABS, KEY_EDGE_SCRUBBER, KEY_SCRUBBER_LEFT, KEY_WRAPPED_LINES),
         FILES(KEY_OPEN_IN_VIEW_MODE, KEY_REMEMBER_POSITION, KEY_REMEMBER_RECENTS, KEY_DEFAULT_ENCODING, KEY_DEFAULT_LINE_ENDING),
@@ -422,6 +465,12 @@ class SettingsStore(private val storage: SettingsStorage) {
         const val KEY_HAS_SHOWN_MARKDOWN_HINT = "has_shown_markdown_hint"
         const val KEY_READER_THEME = "reader_theme"
         const val KEY_TAB_WIDTH = "tab_width"
+        private const val KEY_SMART_TAB = "smart_tab"
+        private const val KEY_SMART_BACKSPACE = "smart_backspace"
+        private const val KEY_AUTO_INDENT = "auto_indent"
+        private const val KEY_CONTINUE_LISTS = "continue_lists"
+        private const val KEY_CLOSE_BRACKETS = "close_brackets"
+        private const val KEY_CLOSE_QUOTES = "close_quotes"
         const val KEY_USE_SPACES_FOR_TAB = "use_spaces_for_tab"
         private const val KEY_ADB_INSTRUCTIONS = "adb_instructions"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
@@ -436,7 +485,7 @@ class SettingsStore(private val storage: SettingsStorage) {
 
         val DEFAULT_TOOLS = listOf("Move up", "Move down", "Indent", "Outdent", "Duplicate")
         val QUICK_OPTIONS = DEFAULT_TOOLS + listOf("Copy lines", "Insert above", "Insert below", "Join lines",
-            "Toggle comment", "Trim line ends", "Change case", "Sort lines", "Remove duplicates", "Tabs and spaces")
+            "Toggle comment", "Trim line ends", "Change case", "Sort lines", "Remove duplicates", "Tabs and spaces", "Delete lines")
         val ACTION_KEYS = listOf("Find", "Replace", "Go to line", "Markdown Reader", "Toggle word wrap",
             "Toggle bookmark", "Previous tab", "Next tab", "Tab manager")
         val DEFAULT_TOP_ROW = listOf("{", "}", "[", "]", "(", ")", "/", "#")

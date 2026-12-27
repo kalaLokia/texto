@@ -12,7 +12,10 @@ import xyz.kalalokia.texto.R
 
 class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
-    private val filters by lazy { findViewById<ImageView>(R.id.findFilters) }
+    private val options by lazy {
+        listOf(R.id.findMatchCase, R.id.findWholeWord, R.id.findRegex, R.id.findScope)
+            .map { findViewById<ImageView>(it) }
+    }
     private val toggle by lazy { findViewById<ImageView>(R.id.toggleReplace) }
     private val expand by lazy { findViewById<ImageView>(R.id.findMultiline) }
     private val query by lazy { findViewById<EditText>(R.id.etFindQuery) }
@@ -22,9 +25,6 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
     private var compact = false
     var multiline = false
         private set
-    internal var popup: PopupWindow? = null
-        private set
-
     override fun onFinishInflate() {
         super.onFinishInflate()
         expand.setOnClickListener { setExpanded(!multiline) }
@@ -42,17 +42,20 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         val maxCountWidth = (width - dp(3 * 48 + 76)).coerceAtLeast(dp(48))
         if (count.maxWidth != maxCountWidth) count.maxWidth = maxCountWidth
         val fieldWidth = dp((176 * resources.configuration.fontScale).toInt())
-        val narrow = width < dp(7 * 48) + fieldWidth
+        val wideWidth = dp(10 * 48) + fieldWidth
+        val narrow = width < wideWidth
+        val buttons = options + listOf(expand, findViewById<ImageView>(R.id.btnFindPrev),
+            findViewById<ImageView>(R.id.btnFindNext))
+        val buttonWidth = if (narrow) minOf(dp(48), width / buttons.count { it.visibility != GONE }) else dp(48)
+        buttons.forEach { it.layoutParams.width = buttonWidth }
         if (narrow != compact) {
-            popup?.dismiss()
             compact = narrow
             val row = findViewById<LinearLayout>(R.id.queryRow)
             val controls = findViewById<LinearLayout>(R.id.findControls)
-            val buttons = listOf(filters, expand, findViewById(R.id.btnFindPrev), findViewById(R.id.btnFindNext))
             for (button in buttons) {
                 (button.parent as LinearLayout).removeView(button)
                 if (narrow) controls.addView(button)
-                else row.addView(button, if (button === filters) 1 else row.childCount - 1)
+                else row.addView(button, if (button in options) 1 + options.indexOf(button) else row.childCount - 1)
             }
         }
         val actions = findViewById<View>(R.id.replacementActions)
@@ -63,7 +66,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         val row = findViewById<LinearLayout>(R.id.replaceRow)
         // With a landscape IME both rows can otherwise consume the entire editor.
         val beside = row.visibility == VISIBLE && resources.configuration.screenHeightDp < 500 &&
-            width >= dp(7 * 48) + fieldWidth + replaceWidth
+            width >= wideWidth + replaceWidth
         orientation = if (beside) HORIZONTAL else VERTICAL
         (column.layoutParams as LayoutParams).apply {
             this.width = if (beside) 0 else LayoutParams.MATCH_PARENT
@@ -120,16 +123,21 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
             findViewById<ImageView>(id).active(false)
         }
         toggle.active(toggle.isSelected)
-        filters.active(filters.isSelected)
+        options.forEach { it.active(it.isSelected) }
         expand.active(multiline)
     }
 
-    fun update(canEdit: Boolean, replacing: Boolean, filtered: Boolean) {
+    fun update(canEdit: Boolean, replacing: Boolean, matchCase: Boolean, wholeWord: Boolean,
+               regex: Boolean, scope: Boolean?) {
         toggle.isEnabled = canEdit
         toggle.alpha = if (canEdit) 1f else 0.4f
         toggle.contentDescription = if (replacing) "Hide Replace" else "Show Replace"
         toggle.active(replacing)
-        filters.active(filtered)
+        options[0].active(matchCase)
+        options[1].active(wholeWord)
+        options[2].active(regex)
+        options[3].visibility = if (scope == null) GONE else VISIBLE
+        options[3].active(scope == true)
     }
 
     fun setExpanded(enabled: Boolean) {
@@ -177,56 +185,5 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         line("$2 $1", palette.textPrimary, 16f, code = true)
         line(context.getString(R.string.regex_example), palette.textSecondary, 14f)
         return ScrollView(context).apply { addView(body) }
-    }
-
-    fun showFilters(options: Map<String, Boolean>, changed: (String, Boolean) -> Unit) {
-        popup?.dismiss()
-        val list = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(8), dp(4), dp(12), dp(4))
-        }
-        options.forEach { (name, checked) ->
-            list.addView(CheckBox(context).apply {
-                text = name
-                setTextColor(palette.textPrimary)
-                buttonTintList = android.content.res.ColorStateList.valueOf(palette.accent)
-                minHeight = dp(48)
-                isChecked = checked
-                setOnCheckedChangeListener { _, on -> changed(name, on) }
-            })
-        }
-        list.addView(TextView(context).apply {
-            text = "Regex help\n(\\d+) matches digits. Use $1 to insert the captured digits."
-            setTextColor(palette.textSecondary)
-            setPadding(dp(8), dp(8), 0, dp(8))
-        })
-        val scroll = ScrollView(context).apply { addView(list) }
-        val popupWidth = minOf(width.takeIf { it > 0 } ?: dp(280), dp(280))
-        val location = IntArray(2)
-        getLocationOnScreen(location)
-        val visible = android.graphics.Rect()
-        getWindowVisibleDisplayFrame(visible)
-        val room = (location[1] - visible.top - dp(4)).coerceAtLeast(dp(48))
-        scroll.measure(MeasureSpec.makeMeasureSpec(popupWidth, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
-        popup = PopupWindow(scroll, popupWidth, scroll.measuredHeight, !isInTouchMode).apply {
-            setBackgroundDrawable(GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(palette.surfacePopup)
-            })
-            elevation = dp(8).toFloat()
-            isOutsideTouchable = true
-            inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
-            setOnDismissListener { popup = null }
-            filters.getLocationOnScreen(location)
-            val anchorBottom = location[1] + filters.height
-            this@FindBar.getLocationOnScreen(location)
-            showAsDropDown(filters, 0, location[1] - anchorBottom - height - dp(4))
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        popup?.dismiss()
-        super.onDetachedFromWindow()
     }
 }

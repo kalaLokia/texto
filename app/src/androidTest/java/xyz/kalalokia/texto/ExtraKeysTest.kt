@@ -50,6 +50,49 @@ class ExtraKeysTest {
         }
     }
 
+    @Test fun holdArrowRepeatsUntilRelease() = withRows {
+        val down = SystemClock.uptimeMillis()
+        fun touch(action: Int) = onActivity { a ->
+            val row = a.findViewById<ExtraKeyRow>(R.id.extraKeyRow)
+            val key = row.key("←")
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                key.left + key.width / 2f - row.scrollX, row.height / 2f, 0)
+            row.dispatchTouchEvent(e)
+            e.recycle()
+        }
+        onActivity { a ->
+            a.editorView.insertTextAtCursor("a".repeat(100))
+            a.switchToEditMode(true)
+        }
+        until { it.findViewById<View>(R.id.extraKeyRow).isShown }
+        instrumentation.waitForIdleSync()
+        touch(MotionEvent.ACTION_DOWN)
+        until { it.editorView.selectionManager.end <= 97 }
+        touch(MotionEvent.ACTION_UP)
+        var released = 0
+        onActivity { released = it.editorView.selectionManager.end }
+        SystemClock.sleep(230)
+        onActivity { assertEquals(released, it.editorView.selectionManager.end) }
+    }
+
+    @Test fun alternateSymbolAndShiftAtDocumentEdges() = withRows {
+        onActivity { a ->
+            val editor = a.editorView
+            val row = a.findViewById<ExtraKeyRow>(R.id.topKeyRow)
+            row.key("(").performLongClick()
+            assertEquals(")", editor.document!!.getTextSlice(0, 1))
+            editor.insertTextAtCursor("ab\nxyz")
+            editor.selectionManager.setCursor(2, 7)
+            editor.moveCursorUp(true)
+            assertEquals(2, editor.selectionManager.start)
+            assertEquals(0, editor.selectionManager.end)
+            editor.selectionManager.setCursor(5, 7)
+            editor.moveCursorDown(true)
+            assertEquals(5, editor.selectionManager.start)
+            assertEquals(7, editor.selectionManager.end)
+        }
+    }
+
     @Test fun trimJoiningCrLfSurvivesUndoAndRedo() {
         xyz.kalalokia.texto.core.DocumentWrapper.fromText("a\r  \nb").use { doc ->
             val before = doc.endingSummary()
@@ -231,7 +274,7 @@ class ExtraKeysTest {
             val view = a.editorView
             view.insertTextAtCursor("b\na\nc")
             view.selectionManager.setSelection(4, 0, 5)
-            a.textTools.run(ExtraKeyRow.KeyAction.MORE, false)
+            a.textTools.run(ExtraKeyRow.KeyAction.CASE, false)
             a.currentBottomSheet!!.dismiss()
         }
         until { it.currentBottomSheet == null }
@@ -346,7 +389,7 @@ class ExtraKeysTest {
                 editor.selectionManager.setSelection(308, 302, 1000)
                 editor.setScrollOffsets(0f, editor.lineHeight * 59)
                 y = editor.scrollYOffset
-                a.textTools.run(ExtraKeyRow.KeyAction.MORE, false)
+                a.textTools.run(ExtraKeyRow.KeyAction.CASE, false)
             }
             instrumentation.waitForIdleSync()
             onActivity { it.currentBottomSheet!!.dismiss() }

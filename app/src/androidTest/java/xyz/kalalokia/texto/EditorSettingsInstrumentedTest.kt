@@ -1077,6 +1077,12 @@ class EditorSettingsInstrumentedTest {
                 scenario.onActivity { a ->
                     a.findViewById<View>(R.id.categoryEditor).performClick()
                     assertTrue(a.numbered())
+                    repeat(2) {
+                        a.findViewById<View>(R.id.switchIndentGuides).performClick()
+                        val shown = a.findViewById<LinearLayout>(R.id.editorSample)
+                            .descendants.filterIsInstance<TextView>().any { '│' in it.text }
+                        assertEquals(prefs.indentGuides, shown)
+                    }
                     val scroll = a.findViewById<ScrollView>(R.id.settingsScroll)
                     scroll.layoutParams = scroll.layoutParams.apply { height = 360 }
                 }

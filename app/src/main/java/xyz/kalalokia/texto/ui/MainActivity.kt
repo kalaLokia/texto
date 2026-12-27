@@ -68,6 +68,7 @@ import xyz.kalalokia.texto.data.SettingsStore
 import xyz.kalalokia.texto.data.Tab
 import xyz.kalalokia.texto.data.TabManager
 import xyz.kalalokia.texto.data.ViewportAnchor
+import xyz.kalalokia.texto.editor.tryTypingKey
 import xyz.kalalokia.texto.editor.EditorView
 import xyz.kalalokia.texto.editor.ExtraKeyRow
 import xyz.kalalokia.texto.editor.KeyDock
@@ -509,7 +510,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         extraKeyRow.onInsertText = { text ->
-            if (editorView.canEdit) editorView.insertTextAtCursor(text)
+            if (editorView.canEdit) {
+                editorView.currentInputConnection?.takeIf { it.hasComposingText }?.finishComposingText()
+                if (text.length != 1 || !editorView.tryTypingKey(text[0])) editorView.insertTextAtCursor(text)
+            }
             extraKeyRow.consumeModifiersAfterKey()
         }
 
@@ -724,7 +728,16 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.toggleReplace).setOnClickListener {
             setReplaceExpanded(!isReplaceModeExpanded)
         }
-        findViewById<View>(R.id.findFilters).setOnClickListener { showSearchFilters() }
+        fun option(id: Int, change: () -> Unit) {
+            findViewById<View>(id).setOnClickListener {
+                change()
+                executeSearch()
+            }
+        }
+        option(R.id.findMatchCase) { searchMatchCase = !searchMatchCase }
+        option(R.id.findWholeWord) { searchWholeWord = !searchWholeWord }
+        option(R.id.findRegex) { searchIsRegex = !searchIsRegex }
+        option(R.id.findScope) { withinSelection = !withinSelection }
         val clear = findViewById<View>(R.id.clearFind)
         clear.visibility = View.GONE
         clear.setOnClickListener {
@@ -1624,6 +1637,12 @@ class MainActivity : AppCompatActivity() {
         editorView.fontSizeSp = settingsStore.fontSizeSp
         editorView.fontFamily = settingsStore.fontFamily
         editorView.tabWidth = settingsStore.tabWidth
+        editorView.smartTab = settingsStore.smartTab
+        editorView.smartBackspace = settingsStore.smartBackspace
+        editorView.autoIndent = settingsStore.autoIndent
+        editorView.continueLists = settingsStore.continueLists
+        editorView.closeBrackets = settingsStore.closeBrackets
+        editorView.closeQuotes = settingsStore.closeQuotes
         editorView.useSpacesForTab = settingsStore.useSpacesForTab
         applyEditorPalette()
         refreshReader()
@@ -2187,9 +2206,6 @@ class MainActivity : AppCompatActivity() {
         action(R.id.menuFind) { showFindBar() }
         action(R.id.menuReplace, enabled = editorView.canEdit) { showFindBar(expandReplace = true) }
         action(R.id.menuGotoLine) { showGotoLineBar() }
-        action(R.id.menuTextTools, visible = editorView.canEdit) {
-            if (editorView.canEdit) textTools.run(ExtraKeyRow.KeyAction.MORE, isImeVisible)
-        }
         action(R.id.menuReadMarkdown, visible = isMarkdownEligible(tab.title)) { openMarkdownReader() }
         action(R.id.menuDocumentFormat, visible = !settingsStore.showStatusBar) { showDocumentSheet() }
         action(R.id.menuFileInfo) { showFileInfo(tab) }
@@ -2235,24 +2251,6 @@ class MainActivity : AppCompatActivity() {
         updateSearchActions()
     }
 
-    private fun showSearchFilters() {
-        val options = linkedMapOf(
-            "Match case" to searchMatchCase,
-            "Whole word" to searchWholeWord,
-            "Regular expression" to searchIsRegex
-        )
-        if (withinSelection || frozenSelection != null) options["Search within selection"] = withinSelection
-        findReplaceBar.showFilters(options) { label, checked ->
-            when (label) {
-                "Match case" -> searchMatchCase = checked
-                "Whole word" -> searchWholeWord = checked
-                "Regular expression" -> searchIsRegex = checked
-                "Search within selection" -> withinSelection = checked
-            }
-            executeSearch()
-        }
-    }
-
     fun showFindBar(expandReplace: Boolean = false) {
         if (expandReplace && !editorView.canEdit) return
         editorView.hideSelectionActionMode()
@@ -2288,7 +2286,6 @@ class MainActivity : AppCompatActivity() {
         isFindBarOpen = false
         cancelSearch()
         results.reset()
-        findReplaceBar.popup?.dismiss()
         findReplaceBar.setExpanded(false)
         frozenSelection = null
         withinSelection = false
@@ -2321,7 +2318,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSearchActions() {
         findReplaceBar.update(editorView.canEdit, isReplaceModeExpanded,
-            searchMatchCase || searchWholeWord || searchIsRegex || withinSelection)
+            searchMatchCase, searchWholeWord, searchIsRegex,
+            withinSelection.takeIf { it || frozenSelection != null })
         val available = currentMatches.isNotEmpty()
         btnFindPrev.isEnabled = available
         btnFindNext.isEnabled = available
@@ -2347,7 +2345,6 @@ class MainActivity : AppCompatActivity() {
         val revision = doc.getRevision()
         val frozen = frozenSelection
         if (frozen != null && (doc !== frozen.document || revision != frozen.revision)) {
-            findReplaceBar.popup?.dismiss()
             frozenSelection = null
             if (doc !== frozen.document) withinSelection = false
         }

@@ -73,7 +73,7 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
             }
         }
         findViewById<TextView>(R.id.previewLabel).apply {
-            text = if (tools) "Preview   ·   More is fixed" else if (both) "Top row" else DIVIDER
+            text = if (tools) "Active tools" else if (both) "Top row" else DIVIDER
             setTextColor(palette.accent)
         }
         for (id in listOf(R.id.upperPreview, R.id.keyPreview)) {
@@ -127,7 +127,7 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
 
     private fun preview() {
         findViewById<ExtraKeyRow>(R.id.upperPreview).configureKeys(upper)
-        findViewById<ExtraKeyRow>(R.id.keyPreview).configureKeys(if (tools) main + "More" else main)
+        findViewById<ExtraKeyRow>(R.id.keyPreview).configureKeys(main)
     }
 
     private fun save(refresh: Boolean = true) {
@@ -153,23 +153,6 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
     private fun options(index: Int) {
         if (index !in items.indices || index == divider) return
         val key = items[index]
-        if (tools) {
-            val names = SettingsStore.QUICK_OPTIONS.filterNot(items::contains)
-            val dialog = BottomSheetDialog(this)
-            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            names.forEach { name ->
-                column.addView(namedButton(name).apply {
-                    setOnClickListener {
-                        items[index] = name
-                        save()
-                        dialog.dismiss()
-                    }
-                })
-            }
-            dialog.setContentView(ScrollView(this).apply { addView(column) })
-            dialog.show()
-            return
-        }
         val actions = linkedMapOf<String, Int>()
         if (index > 0 && index - 1 != divider) actions["Move up"] = index - 1
         if (index < items.lastIndex && index + 1 != divider) actions["Move down"] = index + 1
@@ -187,6 +170,7 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
         if (index !in items.indices || index == divider) return
         val key = items.removeAt(index)
         save()
+        if (tools) return
         undo = Snackbar.make(list, "Hidden $key", Snackbar.LENGTH_LONG).setAction("Undo") {
             items.add(index, key)
             save()
@@ -210,15 +194,32 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
     private class Holder(val row: LinearLayout) : RecyclerView.ViewHolder(row)
 
     private inner class OrderAdapter : RecyclerView.Adapter<Holder>() {
-        override fun getItemCount() = items.size + if (tools) 1 else 0
+        override fun getItemCount() = if (tools) SettingsStore.QUICK_OPTIONS.size + 1 else items.size
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) =
             Holder(LinearLayout(parent.context).apply { layoutParams = RecyclerView.LayoutParams(-1, -2) })
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            val key = items.getOrNull(position) ?: "More"
             val row = holder.row
             row.removeAllViews()
-            if (key == DIVIDER || key == "More") {
+            if (tools && position > items.size) {
+                val inactive = SettingsStore.QUICK_OPTIONS.filterNot(items::contains)
+                val name = inactive[position - items.size - 1]
+                row.addView(namedButton(name).apply {
+                    setOnClickListener {
+                        if (name !in items) {
+                            items.add(name)
+                            save()
+                        }
+                    }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(namedButton("+").apply {
+                    contentDescription = "Add $name"
+                    setOnClickListener { row.getChildAt(0).performClick() }
+                }, dp(48), dp(48))
+                return
+            }
+            val key = items.getOrNull(position) ?: "Inactive tools"
+            if (key == DIVIDER || position == items.size) {
                 row.addView(namedButton(key).apply { isEnabled = false; setTextColor(palette.accent) }, -1, -2)
                 return
             }
@@ -232,7 +233,7 @@ class KeyRowCustomizerActivity : AppCompatActivity() {
             row.addView(namedButton(key).apply {
                 setOnClickListener { options(holder.bindingAdapterPosition) }
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (!tools) row.addView(namedButton("−").apply {
+            row.addView(namedButton("−").apply {
                 contentDescription = "Hide $key"
                 setOnClickListener { hide(holder.bindingAdapterPosition) }
             }, dp(48), dp(48))

@@ -417,28 +417,20 @@ class EditorSearchInstrumentedTest {
         }
     }
 
-    @Test fun filtersOpenAboveFindWithoutStealingQueryFocus() {
+    @Test fun inlineOptionsKeepQueryFocusAndExposeNames() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
             scenario.onActivity { it.showFindBar() }
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            instrumentation.waitForIdleSync()
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { a ->
-                a.findViewById<View>(R.id.findFilters).performClick()
-            }
-            instrumentation.waitForIdleSync()
-            scenario.onActivity { a ->
-                val bar = a.findViewById<xyz.kalalokia.texto.ui.FindBar>(R.id.findReplaceBar)
-                val popup = checkNotNull(bar.popup)
-                val content = popup.contentView
-                val coords = IntArray(2)
-                content.getLocationOnScreen(coords)
-                val bottom = coords[1] + content.height
-                bar.getLocationOnScreen(coords)
-                assertTrue(content.height >= a.findViewById<View>(R.id.findFilters).height)
-                assertTrue(bottom <= coords[1])
-                assertTrue(a.findViewById<View>(R.id.etFindQuery).hasFocus())
-                popup.dismiss()
+                for (id in listOf(R.id.findMatchCase, R.id.findWholeWord, R.id.findRegex)) {
+                    val button = a.findViewById<View>(id)
+                    assertTrue(button.isShown && button.width > 0)
+                    assertEquals(button.contentDescription, button.tooltipText)
+                    button.performClick()
+                    assertTrue(button.isSelected)
+                    assertTrue(a.findViewById<View>(R.id.etFindQuery).hasFocus())
+                }
             }
         }
     }
@@ -462,7 +454,7 @@ class EditorSearchInstrumentedTest {
                 toggle.performClick()
                 toggle.performClick()
                 assertEquals("dog", replacement.text.toString())
-                assertTrue(a.findViewById<View>(R.id.findFilters).isSelected)
+                assertTrue(a.findViewById<View>(R.id.findMatchCase).isSelected)
             }
             scenario.awaitSearch()
             scenario.onActivity { a ->
@@ -780,12 +772,9 @@ internal fun ActivityScenario<MainActivity>.awaitSearch() {
 
 internal fun MainActivity.toggleFilter(name: String) {
     val bar = findViewById<xyz.kalalokia.texto.ui.FindBar>(R.id.findReplaceBar)
-    bar.findViewById<View>(R.id.findFilters).performClick()
-    val popup = checkNotNull(bar.popup)
-    val list = (popup.contentView as android.widget.ScrollView).getChildAt(0) as android.widget.LinearLayout
-    (0 until list.childCount).map { list.getChildAt(it) }.filterIsInstance<android.widget.CheckBox>()
-        .single { it.text == name }.performClick()
-    popup.dismiss()
+    listOf(R.id.findMatchCase, R.id.findWholeWord, R.id.findRegex, R.id.findScope)
+        .map { bar.findViewById<View>(it) }
+        .single { it.contentDescription == name && it.visibility == View.VISIBLE }.performClick()
 }
 
 internal fun ActivityScenario<MainActivity>.confirmReplacement(

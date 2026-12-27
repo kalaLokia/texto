@@ -56,6 +56,9 @@ internal fun Context.editorSample(store: SettingsStore, theme: EditorTheme): Lin
         color(theme.stringColor) { append("\"River\"") }
     })
     line(2, buildSpannedString {
+        val indent = " ".repeat(store.tabWidth)
+        if (store.indentGuides) color(theme.textSecondary) { append("│" + indent.drop(1)) }
+        else append(indent)
         color(theme.functionColor) { append("println") }
         append("(trail)")
     })
