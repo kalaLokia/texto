@@ -66,10 +66,9 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             rows.addAll(matches)
         }
         fun locations(items: List<Row>): List<Row> {
-            val groups = items.groupBy { it.name }
             for (item in items) {
                 val authority = Uri.parse(item.path).authority
-                item.folder = location(item.path, groups.getValue(item.name).map { it.path }, providers[authority])
+                item.folder = location(item.path, providers[authority])
             }
             return items
         }
@@ -117,7 +116,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
         private val dot = TextView(page.host).apply { textSize = 11f }
         private val file = ImageView(page.host)
         private val end = page.button("", "Close") {}
-        private val detail = TextView(page.host).apply { ellipsize = TextUtils.TruncateAt.START }
+        private val detail = TextView(page.host).apply { ellipsize = TextUtils.TruncateAt.MIDDLE }
         private val sample = TextView(page.host).apply {
             setLines(3)
             ellipsize = TextUtils.TruncateAt.END
@@ -265,7 +264,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             detail.setTextColor(c.textSecondary)
             detail.textSize = if (grid) 11f else 13f
             detail.maxLines = if (!grid && page.host.resources.configuration.fontScale > 1f) 3 else 1
-            detail.ellipsize = if (detail.maxLines == 1) TextUtils.TruncateAt.START else TextUtils.TruncateAt.END
+            detail.ellipsize = if (detail.maxLines == 1) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
             if (grid) detail.setPadding(page.dp(10), page.dp(8), page.dp(10), page.dp(6))
             else detail.setPadding(if (dot.visibility != View.GONE) page.dp(14) else 0, 0, page.dp(4), page.dp(4))
             val time = recent?.let { android.text.format.DateFormat.getTimeFormat(page.host).format(java.util.Date(it.lastOpened)) }
@@ -288,18 +287,25 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
                 ?.takeIf { it.isNotEmpty() && "://" !in it }
         }.getOrNull() ?: "External file"
 
-        fun location(path: String, peers: List<String>, provider: String?): String {
+        fun location(path: String, provider: String?): String {
             if (path.isEmpty()) return "Unsaved draft"
-            if (!path.startsWith('/')) return provider ?: "External file"
-            val parent = path.substringBeforeLast('/').ifEmpty { "/" }
-            val others = peers.filter { it != path && it.startsWith('/') }.map { it.substringBeforeLast('/') }
-            val parts = parent.split('/').filter { it.isNotEmpty() }
-            for (length in 1..parts.size) {
-                val suffix = parts.takeLast(length).joinToString("/")
-                if (others.none { it.endsWith("/$suffix") }) return suffix
+            if (path.startsWith('/')) return path.substringBeforeLast('/').ifEmpty { "/" }
+            // The external storage provider defines volume:relative/path. A USB
+            // document need not have a filesystem mount accessible to this app.
+            val uri = Uri.parse(path)
+            if (uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents") {
+                val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty()
+                val volume = id.substringBefore(':', "")
+                if (volume.isNotEmpty() && '/' !in volume) {
+                    val parent = id.substringAfter(':').substringBeforeLast('/', "")
+                    return "$volume:/$parent"
+                }
             }
-            return parent
+            return provider ?: "External file"
         }
+
+        @Suppress("DEPRECATION")
+        private val primaryRoot by lazy { android.os.Environment.getExternalStorageDirectory().absolutePath }
 
         @Suppress("UNUSED_PARAMETER")
         fun formatDisplayPath(context: Context, uri: Uri): String {
@@ -307,11 +313,11 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             val path = when {
                 uri.scheme == "file" -> uri.path
                 uri.authority == "com.android.externalstorage.documents" && id.startsWith("primary:") ->
-                    "/storage/emulated/0/" + id.removePrefix("primary:")
+                    "$primaryRoot/" + id.removePrefix("primary:")
                 uri.authority == "com.android.providers.downloads.documents" && id.startsWith("raw:/") -> id.removePrefix("raw:")
                 else -> null
             } ?: return uri.toString()
-            return if (path.startsWith("/sdcard/")) "/storage/emulated/0/" + path.removePrefix("/sdcard/") else path
+            return if (path.startsWith("/sdcard/")) "$primaryRoot/" + path.removePrefix("/sdcard/") else path
         }
     }
 }

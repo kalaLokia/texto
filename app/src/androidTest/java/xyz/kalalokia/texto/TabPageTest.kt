@@ -18,6 +18,8 @@ import xyz.kalalokia.texto.ui.MainActivity
 class TabPageTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+    @Suppress("DEPRECATION")
+    private val primaryRoot = android.os.Environment.getExternalStorageDirectory().absolutePath
     private val history = RecentFilesStore(context)
 
     @Before fun reset() {
@@ -58,7 +60,7 @@ class TabPageTest {
         val opened = listOf(0L, 1L, 4L).map { today.minusDays(it).atTime(8, 30).atZone(zone).toInstant().toEpochMilli() }
         val records = org.json.JSONArray()
         opened.forEachIndexed { i, stamp ->
-            records.put(org.json.JSONObject().put("uri", "file:///Download/$i.txt").put("title", "$i.txt")
+            records.put(org.json.JSONObject().put("uri", "file:///sdcard/Workspace/ltm/interview-doc/$i.txt").put("title", "$i.txt")
                 .put("lastOpened", stamp))
         }
         context.getSharedPreferences("texto_recent_files", 0).edit().putString("recent_files_json", records.toString()).apply()
@@ -85,7 +87,7 @@ class TabPageTest {
                     val file = labels(2 * i + 1)
                     assertTrue("$i.txt" in file)
                     val time = android.text.format.DateFormat.getTimeFormat(a).format(java.util.Date(stamp))
-                    assertTrue(file.any { it.endsWith(time) })
+                    assertTrue("$primaryRoot/Workspace/ltm/interview-doc · $time" in file)
                 }
             }
         }
@@ -558,7 +560,7 @@ class TabPageTest {
         }
     }
 
-    @Test fun listRebindsDraftAndDistinguishesParentSuffixes() {
+    @Test fun listRebindsDraftAndShowsFullFolders() {
         val prefs = SettingsStore(context)
         val previous = prefs.gridTabs
         try {
@@ -568,7 +570,13 @@ class TabPageTest {
                 s.onActivity { a ->
                     a.editorView.insertTextAtCursor("private excerpt")
                     for (root in listOf("Home", "Work"))
-                        a.tabManager.createNewTab("notes", uri = Uri.parse("file:///$root/Docs/notes"))
+                        a.tabManager.createNewTab("notes", uri = Uri.parse("file://$primaryRoot/$root/Docs/notes"))
+                    val folder = "Workspace/ltm/interview-doc"
+                    val id = Uri.encode("primary:$folder/example.txt")
+                    val uri = Uri.parse("content://com.android.externalstorage.documents/document/$id")
+                    val tab = a.tabManager.createNewTab("example.txt", uri = uri)
+                    val longFolder = "Workspace/" + "nested/".repeat(20) + "interview-doc"
+                    a.tabManager.createNewTab("long.txt", uri = Uri.parse("file:///sdcard/$longFolder/long.txt"))
                     a.showTabSwitcher()
                     val list = a.findViewById<RecyclerView>(R.id.rvDropdownTabs)
                     val adapter = list.adapter as xyz.kalalokia.texto.ui.TabsAdapter
@@ -582,11 +590,22 @@ class TabPageTest {
                     assertTrue("Unsaved draft" in bind(0))
                     assertFalse("private excerpt" in bind(0))
                     assertTrue(row.descendants.any { it.contentDescription == "Unsaved" })
-                    assertTrue("Home/Docs" in bind(1))
+                    assertTrue("$primaryRoot/Home/Docs" in bind(1))
                     assertFalse(row.descendants.any { it.contentDescription == "Unsaved" })
-                    assertTrue("Work/Docs" in bind(2))
+                    assertTrue("$primaryRoot/Work/Docs" in bind(2))
                     for (action in listOf("Close notes", "Reorder notes"))
                         assertTrue(row.descendants.single { it.contentDescription == action }.minimumHeight >= a.manager.dp(48))
+                    assertTrue("$primaryRoot/$folder" in bind(3))
+                    assertTrue("$primaryRoot/$longFolder" in bind(4))
+                    val detail = row.descendants.filterIsInstance<android.widget.TextView>().single { it.text.toString().endsWith(longFolder) }
+                    if (detail.maxLines == 1) assertEquals(android.text.TextUtils.TruncateAt.MIDDLE, detail.ellipsize)
+                    a.showFileInfo(tab)
+                    val label = a.currentBottomSheet!!.findViewById<android.widget.TextView>(R.id.infoLocation)!!
+                    assertEquals("$primaryRoot/$folder", label.text.toString())
+                    label.performClick()
+                    assertEquals(uri.toString(), label.text.toString())
+                    label.performClick()
+                    assertEquals("$primaryRoot/$folder", label.text.toString())
                 }
             }
         } finally { prefs.gridTabs = previous }

@@ -478,7 +478,7 @@ class ReleaseReadinessTest {
                     assertTrue(value(R.id.infoRecovery).contains("Recovery failed"))
                     assertTrue(value(R.id.infoRecovery).contains(dates.format(java.util.Date(confirmed))))
                     assertTrue(value(R.id.infoSummary).contains("Unsaved"))
-                    assertEquals(file.parentFile!!.name, value(R.id.infoLocation))
+                    assertEquals(file.parentFile!!.absolutePath, value(R.id.infoLocation))
                     assertEquals("abc", file.readText())
                 }
             }

@@ -277,6 +277,9 @@ class BugFixesVerificationInstrumentedTest {
      */
     @Test
     fun testBug07_TabSwitcherSubtitleFriendlyPath() {
+        @Suppress("DEPRECATION")
+        val primaryRoot = android.os.Environment.getExternalStorageDirectory().absolutePath
+
         // Downloads SAF Uri
         val downloadsUri = Uri.parse("content://com.android.providers.downloads.documents/document/27")
         val downloadsDisplay = TabsAdapter.formatDisplayPath(context, downloadsUri)
@@ -286,24 +289,39 @@ class BugFixesVerificationInstrumentedTest {
         // External Storage primary Downloads
         val extStorageUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2Ftest1.txt")
         val extDisplay = TabsAdapter.formatDisplayPath(context, extStorageUri)
-        assertEquals("/storage/emulated/0/Download/test1.txt", extDisplay)
+        assertEquals("$primaryRoot/Download/test1.txt", extDisplay)
 
         // External Storage subfolder
         val subfolderUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments%2FProjects%2Ftest.txt")
         val subfolderDisplay = TabsAdapter.formatDisplayPath(context, subfolderUri)
-        assertEquals("/storage/emulated/0/Documents/Projects/test.txt", subfolderDisplay)
+        assertEquals("$primaryRoot/Documents/Projects/test.txt", subfolderDisplay)
 
         // Root file
         val rootUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3Atest.txt")
         val rootDisplay = TabsAdapter.formatDisplayPath(context, rootUri)
-        assertEquals("/storage/emulated/0/test.txt", rootDisplay)
+        assertEquals("$primaryRoot/test.txt", rootDisplay)
+
+        assertEquals(primaryRoot, TabsAdapter.location(rootDisplay, null))
+        for (folder in listOf("", "Workspace/ltm/interview-doc")) {
+            val id = "ABCD-1234:" + (if (folder.isEmpty()) "" else "$folder/") + "test.txt"
+            val usb = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", id)
+            val path = TabsAdapter.formatDisplayPath(context, usb)
+            assertEquals("ABCD-1234:/$folder", TabsAdapter.location(path, "Files"))
+            assertEquals(usb.toString(), path)
+        }
+
+        val treeFile = Uri.parse("content://com.android.externalstorage.documents/tree/ABCD-1234%3AWork/" +
+            "document/ABCD-1234%3AWork%2FMeeting%20notes%2Ffile.txt")
+        assertEquals("ABCD-1234:/Work/Meeting notes",
+            TabsAdapter.location(TabsAdapter.formatDisplayPath(context, treeFile), "Files"))
+        assertEquals("Downloads", TabsAdapter.location(downloadsDisplay, "Downloads"))
 
         // File URI normalization
-        val fileUri = Uri.parse("file:///storage/emulated/0/Documents/code.rs")
-        assertEquals("/storage/emulated/0/Documents/code.rs", TabsAdapter.formatDisplayPath(context, fileUri))
+        val fileUri = Uri.parse("file://$primaryRoot/Documents/code.rs")
+        assertEquals("$primaryRoot/Documents/code.rs", TabsAdapter.formatDisplayPath(context, fileUri))
 
         val sdcardUri = Uri.parse("file:///sdcard/Notes/todo.txt")
-        assertEquals("/storage/emulated/0/Notes/todo.txt", TabsAdapter.formatDisplayPath(context, sdcardUri))
+        assertEquals("$primaryRoot/Notes/todo.txt", TabsAdapter.formatDisplayPath(context, sdcardUri))
 
         // Exercise the actual manager rows, including both duplicate parents.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -317,7 +335,7 @@ class BugFixesVerificationInstrumentedTest {
             scenario.onActivity { a ->
                 val list = a.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDropdownTabs)
                 val labels = list.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
-                assertTrue(labels.containsAll(listOf("a/logs", "b/logs")))
+                assertTrue(labels.containsAll(listOf("/a/logs", "/b/logs")))
             }
         }
     }

@@ -82,11 +82,9 @@ internal class FileInfoSheet(
     private val access = value("Access", View.NO_ID, facts)
     private val exact = uri?.let { if (it.scheme == "file") it.path ?: it.toString() else it.toString() }
     private val path = uri?.let { TabsAdapter.formatDisplayPath(host, it) }
-    private val peers = host.tabManager.tabs.filter { it.title == tab.title }
-        .mapNotNull { it.uri?.let { u -> TabsAdapter.formatDisplayPath(host, u) } }
     private var provider: String? = null
     private var location: TextView? = null
-    private fun shortLocation() = TabsAdapter.location(path.orEmpty(), peers, provider)
+    private fun folderLabel() = TabsAdapter.location(path.orEmpty(), provider)
 
     private val toggle = label(color = palette.accent).apply {
         id = R.id.infoToggle
@@ -139,18 +137,24 @@ internal class FileInfoSheet(
         val display = label(text, if (name) 18f else 13f, if (name) palette.textPrimary else palette.textSecondary)
         if (!name) {
             location = display
-            display.text = shortLocation()
+            display.text = folderLabel()
         }
         display.minHeight = dp(48)
         display.id = key
-        display.maxLines = 1
-        display.ellipsize = TextUtils.TruncateAt.MIDDLE
+        display.maxLines = if (name) 1 else 3
+        display.ellipsize = if (name) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
         if (name) display.setTypeface(display.typeface, Typeface.BOLD)
         display.setOnClickListener {
-            val reveal = display.maxLines == 1
-            if (!name) display.text = if (reveal || expanded) text else shortLocation()
-            display.ellipsize = if (reveal) null else TextUtils.TruncateAt.MIDDLE
-            display.maxLines = if (reveal) Int.MAX_VALUE else 1
+            val reveal = display.maxLines != Int.MAX_VALUE
+            if (!name) {
+                display.text = if (reveal || expanded) text else folderLabel()
+            }
+            display.ellipsize = when {
+                reveal -> null
+                name -> TextUtils.TruncateAt.MIDDLE
+                else -> TextUtils.TruncateAt.END
+            }
+            display.maxLines = if (reveal) Int.MAX_VALUE else if (name) 1 else 3
         }
         row.addView(display, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row.addView(ImageButton(host).apply {
@@ -219,7 +223,7 @@ internal class FileInfoSheet(
 
     private fun setExpanded(show: Boolean) {
         expanded = show
-        location?.let { it.text = if (show || it.maxLines > 1) exact else shortLocation() }
+        location?.let { it.text = if (show || it.maxLines == Int.MAX_VALUE) exact else folderLabel() }
         toggle.setText(if (show) R.string.info_hide else R.string.info_show)
         val icon = if (show) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down
         toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, icon, 0)
@@ -260,7 +264,7 @@ internal class FileInfoSheet(
             if (!live() || tab.sourceVersion != baseline) return@submit
             result.onSuccess { (observed, intent, label) ->
                 provider = label
-                location?.let { if (!expanded && it.maxLines == 1) it.text = shortLocation() }
+                location?.let { if (!expanded && it.maxLines != Int.MAX_VALUE) it.text = folderLabel() }
                 missing = observed.missing
                 protected = observed.protected
                 source = observed.version
