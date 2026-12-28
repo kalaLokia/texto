@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.data
 
+import androidx.core.content.edit
 import android.content.Context
 import android.net.Uri
 import org.json.JSONArray
@@ -97,11 +98,11 @@ class RecentFilesStore(context: Context) {
             jsonArray.put(obj)
         }
 
-        prefs.edit().putString(KEY_RECENTS, jsonArray.toString()).apply()
+        prefs.edit { putString(KEY_RECENTS, jsonArray.toString()) }
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_RECENTS).apply()
+        prefs.edit { remove(KEY_RECENTS) }
     }
 
     companion object {

@@ -1,5 +1,8 @@
 package xyz.kalalokia.texto.ui
 
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.isVisible
+import androidx.core.net.toUri
 import android.app.Dialog
 import android.content.ClipboardManager
 import android.content.ContentResolver
@@ -8,7 +11,6 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -246,7 +248,7 @@ class MainActivity : AppCompatActivity() {
         if (editorView.document !== tab.document) return
         tab.editable = editorView.isEditable && !tab.isReadOnly
         // Keep the selection and viewport captured before the preview.
-        if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) return
+        if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) return
         tab.selectionAnchor = editorView.selectionManager.start
         tab.cursorOffset = editorView.selectionManager.end
         tab.viewport = editorView.viewportAnchor() ?: tab.viewport
@@ -322,7 +324,7 @@ class MainActivity : AppCompatActivity() {
                         onStoragePermissionGranted = onGranted
                         try {
                             val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                                data = Uri.parse("package:$packageName")
+                                data = "package:$packageName".toUri()
                             }
                             startActivity(intent)
                         } catch (_: Exception) {
@@ -599,7 +601,7 @@ class MainActivity : AppCompatActivity() {
 
         editorView.onDocumentModifiedListener = {
             fileInfo?.refresh()
-            if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
+            if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) hideGotoLineBar()
             if (!applyingOpen) focusEpoch++
             updateStatusUI()
             updateHeaderUI()
@@ -689,9 +691,9 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (isReaderOpen) {
                     if (!readerNavigation.back()) closeMarkdownReader()
-                } else if (tabDropdownOverlay.visibility == View.VISIBLE) {
+                } else if (tabDropdownOverlay.isVisible) {
                     manager.back()
-                } else if (gotoLineBar.visibility == View.VISIBLE) {
+                } else if (gotoLineBar.isVisible) {
                     hideGotoLineBar()
                 } else if (isFindBarOpen) {
                     if (!results.back()) hideFindBar()
@@ -1122,30 +1124,30 @@ class MainActivity : AppCompatActivity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
         dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         dialog.window?.setDimAmount(0.5f)
         val title = view.findViewById<TextView>(R.id.tvConfirmTitle)
         val message = view.findViewById<TextView>(R.id.tvConfirmMessage)
         when {
             state.missing -> {
-                title.text = "File not found"
-                message.text = "Choose a new location for ${tab.title}. Your edits are still here."
+                title.text = getString(R.string.file_not_found)
+                message.text = getString(R.string.missing_file_new_location, tab.title)
             }
             state.protected -> {
-                title.text = "Save a copy?"
-                message.text = "The original file ${tab.title} can’t be updated."
+                title.text = getString(R.string.save_copy_question)
+                message.text = getString(R.string.original_unwritable, tab.title)
             }
             else -> {
-                title.text = "File changed elsewhere"
-                message.text = "Overwriting ${tab.title} will replace the external changes."
+                title.text = getString(R.string.external_changes)
+                message.text = getString(R.string.overwrite_warning, tab.title)
             }
         }
         view.findViewById<Button>(R.id.btnConfirmPrimary).apply {
-            text = if (state.missing) "Save as" else "Save a copy"
+            setText(if (state.missing) R.string.menu_save_as else R.string.save_copy)
             setOnClickListener { dialog.dismiss(); copy() }
         }
         view.findViewById<Button>(R.id.btnConfirmDiscard).apply {
-            text = "Overwrite"
+            text = getString(R.string.overwrite)
             visibility = if (state.missing || state.protected || tab.isReadOnly) View.GONE else View.VISIBLE
             setOnClickListener { dialog.dismiss(); overwrite() }
         }
@@ -1189,7 +1191,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun newDraft() {
         if (isFindBarOpen) hideFindBar()
-        if (gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
+        if (gotoLineBar.isVisible) hideGotoLineBar()
         val draft = tabManager.createNewTab()
         if (restoring) provisionalDrafts.add(draft.id)
         focusForInput(editorView)
@@ -1199,7 +1201,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingInput: View? = null
 
     private fun focusForInput(view: View) {
-        if (view === editorView && tabDropdownOverlay.visibility == View.VISIBLE) return
+        if (view === editorView && tabDropdownOverlay.isVisible) return
         if (!view.requestFocus()) return
         pendingInput = view
         view.postOnAnimation { showPendingKeyboard() }
@@ -1228,7 +1230,7 @@ class MainActivity : AppCompatActivity() {
         provisionalDrafts.remove(tab.id)
         tabManager.forceCloseTab(tab)
         if (tabManager.tabs.isEmpty()) {
-            if (tabDropdownOverlay.visibility == View.VISIBLE) hideTabSwitcher()
+            if (tabDropdownOverlay.isVisible) hideTabSwitcher()
             newDraft()
         }
         updateDropdownUI()
@@ -1266,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
         dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         dialog.window?.setDimAmount(0.5f)
 
         val tvTitle = view.findViewById<TextView>(R.id.tvConfirmTitle)
@@ -1276,31 +1278,31 @@ class MainActivity : AppCompatActivity() {
         val btnCancel = view.findViewById<Button>(R.id.btnConfirmCancel)
 
         if (tab.uri == null) {
-            tvTitle.text = "Save this draft?"
-            tvMsg.text = "Choose a name and location for this draft."
-            btnPrimary.text = "Save as"
+            tvTitle.text = getString(R.string.save_draft_question)
+            tvMsg.text = getString(R.string.draft_destination)
+            btnPrimary.text = getString(R.string.menu_save_as)
         } else if (tab.sourceMissing) {
-            tvTitle.text = "File not found"
-            tvMsg.text = "Choose a new location for ${tab.title}."
-            btnPrimary.text = "Save as"
+            tvTitle.text = getString(R.string.file_not_found)
+            tvMsg.text = getString(R.string.new_location, tab.title)
+            btnPrimary.text = getString(R.string.menu_save_as)
         } else if (tab.isReadOnly) {
-            tvTitle.text = "Save a copy?"
-            tvMsg.text = "The original file ${tab.title} can’t be updated."
-            btnPrimary.text = "Save a copy"
+            tvTitle.text = getString(R.string.save_copy_question)
+            tvMsg.text = getString(R.string.original_unwritable, tab.title)
+            btnPrimary.text = getString(R.string.save_copy)
         } else {
-            tvTitle.text = "Save changes?"
-            tvMsg.text = "Your edits to ${tab.title} aren't saved yet."
-            btnPrimary.text = "Save"
+            tvTitle.text = getString(R.string.save_changes)
+            tvMsg.text = getString(R.string.unsaved_file_named, tab.title)
+            btnPrimary.text = getString(R.string.menu_save)
         }
 
         if (reopening) {
-            tvTitle.text = "Reopen ${tab.title}?"
-            btnDiscard.text = "Discard and reopen"
+            tvTitle.text = getString(R.string.reopen_question, tab.title)
+            btnDiscard.text = getString(R.string.discard_reopen)
             if (!tab.isReadOnly && !tab.sourceMissing) {
-                btnPrimary.text = "Save and reopen"
-                tvMsg.text = "Save your edits first or discard them once the file loads."
+                btnPrimary.text = getString(R.string.save_reopen)
+                tvMsg.text = getString(R.string.reopen_save_prompt)
             } else {
-                tvMsg.text = "Save a separate copy to keep your edits, or discard them once the file loads."
+                tvMsg.text = getString(R.string.reopen_copy_prompt)
             }
         }
 
@@ -1320,7 +1322,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun toggleTabSwitcher() {
-        if (tabDropdownOverlay.visibility == View.VISIBLE) {
+        if (tabDropdownOverlay.isVisible) {
             hideTabSwitcher()
         } else {
             showTabSwitcher()
@@ -1331,7 +1333,7 @@ class MainActivity : AppCompatActivity() {
         editorView.hideSelectionActionMode()
         dismissModeHint()
         if (isFindBarOpen) hideFindBar()
-        if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
+        if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) hideGotoLineBar()
         pendingInput = null
         mainEditorContainer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         tabDropdownOverlay.visibility = View.VISIBLE
@@ -1369,7 +1371,7 @@ class MainActivity : AppCompatActivity() {
         endingPopup?.dismiss()
         normalizeDialog?.dismiss()
         currentBottomSheet?.dismiss()
-        if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
+        if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) hideGotoLineBar()
         pendingInput = null
         overflow?.dismiss()
         dismissModeHint()
@@ -1413,7 +1415,7 @@ class MainActivity : AppCompatActivity() {
             text = resources.getQuantityString(R.plurals.status_tabs, tabs.size, tabs.size)
             contentDescription = chipTabList.contentDescription
         }
-        chipTabList.isSelected = tabDropdownOverlay.visibility == View.VISIBLE
+        chipTabList.isSelected = tabDropdownOverlay.isVisible
         btnModeToggleView.visibility = if (current == null) View.GONE else View.VISIBLE
         if (current == null) {
             keyDock.show(false)
@@ -1445,7 +1447,7 @@ class MainActivity : AppCompatActivity() {
         dismissModeHint()
         val palette = editorView.theme
         val message = TextView(this).apply {
-            text = "Texto can’t write to this file. To edit a copy, choose ⋮ → Save a copy."
+            text = getString(R.string.read_only_copy_hint)
             setTextColor(palette.textPrimary)
             setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12))
         }
@@ -1510,7 +1512,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateExtraKeyRowVisibility() {
         val current = tabManager.activeTab
-        val dockedBarOpen = (isFindBarOpen || (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE))
+        val dockedBarOpen = (isFindBarOpen || (::gotoLineBar.isInitialized && gotoLineBar.isVisible))
         val shouldShow = isImeVisible && editorView.isEditable && (current?.isReadOnly != true) && !dockedBarOpen
         keyDock.show(shouldShow && current != null && !isReaderOpen)
     }
@@ -1525,10 +1527,10 @@ class MainActivity : AppCompatActivity() {
         val current = tabManager.activeTab
         if (current == null || !current.document.isValid) {
             positionWorker.cancel()
-            tvStatusPos.text = "Ln 1, Col 1"
-            tvStatusEncoding.text = "UTF-8"
-            tvStatusLineEnding.text = "LF"
-            tvStatusLanguage.text = "Plain Text"
+            tvStatusPos.text = getString(R.string.initial_position)
+            tvStatusEncoding.text = getString(R.string.utf_8)
+            tvStatusLineEnding.text = getString(R.string.lf)
+            tvStatusLanguage.text = getString(R.string.plain_text_status)
             return
         }
         val doc = current.document
@@ -1799,17 +1801,18 @@ class MainActivity : AppCompatActivity() {
         fun render() {
             btnSegReopen.setBackgroundResource(if (reopen) R.drawable.bg_seg_left_active else android.R.color.transparent)
             btnSegConvert.setBackgroundResource(if (reopen) android.R.color.transparent else R.drawable.bg_seg_right_active)
-            tvHelper.text = "Current encoding: $current\n" + when {
-                reopen -> "Read the original file again using the selected encoding."
-                !editorView.canEdit -> "Conversion requires a writable document in Edit mode."
-                else -> "Keep the current text. The new encoding applies when you save."
+            val hint = when {
+                reopen -> R.string.encoding_reopen
+                !editorView.canEdit -> R.string.encoding_read_only
+                else -> R.string.encoding_convert
             }
+            tvHelper.text = getString(R.string.encoding_help, current, getString(hint))
             encodingOptions.forEach { (name, row, check) ->
                 view.findViewById<View>(row).isSelected = name == chosen
                 view.findViewById<View>(check).visibility = if (name == chosen) View.VISIBLE else View.GONE
             }
             val label = chosen.replace("UTF-16", "UTF-16 ")
-            apply.text = if (reopen) "Reopen with $label" else "Convert to $label"
+            apply.text = getString(if (reopen) R.string.reopen_with_label else R.string.convert_to_label, label)
             apply.isEnabled = reopen || (editorView.canEdit && chosen != current)
             apply.alpha = if (apply.isEnabled) 1f else 0.6f
             apply.setTextColor(getColor(if (apply.isEnabled) R.color.on_accent else R.color.text_secondary))
@@ -1942,12 +1945,12 @@ class MainActivity : AppCompatActivity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val view = layoutInflater.inflate(R.layout.dialog_confirm_close, null)
         dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        view.findViewById<TextView>(R.id.tvConfirmTitle).text = "Couldn’t reopen ${tab.title}"
+        dialog.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        view.findViewById<TextView>(R.id.tvConfirmTitle).text = getString(R.string.reopen_failed, tab.title)
         view.findViewById<TextView>(R.id.tvConfirmMessage).text =
-            "${reason ?: "Access changed."} Your current text is still open."
+            getString(R.string.reopen_preserved, reason ?: getString(R.string.access_changed))
         view.findViewById<Button>(R.id.btnConfirmPrimary).apply {
-            text = "Retry"
+            text = getString(R.string.feedback_retry)
             setOnClickListener { dialog.dismiss(); retry() }
         }
         view.findViewById<Button>(R.id.btnConfirmDiscard).visibility = View.GONE
@@ -1994,7 +1997,7 @@ class MainActivity : AppCompatActivity() {
         val width = minOf(dpToPx(276), editorView.width)
         val popup = PopupWindow(view, width, ViewGroup.LayoutParams.WRAP_CONTENT, true)
         endingPopup = popup
-        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         popup.isOutsideTouchable = true
         val originalBackground = anchor.background
         popup.setOnDismissListener {
@@ -2275,7 +2278,7 @@ class MainActivity : AppCompatActivity() {
         if (expandReplace && !editorView.canEdit) return
         editorView.hideSelectionActionMode()
         dismissModeHint()
-        if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) hideGotoLineBar()
+        if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) hideGotoLineBar()
         if (!isFindBarOpen) {
             val selection = editorView.selectionManager
             val doc = editorView.document
@@ -2421,7 +2424,7 @@ class MainActivity : AppCompatActivity() {
         updateSearchActions()
         if (key == null) {
             if (withinSelection && frozenSelection == null) {
-                tvRegexError.text = "Selection changed. Turn off Search within selection or reopen Find."
+                tvRegexError.text = getString(R.string.selection_search_changed)
                 tvRegexError.visibility = View.VISIBLE
             }
             return
@@ -2735,7 +2738,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::manager.isInitialized && tabDropdownOverlay.visibility == View.VISIBLE) {
+        if (::manager.isInitialized && tabDropdownOverlay.isVisible) {
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN) {
                 manager.back()
                 return true
@@ -2764,7 +2767,7 @@ class MainActivity : AppCompatActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    if (::gotoLineBar.isInitialized && gotoLineBar.visibility == View.VISIBLE) {
+                    if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) {
                         hideGotoLineBar()
                         return true
                     }
@@ -2831,7 +2834,8 @@ class MainActivity : AppCompatActivity() {
         pendingInput = null
         overflow?.dismiss()
         dismissModeHint()
-        if (isFinishing) editorView.hideSelectionActionMode()
+        // A paused window can be destroyed without another chance to close its toolbar.
+        editorView.hideSelectionActionMode()
         super.onPause()
         flushDrafts()
     }
@@ -2888,7 +2892,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleModeHint(tab: Tab, external: Boolean) {
-        if (tab.isReadOnly || tabDropdownOverlay.visibility == View.VISIBLE) return
+        if (tab.isReadOnly || tabDropdownOverlay.isVisible) return
         val edit = external && !editorView.isEditable && !settingsStore.hasShownEditHint
         val reader = isMarkdownEligible(tab.title) && !settingsStore.hasShownMarkdownHint
         if (!edit && !reader) return

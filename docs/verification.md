@@ -31,6 +31,20 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w "$runner"
 
 Check the runner’s final test count and failures. Inspect logcat for crashes, ANRs and JNI errors. For a focused run add `-e class xyz.kalalokia.texto.ReleaseReadinessTest` before the runner.
 
+### Selection toolbar lifecycle
+
+On a disposable emulator, start logcat before the run and keep it running through the last activity teardown. Run these cases with the optimized debug APK and test APK from the same build.
+
+```sh
+pkg=xyz.kalalokia.texto
+cases="$pkg.EditorEditingInstrumentedTest,$pkg.EditorPolishAndFeaturesInstrumentedTest,$pkg.SelectionDragInstrumentedTest"
+adb -s "${ANDROID_SERIAL:?Set the disposable emulator serial}" shell am instrument -w -e class "$cases" "$runner"
+```
+
+Check that a paused editor rejects late menu requests and preserves the selection direction. A Cut command from a dismissed menu must leave both the text and current toolbar untouched. If the selection or document revision changes while the menu remains open, a stale command must dismiss the menu without editing the text. Repeat with the keyboard open and closed. Select text, dismiss the menu and keep the editor open. Check that the popup disappears and that a new selection still works.
+
+For rapid exits, inspect `WindowLeaked` stacks for `LocalFloatingToolbarPopup` or `RemoteFloatingToolbarPopup`. Android can log a window after the test that opened it finishes. Compare timestamps with the preceding activity teardown. Record framework diagnostics separately from failed assertions and check for any app-owned dialogs or popups in the stack.
+
 ## Regression checklist
 
 | Area | What to verify |

@@ -36,7 +36,6 @@
     <string name="tab_width">Tab width</string>
     <string name="use_spaces">Use spaces</string>
     <string name="extra_keys">Extra keys</string>
-    <string name="extra_keys_summary">Customize the key row above the keyboard</string>
     <string name="show_tab_strip">Show tab strip</string>
     <string name="swipe_tip">Swipe the filename left or right to switch tabs, even when the tab strip is hidden.</string>
     <string name="open_in_view">Open in View mode</string>

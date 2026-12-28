@@ -279,9 +279,8 @@ internal class FileInfoSheet(
 
     private fun showRecovery() {
         val snapshot = host.draftStore.recovery(tab.id)
-        val time = snapshot.time?.let { dates.format(Date(it)) } ?: "No confirmed snapshot"
-        recovery.text = (if (snapshot.failure == null) "" else "Recovery failed · Edits at risk\n") +
-            time
+        val time = snapshot.time?.let { dates.format(Date(it)) } ?: host.getString(R.string.info_no_snapshot)
+        recovery.text = if (snapshot.failure == null) time else host.getString(R.string.info_recovery_failed, time)
         recovery.setTextColor(if (snapshot.failure == null) palette.textSecondary else palette.warning)
     }
 
@@ -346,8 +345,8 @@ internal class FileInfoSheet(
             if (doc.getRevision() != revision) return@submit render()
             val counts = result.getOrNull()
             if (counts == null) {
-                words.text = "Unavailable"
-                characters.text = "Unavailable"
+                words.setText(R.string.info_unavailable)
+                characters.setText(R.string.info_unavailable)
             } else if (doc.cacheStatistics(revision, counts)) display(counts)
         }
     }

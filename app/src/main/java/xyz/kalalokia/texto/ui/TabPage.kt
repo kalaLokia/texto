@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.ui
 
+import androidx.core.net.toUri
 import android.content.*
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -302,7 +303,7 @@ internal class TabPage(
 
     fun open(item: RecentFile) {
         host.hideTabSwitcher()
-        val uri = Uri.parse(item.uriString)
+        val uri = item.uriString.toUri()
         if (model.getTabForUri(uri) == null) missing[uri] = item
         else if (prefs.rememberRecents) history.addRecent(uri, item.title)
         host.openUriInTab(uri)
@@ -334,13 +335,13 @@ internal class TabPage(
             action("Copy path") {
                 host.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Location", path))
             }
-            folderIntent(Uri.parse(item.uriString))?.let { intent ->
+            folderIntent(item.uriString.toUri())?.let { intent ->
                 if (intent.resolveActivity(host.packageManager) != null) action("Open folder") {
                     host.openSourceFolder(intent)
                 }
             }
             action("Remove from Recents") { remove(item) }
-            menu.getItem(menu.size() - 1).setIcon(android.R.drawable.ic_menu_recent_history)
+            menu[menu.size - 1].setIcon(android.R.drawable.ic_menu_recent_history)
             if (android.os.Build.VERSION.SDK_INT >= 29) setForceShowIcon(true)
         }
     }

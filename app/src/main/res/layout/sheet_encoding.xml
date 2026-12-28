@@ -22,7 +22,7 @@
         android:layout_height="wrap_content"
         android:paddingHorizontal="16dp"
         android:paddingBottom="8dp"
-        android:text="Encoding"
+        android:text="@string/default_encoding"
         android:textColor="@color/text_primary"
         android:textSize="16sp"
         android:textStyle="bold" />
@@ -44,7 +44,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:background="@drawable/bg_seg_left_active"
-            android:text="Reopen with"
+            android:text="@string/reopen_with"
             android:textColor="@color/accent"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -56,7 +56,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:background="@android:color/transparent"
-            android:text="Convert to"
+            android:text="@string/convert_to"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
@@ -68,7 +68,7 @@
         android:layout_height="wrap_content"
         android:paddingHorizontal="16dp"
         android:paddingBottom="12dp"
-        android:text="Reload the file, reading it with the encoding you pick."
+        android:text="@string/reopen_encoding_hint"
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
@@ -94,7 +94,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="UTF-8"
+                android:text="@string/utf_8"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 
@@ -129,7 +129,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="UTF-16 LE"
+                android:text="@string/utf_16_le"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 
@@ -164,7 +164,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="UTF-16 BE"
+                android:text="@string/utf_16_be"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 
@@ -199,7 +199,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Windows-1252"
+                android:text="@string/windows_1252"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 

@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.ui
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.icu.text.RelativeDateTimeFormatter
 import java.time.Instant
@@ -40,7 +41,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
     fun close() = resolver.close()
 
     private fun resolveLocations(files: List<RecentFile>) {
-        val authorities = (page.model.tabs.mapNotNull { it.uri } + files.map { Uri.parse(it.uriString) })
+        val authorities = (page.model.tabs.mapNotNull { it.uri } + files.map { it.uriString.toUri() })
             .filter { it.scheme == "content" }.mapNotNull { it.authority }.toSet()
         providers.keys.retainAll(authorities)
         val pending = authorities - providers.keys
@@ -67,7 +68,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
         }
         fun locations(items: List<Row>): List<Row> {
             for (item in items) {
-                val authority = Uri.parse(item.path).authority
+                val authority = item.path.toUri().authority
                 item.folder = location(item.path, providers[authority])
             }
             return items
@@ -76,7 +77,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             Row(it.title, it.uri?.let(::path).orEmpty(), tab = it)
         }))
         if (recent || page.searching) {
-            val files = locations(history.map { Row(it.title, path(Uri.parse(it.uriString)), recent = it) })
+            val files = locations(history.map { Row(it.title, path(it.uriString.toUri()), recent = it) })
             if (page.searching) section("Recent files", files)
             else {
                 val zone = ZoneId.systemDefault()
@@ -292,7 +293,7 @@ internal class TabsAdapter(private val page: TabPage) : RecyclerView.Adapter<Tab
             if (path.startsWith('/')) return path.substringBeforeLast('/').ifEmpty { "/" }
             // The external storage provider defines volume:relative/path. A USB
             // document need not have a filesystem mount accessible to this app.
-            val uri = Uri.parse(path)
+            val uri = path.toUri()
             if (uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents") {
                 val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty()
                 val volume = id.substringBefore(':', "")

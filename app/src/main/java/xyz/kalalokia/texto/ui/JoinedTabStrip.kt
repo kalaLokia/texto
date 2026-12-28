@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.ui
 
+import androidx.core.view.isVisible
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -97,14 +98,14 @@ class JoinedTabStrip(context: Context, attrs: AttributeSet) : FrameLayout(contex
         setMeasuredDimension(w, h)
         fun exact(size: Int) = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
         var activeWidth = w
-        if (neighbor.visibility == VISIBLE) {
+        if (neighbor.isVisible) {
             // An unconstrained pass includes the real glyph widths, indicator and close target.
             active.measure(MeasureSpec.UNSPECIFIED, exact(h))
             val minimum = minOf(w, dp(96))
             activeWidth = active.measuredWidth.coerceIn(minimum, maxOf(minimum, w - dp(18)))
             val spare = w - activeWidth
             val indicator = findViewById<TextView>(R.id.dotSecondModified)
-            val indicatorWidth = if (indicator.visibility == VISIBLE)
+            val indicatorWidth = if (indicator.isVisible)
                 indicator.paint.measureText(indicator.text.toString()) + dp(4) else 0f
             val sample = nextTitle.text.take(3).toString()
             val readable = spare >= dp(48) &&
@@ -123,7 +124,7 @@ class JoinedTabStrip(context: Context, attrs: AttributeSet) : FrameLayout(contex
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val start = if (rtl) width - active.measuredWidth else 0
         active.layout(start, 0, start + active.measuredWidth, height)
-        if (neighbor.visibility == VISIBLE) {
+        if (neighbor.isVisible) {
             val edge = if (rtl) 0 else active.right
             neighbor.layout(edge, 0, edge + neighbor.measuredWidth, height)
             updateFade()
@@ -151,7 +152,7 @@ class JoinedTabStrip(context: Context, attrs: AttributeSet) : FrameLayout(contex
             }
             canvas.drawText(preview, x, (height - paint.ascent() - paint.descent()) / 2, paint)
         }
-        if (neighbor.visibility == VISIBLE && neighbor.width >= dp(12)) {
+        if (neighbor.isVisible && neighbor.width >= dp(12)) {
             val left = if (rtl) 0f else width - dp(12).toFloat()
             canvas.drawRect(left, 0f, left + dp(12), height.toFloat(), fade)
         }
@@ -193,7 +194,7 @@ class JoinedTabStrip(context: Context, attrs: AttributeSet) : FrameLayout(contex
                 preview = TextUtils.ellipsize(target.title, title.paint, (width - dp(20)).coerceAtLeast(0).toFloat(),
                     TextUtils.TruncateAt.MIDDLE).toString()
             }
-            revealNext = dx < 0 && !rtl && neighbor.visibility == VISIBLE
+            revealNext = dx < 0 && !rtl && neighbor.isVisible
             offset = dx.coerceIn(-width.toFloat(), width.toFloat())
             invalidate()
         }

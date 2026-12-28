@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.*
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.util.concurrent.Executors
+import xyz.kalalokia.texto.R
 import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.editor.ExtraKeyRow.KeyAction as Key
 import xyz.kalalokia.texto.ui.MainActivity
@@ -224,7 +225,7 @@ internal class TextTools(
         val group = RadioGroup(activity)
         content.addView(group)
         val sample = label("")
-        val apply = Button(activity).apply { tag = "applyTool"; text = "Apply"; content.addView(this) }
+        val apply = Button(activity).apply { tag = "applyTool"; setText(R.string.apply_tool); content.addView(this) }
         options.forEach { (name, op) ->
             group.addView(RadioButton(activity).apply {
                 id = View.generateViewId()
@@ -233,7 +234,7 @@ internal class TextTools(
                 setOnCheckedChangeListener { _, checked ->
                     if (checked && valid()) {
                         apply.isEnabled = false
-                        sample.text = "Preparing preview…"
+                        sample.setText(R.string.preparing_preview)
                         prepare(scope, op) { text, publish ->
                             sample.text = text.ifEmpty { "Empty line" }
                             apply.isEnabled = publish != null

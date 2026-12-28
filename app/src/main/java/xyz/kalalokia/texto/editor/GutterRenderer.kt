@@ -1,7 +1,7 @@
 package xyz.kalalokia.texto.editor
 
+import androidx.core.graphics.toColorInt
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 
@@ -11,23 +11,23 @@ class GutterRenderer(
 ) {
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
-        color = Color.parseColor("#888888")
+        color = "#888888".toColorInt()
         textAlign = Paint.Align.RIGHT
     }
 
     private val activeLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        color = Color.parseColor("#FFFFFF")
+        color = "#FFFFFF".toColorInt()
         textAlign = Paint.Align.RIGHT
     }
 
     private val backgroundPaint = Paint().apply {
-        color = Color.parseColor("#181818")
+        color = "#181818".toColorInt()
         style = Paint.Style.FILL
     }
 
     private val dividerPaint = Paint().apply {
-        color = Color.parseColor("#333333")
+        color = "#333333".toColorInt()
         strokeWidth = 2f
         style = Paint.Style.STROKE
     }

@@ -1,6 +1,7 @@
 package xyz.kalalokia.texto
 
 import android.view.inputmethod.EditorInfo
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import xyz.kalalokia.texto.ui.MainActivity
@@ -26,6 +27,79 @@ class EditorEditingInstrumentedTest {
                 view.selectionManager.setCursor(initial.length, initial.length)
                 val input = view.onCreateInputConnection(EditorInfo()) as InputConnectionImpl
                 view.test(input, doc)
+            }
+        }
+    }
+
+    @Test fun staleToolbarCannotCutANewSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.tabManager.createNewTab("selection.txt", "abcdef").document
+                val editor = a.editorView
+                editor.selectionManager.setSelection(0, 2, 6)
+                editor.showSelectionActionMode()
+                val oldMenu = requireNotNull(editor.actionMode).menu
+                assertNotNull(oldMenu.findItem(EditorView.ID_CUT))
+                editor.hideSelectionActionMode()
+                editor.selectionManager.setSelection(3, 6, 6)
+                editor.showSelectionActionMode()
+                val current = requireNotNull(editor.actionMode)
+                oldMenu.performIdentifierAction(EditorView.ID_CUT, 0)
+                assertEquals("abcdef", doc.getTextSlice(0, doc.getUtf16Length()))
+                assertSame(current, editor.actionMode)
+                assertTrue(current.menu.performIdentifierAction(EditorView.ID_CUT, 0))
+                assertEquals("abc", doc.getTextSlice(0, doc.getUtf16Length()))
+                assertNull(editor.actionMode)
+            }
+        }
+    }
+
+    @Test fun cutRequiresTheSelectionAndRevisionThatBuiltTheMenu() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.tabManager.createNewTab("selection.txt", "abcdef").document
+                val editor = a.editorView
+                editor.selectionManager.setSelection(0, 2, 6)
+                editor.showSelectionActionMode()
+                val oldSelection = requireNotNull(editor.actionMode).menu
+                editor.selectionManager.setSelection(3, 6, 6)
+                oldSelection.performIdentifierAction(EditorView.ID_CUT, 0)
+                assertEquals("abcdef", doc.getTextSlice(0, doc.getUtf16Length()))
+
+                editor.showSelectionActionMode()
+                val oldRevision = requireNotNull(editor.actionMode).menu
+                doc.insert(0, "!")
+                oldRevision.performIdentifierAction(EditorView.ID_CUT, 0)
+                assertEquals("!abcdef", doc.getTextSlice(0, doc.getUtf16Length()))
+                assertNull(editor.actionMode)
+            }
+        }
+    }
+
+    @Test fun pauseDismissesToolbarWithoutLosingSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("selection.txt", "abcdef")
+                a.editorView.selectionManager.setSelection(5, 1, 6)
+                a.editorView.showSelectionActionMode()
+                assertNotNull(a.editorView.actionMode)
+            }
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.onActivity { a ->
+                assertNull(a.editorView.actionMode)
+                a.editorView.showSelectionActionMode()
+                assertNull(a.editorView.actionMode)
+            }
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { a ->
+                assertEquals(5, a.editorView.selectionManager.start)
+                assertEquals(1, a.editorView.selectionManager.end)
+                a.editorView.showSelectionActionMode()
+                assertNotNull(a.editorView.actionMode)
+                a.editorView.hideSelectionActionMode()
             }
         }
     }

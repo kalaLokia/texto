@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.ui
 
+import androidx.core.view.isVisible
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import xyz.kalalokia.texto.theme.EditorTheme
@@ -65,7 +66,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         val stack = width < replaceWidth
         val row = findViewById<LinearLayout>(R.id.replaceRow)
         // With a landscape IME both rows can otherwise consume the entire editor.
-        val beside = row.visibility == VISIBLE && resources.configuration.screenHeightDp < 500 &&
+        val beside = row.isVisible && resources.configuration.screenHeightDp < 500 &&
             width >= wideWidth + replaceWidth
         orientation = if (beside) HORIZONTAL else VERTICAL
         (column.layoutParams as LayoutParams).apply {

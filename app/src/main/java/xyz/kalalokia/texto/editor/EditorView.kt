@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.editor
 
+import androidx.core.graphics.toColorInt
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -7,7 +8,6 @@ import android.graphics.Canvas
 import androidx.core.graphics.withClip
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -17,6 +17,8 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.util.AttributeSet
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
@@ -468,6 +470,7 @@ class EditorView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        hideSelectionActionMode()
         stopCursorBlink()
         navigation.reset()
         selectionDrag.finish(false)
@@ -713,17 +716,17 @@ class EditorView @JvmOverloads constructor(
     }
 
     private val searchMatchPaint = Paint().apply {
-        color = Color.parseColor("#4DFFB74D")
+        color = "#4DFFB74D".toColorInt()
         style = Paint.Style.FILL
     }
 
     private val activeSearchMatchPaint = Paint().apply {
-        color = Color.parseColor("#FFFFB74D")
+        color = "#FFFFB74D".toColorInt()
         style = Paint.Style.FILL
     }
 
     private val activeSearchMatchBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FFA000")
+        color = "#FFA000".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = 2f
     }
@@ -1434,7 +1437,6 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun updateCursorAnchorInfo() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val doc = document ?: return
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
         val builder = CursorAnchorInfo.Builder()
@@ -1649,6 +1651,10 @@ class EditorView @JvmOverloads constructor(
     }
 
     private fun showActionMode() {
+        // Gesture callbacks may arrive after the host has paused.
+        if (!isAttachedToWindow) return
+        val state = findViewTreeLifecycleOwner()?.lifecycle?.currentState
+        if (state != null && !state.isAtLeast(Lifecycle.State.RESUMED)) return
         if (actionMode != null) {
             actionMode?.invalidate()
             return
@@ -1658,6 +1664,10 @@ class EditorView @JvmOverloads constructor(
 
     private fun createActionModeCallback(): ActionMode.Callback2 {
         return object : ActionMode.Callback2() {
+            private var menuStart = 0
+            private var menuEnd = 0
+            private var menuRevision = -1L
+
             override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
                 if (mode == null || menu == null) return false
                 mode.title = null
@@ -1673,6 +1683,9 @@ class EditorView @JvmOverloads constructor(
             }
 
             private fun populateMenu(menu: Menu) {
+                menuStart = selectionManager.start
+                menuEnd = selectionManager.end
+                menuRevision = validDocument?.getRevision() ?: -1L
                 val hasSelection = selectionManager.hasSelection
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 val hasClip = clipboard?.hasPrimaryClip() == true
@@ -1712,26 +1725,33 @@ class EditorView @JvmOverloads constructor(
             }
 
             override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean {
+                // A dismissed menu can still dispatch a command after the selection changes.
+                if (mode == null || mode !== actionMode) return false
+                if (menuStart != selectionManager.start || menuEnd != selectionManager.end ||
+                    menuRevision != validDocument?.getRevision()) {
+                    hideSelectionActionMode()
+                    return false
+                }
                 when (item?.itemId) {
                     ID_CUT -> {
                         cutSelection()
-                        mode?.finish()
+                        hideSelectionActionMode()
                     }
                     ID_COPY -> {
                         copySelection()
-                        mode?.finish()
+                        hideSelectionActionMode()
                     }
                     ID_PASTE -> {
                         pasteFromClipboard()
-                        mode?.finish()
+                        hideSelectionActionMode()
                     }
                     ID_SELECT_ALL -> {
                         selectAll()
-                        mode?.invalidate()
+                        mode.invalidate()
                     }
                     ID_SELECT_LINE -> {
                         selectLine()
-                        mode?.invalidate()
+                        mode.invalidate()
                     }
                     else -> return false
                 }
@@ -1739,7 +1759,7 @@ class EditorView @JvmOverloads constructor(
             }
 
             override fun onDestroyActionMode(mode: ActionMode?) {
-                actionMode = null
+                if (actionMode === mode) actionMode = null
             }
 
             override fun onGetContentRect(mode: ActionMode?, view: View?, outRect: Rect?) {
@@ -1841,8 +1861,9 @@ class EditorView @JvmOverloads constructor(
     }
 
     fun hideSelectionActionMode() {
-        actionMode?.finish()
+        val previous = actionMode ?: return
         actionMode = null
+        previous.finish()
     }
 
     internal fun copyToClipboard(text: String) {

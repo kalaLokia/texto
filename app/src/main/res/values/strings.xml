@@ -76,4 +76,80 @@
     <string name="find_scope">Search within selection</string>
     <string name="expand_results">Expand results</string>
     <string name="shrink_results">Shrink results</string>
+
+    <string name="preview">Preview</string>
+    <string name="close_active_tab">Close active tab</string>
+    <string name="toggle_edit_view_mode">Toggle edit/view mode</string>
+    <string name="more_options">More options</string>
+    <string name="initial_position">Ln 1, Col 1</string>
+    <string name="utf_8" translatable="false">UTF-8</string>
+    <string name="lf" translatable="false">LF</string>
+    <string name="plain_text">Plain text</string>
+    <string name="reader_default_name" translatable="false">document.md</string>
+    <string name="contents">Contents</string>
+    <string name="switch_theme">Switch theme</string>
+    <string name="save_changes">Save changes?</string>
+    <string name="unsaved_file_message">Your edits to file aren\'t saved yet.</string>
+    <string name="discard">Discard</string>
+    <string name="cancel">Cancel</string>
+    <string name="show_replace">Show Replace</string>
+    <string name="clear_query">Clear query</string>
+    <string name="expand_multiline_input">Expand multiline input</string>
+    <string name="previous_match">Previous match</string>
+    <string name="next_match">Next match</string>
+    <string name="close_search">Close search</string>
+    <string name="search_navigation_limit">Navigation is limited to the first 1,000 matches.</string>
+    <string name="replace_all">Replace all</string>
+    <string name="undo">Undo</string>
+    <string name="matches">Matches</string>
+    <string name="close_results">Close results</string>
+    <string name="line_ending">Line ending</string>
+    <string name="syntax">Syntax</string>
+    <string name="reopen_with">Reopen with</string>
+    <string name="convert_to">Convert to</string>
+    <string name="reopen_encoding_hint">Reload the file, reading it with the encoding you pick.</string>
+    <string name="utf_16_le" translatable="false">UTF-16 LE</string>
+    <string name="utf_16_be" translatable="false">UTF-16 BE</string>
+    <string name="windows_1252" translatable="false">Windows-1252</string>
+    <string name="unix_and_macos">Unix and macOS</string>
+    <string name="crlf" translatable="false">CRLF</string>
+    <string name="windows">Windows</string>
+    <string name="cr" translatable="false">CR</string>
+    <string name="classic_mac">Classic Mac</string>
+    <string name="syntax_highlighting">Syntax highlighting</string>
+
+    <string name="file_not_found">File not found</string>
+    <string name="missing_file_new_location">Choose a new location for %1$s. Your edits are still here.</string>
+    <string name="save_copy_question">Save a copy?</string>
+    <string name="original_unwritable">The original file %1$s can’t be updated.</string>
+    <string name="external_changes">File changed elsewhere</string>
+    <string name="overwrite_warning">Overwriting %1$s will replace the external changes.</string>
+    <string name="overwrite">Overwrite</string>
+    <string name="save_draft_question">Save this draft?</string>
+    <string name="draft_destination">Choose a name and location for this draft.</string>
+    <string name="new_location">Choose a new location for %1$s.</string>
+    <string name="unsaved_file_named">Your edits to %1$s aren\'t saved yet.</string>
+    <string name="reopen_question">Reopen %1$s?</string>
+    <string name="discard_reopen">Discard and reopen</string>
+    <string name="save_reopen">Save and reopen</string>
+    <string name="reopen_save_prompt">Save your edits first or discard them once the file loads.</string>
+    <string name="reopen_copy_prompt">Save a separate copy to keep your edits, or discard them once the file loads.</string>
+    <string name="read_only_copy_hint">Texto can’t write to this file. To edit a copy, choose ⋮ → Save a copy.</string>
+    <string name="selection_search_changed">Selection changed. Turn off Search within selection or reopen Find.</string>
+    <string name="reopen_failed">Couldn’t reopen %1$s</string>
+    <string name="plain_text_status">Plain Text</string>
+    <string name="reopen_preserved">%1$s Your current text is still open.</string>
+    <string name="access_changed">Access changed.</string>
+
+    <string name="info_no_snapshot">No confirmed snapshot</string>
+    <string name="info_recovery_failed">Recovery failed · Edits at risk\n%1$s</string>
+    <string name="info_unavailable">Unavailable</string>
+    <string name="apply_tool">Apply</string>
+    <string name="preparing_preview">Preparing preview…</string>
+    <string name="encoding_help">Current encoding: %1$s\n%2$s</string>
+    <string name="encoding_reopen">Read the original file again using the selected encoding.</string>
+    <string name="encoding_read_only">Conversion requires a writable document in Edit mode.</string>
+    <string name="encoding_convert">Keep the current text. The new encoding applies when you save.</string>
+    <string name="reopen_with_label">Reopen with %1$s</string>
+    <string name="convert_to_label">Convert to %1$s</string>
 </resources>

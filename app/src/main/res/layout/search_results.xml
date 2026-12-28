@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:paddingHorizontal="12dp"
-            android:text="Matches"
+            android:text="@string/matches"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Close results"
+            android:contentDescription="@string/close_results"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 

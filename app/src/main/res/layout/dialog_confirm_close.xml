@@ -10,7 +10,7 @@
         android:id="@+id/tvConfirmTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Save changes?"
+        android:text="@string/save_changes"
         android:textColor="@color/text_primary"
         android:textSize="17sp"
         android:textStyle="bold" />
@@ -21,7 +21,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="16dp"
-        android:text="Your edits to file aren't saved yet."
+        android:text="@string/unsaved_file_message"
         android:textColor="@color/text_secondary"
         android:textSize="14sp" />
 
@@ -32,7 +32,7 @@
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:backgroundTint="@color/accent"
-        android:text="Save"
+        android:text="@string/menu_save"
         android:textColor="@color/on_accent"
         android:textStyle="bold" />
 
@@ -42,7 +42,7 @@
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:layout_marginTop="4dp"
-        android:text="Discard"
+        android:text="@string/discard"
         android:textColor="@color/danger"
         android:textStyle="bold" />
 
@@ -51,7 +51,7 @@
         style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="match_parent"
         android:layout_height="44dp"
-        android:text="Cancel"
+        android:text="@string/cancel"
         android:textColor="@color/text_primary" />
 
 </LinearLayout>

@@ -41,28 +41,28 @@ class SharedPrefsSettingsStorage(context: Context) : SettingsStorage {
         prefs.getBoolean(key, defValue)
 
     override fun putBoolean(key: String, value: Boolean) {
-        prefs.edit().putBoolean(key, value).apply()
+        prefs.edit { putBoolean(key, value) }
     }
 
     override fun getFloat(key: String, defValue: Float): Float =
         prefs.getFloat(key, defValue)
 
     override fun putFloat(key: String, value: Float) {
-        prefs.edit().putFloat(key, value).apply()
+        prefs.edit { putFloat(key, value) }
     }
 
     override fun getInt(key: String, defValue: Int): Int =
         prefs.getInt(key, defValue)
 
     override fun putInt(key: String, value: Int) {
-        prefs.edit().putInt(key, value).apply()
+        prefs.edit { putInt(key, value) }
     }
 
     override fun getString(key: String, defValue: String): String =
         prefs.getString(key, defValue) ?: defValue
 
     override fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).apply()
+        prefs.edit { putString(key, value) }
     }
 }
 

@@ -1,5 +1,6 @@
 package xyz.kalalokia.texto.ui
 
+import androidx.core.graphics.drawable.toDrawable
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -8,6 +9,7 @@ import android.view.View
 import android.widget.ImageButton
 import android.widget.EditText
 import androidx.core.animation.doOnEnd
+import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import android.widget.ImageView
@@ -758,7 +760,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun group(label: Int? = null, parent: LinearLayout = content, rows: LinearLayout.() -> Unit) {
-        if (parent.childCount > 0) parent.addView(View(this), 1, dp(16))
+        if (parent.isNotEmpty()) parent.addView(View(this), 1, dp(16))
         if (label != null) heading(label)
         val group = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -773,7 +775,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun LinearLayout.addRow(view: View) {
-        if (childCount > 0) {
+        if (isNotEmpty()) {
             val divider = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
             divider.marginStart = dp(if (category == null) 56 else 16)
             divider.marginEnd = dp(16)
@@ -878,7 +880,7 @@ class SettingsActivity : AppCompatActivity() {
         endingPopup?.dismiss()
         endingPopup = popup
         popup.setOnDismissListener { if (endingPopup === popup) endingPopup = null }
-        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        popup.setBackgroundDrawable(android.graphics.Color.TRANSPARENT.toDrawable())
         popup.isOutsideTouchable = true
         for ((name, row, check) in endingOptions) {
             content.findViewById<View>(row).isSelected = name == settingsStore.defaultLineEnding

@@ -156,11 +156,11 @@ internal class ReaderNavigation(
         val alreadyOpen = panel != null && panel?.parent !== dock
         back()
         if (alreadyOpen) return
-        val list = ListView(activity).apply { contentDescription = "Contents" }
+        val list = ListView(activity).apply { contentDescription = activity.getString(R.string.contents) }
         val header = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(TextView(activity).apply {
-                text = "Contents"
+                setText(R.string.contents)
                 textSize = 18f
                 setTextColor(theme.textPrimary)
                 setPaddingRelative(dp(20), 0, 0, 0)
