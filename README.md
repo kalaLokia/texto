@@ -379,6 +379,18 @@ Search hardware shortcuts under **Settings → Keyboard** by action or key combi
 
 ---
 
+## AI collaboration
+
+Texto was co-developed with Claude, Antigravity, and Codex.
+
+| Tool | Role | Models |
+|---|---|---|
+| **Claude Free** | Initial product plan, architecture, and UI design | Claude Sonnet 5.5 |
+| **Antigravity** | Initial Android app and Rust editor core | Gemini 3.8 Flash (High and Medium)<br>Gemini 4 Hydrogen (High)<br>Gemini Helium (High)<br>Claude Opus 4.6 (Thinking)<br>Claude Sonnet 4.6 |
+| **Codex** | Subsequent development, including performance, file safety, editor redesign, and testing | `gpt-6.3-astra`<br>`gpt-6.2-sol`<br>`gpt-6-luna` |
+
+---
+
 ## License & Credits
 
 Created by **kalaLokia**.
