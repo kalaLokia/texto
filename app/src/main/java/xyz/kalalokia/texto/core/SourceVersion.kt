@@ -14,7 +14,15 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 /** Only compare fields that both observations actually supplied. */
-internal data class SourceVersion(val identity: String?, val size: Long?, val modified: String?) {
+internal data class DriveSaveProof(val size: Long, val digest: String)
+
+internal data class SourceVersion(
+    val identity: String?,
+    val size: Long?,
+    val modified: String?,
+    // Only the next live overwrite can use this proof. Draft metadata stores the fingerprint.
+    val driveSaveProof: DriveSaveProof? = null
+) {
     // Files use a stat fingerprint (mtime seconds:nanos:ctime seconds:nanos).
     // Provider timestamps and pre-27 file timestamps are already milliseconds.
     val modifiedMillis: Long? get() {

@@ -65,3 +65,26 @@ Each pass records display information, app memory and the recent gfxinfo frame b
 | Accessibility | TalkBack, 200% text, contrast, cutouts, split screen and one-handed gestures | Listen for the selected format, syntax and resize labels. Check focus order, clipping, selection handles and floating toolbar dismissal during rapid exit. |
 
 Mark unavailable hardware or providers as untested. Stop and preserve the failing copies on any text loss, unexpected write, crash or ANR. Keep measurements and the exact reproduction sequence together. The [regression guide](verification.md) has additional cases. Remove only the synthetic folder and isolated app when finished, after preserving results.
+
+## P7.1 spoken accessibility and selection toolbar
+
+Use a synthetic draft in Texto Device Test. Include repeated words for Find, a
+line containing an emoji, and enough text to select more than one word.
+
+1. With TalkBack on, navigate the editor controls by swiping. Open Document
+   format and Syntax. Listen for the current choice and its selected state.
+   Search for a repeated word, open the match count, then check that TalkBack
+   announces **Expand results** and **Shrink results** in the corresponding
+   states. Check that Back returns focus to a useful control. Record any
+   missing or ambiguous announcement and the device's TalkBack version.
+2. Restore the original TalkBack setting for the toolbar pass. With Gboard
+   shown, select a word to open the floating toolbar. Type a character and
+   verify that the toolbar dismisses, the selection is replaced once, and Undo
+   restores the text. Repeat with the keyboard hidden. Select again and leave
+   the editor quickly with Back, then reopen the draft. Check for a lingering
+   toolbar, lost edits or a blocked selection. Repeat several times in each
+   keyboard state.
+3. Inspect logs from the test window for the isolated app. Record visible
+   failures separately from `WindowLeaked` diagnostics. Match any diagnostic
+   to the preceding interaction and check whether the stack starts at Android's
+   `LocalFloatingToolbarPopup` or `RemoteFloatingToolbarPopup`.

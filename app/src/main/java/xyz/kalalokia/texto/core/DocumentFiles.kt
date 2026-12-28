@@ -13,6 +13,7 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 
 /** Blocking storage operations. Call only from the file worker. */
 internal object DocumentFiles {
@@ -168,6 +169,8 @@ internal object DocumentFiles {
         reservedIdentities: Set<String>,
         copySource: Uri?
     ): SourceVersion? {
+        val isDrive = uri.authority == "com.google.android.apps.docs.storage"
+        val driveProof = if (original && isDrive) expected?.driveSaveProof else null
         fun checkDestination(initial: SourceVersion? = null): SourceVersion? {
             val state = if (original) inspectReadableSource(context, uri) else inspectSource(context, uri)
             val version = state.version
@@ -187,7 +190,12 @@ internal object DocumentFiles {
                 if (version == null && (expected != null || initial != null)) {
                     throw IOException("Source metadata became unavailable. Retry or save a copy.")
                 }
-                if (changed || (version != null && expected?.differs(version) == true)) {
+                if (changed || (driveProof == null && version != null && expected?.differs(version) == true)) {
+                    throw SourceConflict(state)
+                }
+                if (driveProof != null &&
+                    (identity == null || identity != expected?.identity || version.size != driveProof.size ||
+                        !matchesDriveSave(context, uri, driveProof) || inspectSource(context, uri) != state)) {
                     throw SourceConflict(state)
                 }
             } else if (changed || state.protected || (initial != null && version == null)) {
@@ -197,20 +205,26 @@ internal object DocumentFiles {
         }
 
         val initial = checkDestination()
+        val verifyDownloads = uri.authority == "com.android.providers.downloads.documents"
+        val verifyDriveSaveAs = !original && isDrive
         // Some pickers only grant write access. Do not require a read after committing
         // to a destination we already know cannot be read.
-        val canVerify = uri.authority == "com.android.providers.downloads.documents" &&
+        val canVerify = (verifyDownloads || verifyDriveSaveAs) &&
             context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
         var written: SourceVersion? = null
         try {
             save(context, uri, snapshot, afterProviderWrite = { staged ->
                 val reported = inspectSource(context, uri).version
-                // A cached pre-write row can also occur for large Downloads.
-                // Avoid rereading large files when the provider has already advanced.
+                // Drive can publish its new metadata after Save As returns.
+                // Limit Drive readback to small files and keep the Downloads policy.
                 val stale = reported == initial || (reported?.size != null && reported.size != staged.length())
-                written = if (canVerify && initial?.identity != null && (stale || staged.length() <= 65536)) {
-                    verifyDownloadsUpdate(context, uri, staged, initial, reported)
+                val verify = staged.length() <= 65536 || (verifyDownloads && stale)
+                written = if (canVerify && initial?.identity != null && verify) {
+                    val confirmed = verifyProviderUpdate(context, uri, staged, initial, reported)
+                    if (verifyDriveSaveAs) {
+                        confirmed.copy(driveSaveProof = DriveSaveProof(staged.length(), digest(staged.readBytes())))
+                    } else confirmed
                 } else reported
             }) { checkDestination(initial) }
         } catch (error: SecurityException) {
@@ -220,15 +234,31 @@ internal object DocumentFiles {
         return if (uri.scheme == "file") inspectSource(context, uri).version else written
     }
 
-    // Downloads can still report the pre-write row just after close. A new timestamp
+    private fun digest(bytes: ByteArray): String =
+        android.util.Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes), android.util.Base64.NO_WRAP)
+
+    private fun matchesDriveSave(context: Context, uri: Uri, proof: DriveSaveProof): Boolean {
+        val input = context.contentResolver.openInputStream(uri) ?: return false
+        return DataInputStream(input).use {
+            val bytes = ByteArray(proof.size.toInt())
+            try {
+                it.readFully(bytes)
+            } catch (_: java.io.EOFException) {
+                return false
+            }
+            it.read() == -1 && digest(bytes) == proof.digest
+        }
+    }
+
+    // A provider can still report the pre-write row just after close. A new timestamp
     // could also belong to a concurrent writer. Only trust it after checking the
     // exact encoded bytes, with unchanged metadata on both sides of the read.
-    private fun verifyDownloadsUpdate(
+    private fun verifyProviderUpdate(
         context: Context, uri: Uri, staged: File, initial: SourceVersion, reported: SourceVersion?
     ): SourceVersion {
         val length = staged.length()
         var row = reported
-        // Downloads publishes asynchronously. Bound the wait on the file worker.
+        // Metadata can publish asynchronously. Bound the wait on the file worker.
         for (delay in longArrayOf(0, 10, 30, 80, 160)) {
             val current = row ?: break
             if (current.identity != initial.identity ||

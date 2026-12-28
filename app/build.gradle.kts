@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+val bundleBuild = providers.gradleProperty("bundleBuild").orNull == "true"
+if (bundleBuild) {
+    // Keep the single-output resource pipeline separate from split APK intermediates.
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/bundle"))
+}
+
 android {
     namespace = "xyz.kalalokia.texto"
     compileSdk = 35
@@ -26,6 +32,9 @@ android {
 
     buildTypes {
         release {
+            if (bundleBuild) {
+                vcsInfo { include = false }
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -48,7 +57,8 @@ android {
 
     splits {
         abi {
-            isEnable = true
+            // With optimized shrinking, AGP needs one resource archive for bundleRelease.
+            isEnable = !bundleBuild
             reset()
             include("arm64-v8a", "x86_64")
             isUniversalApk = true

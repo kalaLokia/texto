@@ -81,8 +81,62 @@ class ProviderIoTest {
     }
 
     @Test fun downloadsDelayedMetadataRequiresMatchingBytesBeforeAdoption() {
-        val downloads = Uri.parse("content://com.android.providers.downloads.documents/document/13")
-        val file = File.createTempFile("downloads", ".txt", base.cacheDir)
+        checkDelayedMetadata(Uri.parse("content://com.android.providers.downloads.documents/document/13"))
+    }
+
+    @Test fun driveSaveAsDelayedMetadataRequiresMatchingBytesBeforeAdoption() {
+        checkDelayedMetadata(Uri.parse("content://com.google.android.apps.docs.storage/document/13"))
+    }
+
+    @Test fun driveFirstOverwriteRequiresSavedBytesEvenAfterMetadataFinishesPublishing() {
+        val drive = Uri.parse("content://com.google.android.apps.docs.storage/document/13")
+        val file = File.createTempFile("drive-publishing", ".txt", base.cacheDir)
+        try {
+            for (competingRead in 0..2) {
+                file.writeText("")
+                var modified = 100L
+                var writes = 0
+                var reads = 0
+                val ctx = contextWith(metadata = {
+                    MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_SIZE,
+                        Document.COLUMN_LAST_MODIFIED)).apply {
+                        addRow(arrayOf("13", file.length(), modified))
+                    }
+                }, writable = { true }) { mode ->
+                    if (mode == "r") {
+                        reads++
+                        if (reads == competingRead + 1 && competingRead != 0) file.writeText("peer")
+                    } else {
+                        writes++
+                        modified++
+                    }
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+                }
+                val prior = DocumentWrapper.fromText("mine").use {
+                    DocumentFiles.saveTracked(ctx, drive, it, false, null, emptySet(), null)
+                }
+                // Drive can advance its timestamp again after reporting the full size.
+                modified++
+                DocumentWrapper.fromText("next").use {
+                    if (competingRead == 0) {
+                        DocumentFiles.saveTracked(ctx, drive, it, true, prior, emptySet(), null)
+                    } else {
+                        try {
+                            DocumentFiles.saveTracked(ctx, drive, it, true, prior, emptySet(), null)
+                            fail("A same-length competing write was overwritten")
+                        } catch (_: xyz.kalalokia.texto.core.SourceConflict) {
+                            assertEquals("peer", file.readText())
+                        }
+                    }
+                }
+                assertEquals(if (competingRead == 0) 2 else 1, writes)
+                assertEquals(if (competingRead == 0) "next" else "peer", file.readText())
+            }
+        } finally { file.delete() }
+    }
+
+    private fun checkDelayedMetadata(destination: Uri) {
+        val file = File.createTempFile("provider-save", ".txt", base.cacheDir)
         try {
             for (externalAt in listOf(0, 3, 4, 5)) {
                 file.writeText("old")
@@ -103,11 +157,11 @@ class ProviderIoTest {
                 val external = externalAt != 0
                 try {
                     val prior = DocumentWrapper.fromText(if (external) "mine!" else "").use {
-                        DocumentFiles.saveTracked(ctx, downloads, it, false, null, emptySet(), null)
+                        DocumentFiles.saveTracked(ctx, destination, it, false, null, emptySet(), null)
                     }
                     assertFalse("a competing write must not be confirmed", external)
                     DocumentWrapper.fromText("next").use {
-                        DocumentFiles.saveTracked(ctx, downloads, it, true, prior, emptySet(), null)
+                        DocumentFiles.saveTracked(ctx, destination, it, true, prior, emptySet(), null)
                     }
                 } catch (failure: IOException) {
                     if (!external) throw failure
