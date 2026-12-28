@@ -9,6 +9,7 @@ import android.os.Process
 import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -205,7 +206,10 @@ internal object DocumentFiles {
         try {
             save(context, uri, snapshot, afterProviderWrite = { staged ->
                 val reported = inspectSource(context, uri).version
-                written = if (canVerify && initial?.identity != null && staged.length() <= 64 * 1024) {
+                // A cached pre-write row can also occur for large Downloads.
+                // Avoid rereading large files when the provider has already advanced.
+                val stale = reported == initial || (reported?.size != null && reported.size != staged.length())
+                written = if (canVerify && initial?.identity != null && (stale || staged.length() <= 65536)) {
                     verifyDownloadsUpdate(context, uri, staged, initial, reported)
                 } else reported
             }) { checkDestination(initial) }
@@ -222,18 +226,34 @@ internal object DocumentFiles {
     private fun verifyDownloadsUpdate(
         context: Context, uri: Uri, staged: File, initial: SourceVersion, reported: SourceVersion?
     ): SourceVersion {
-        val updated = if (reported == initial) inspectSource(context, uri).version else reported
+        val length = staged.length()
+        var row = reported
+        // Downloads publishes asynchronously. Bound the wait on the file worker.
+        for (delay in longArrayOf(0, 10, 30, 80, 160)) {
+            val current = row ?: break
+            if (current.identity != initial.identity ||
+                (current != initial && (current.size == null || current.size == length))) break
+            if (delay > 0) Thread.sleep(delay)
+            row = inspectSource(context, uri).version
+        }
+        val updated = row
         if (updated == null || updated.identity != initial.identity) {
             throw IOException("Unable to confirm the saved document")
         }
-        val expected = staged.readBytes()
         val input = context.contentResolver.openInputStream(uri)
             ?: throw IOException("Unable to verify the saved file")
-        java.io.DataInputStream(input).use {
-            val actual = ByteArray(expected.size)
-            it.readFully(actual)
-            if (it.read() != -1 || !expected.contentEquals(actual)) {
-                throw IOException("File changed during save")
+        DataInputStream(input).use { actual ->
+            staged.inputStream().use { expected ->
+                val buffer = ByteArray(minOf(65536L, length).toInt().coerceAtLeast(1))
+                val other = ByteArray(buffer.size)
+                while (true) {
+                    val count = expected.read(buffer)
+                    if (count < 0) break
+                    actual.readFully(other, 0, count)
+                    // Both tails are identical from the previous successful comparison.
+                    if (!buffer.contentEquals(other)) throw IOException("File changed during save")
+                }
+                if (actual.read() != -1) throw IOException("File changed during save")
             }
         }
         // If publication is still pending, leave the conservative conflict check in place.

@@ -171,7 +171,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusLineEnding: TextView
     private lateinit var tvStatusLanguage: TextView
 
-    private lateinit var tabDropdownOverlay: View
+    private lateinit var tabDropdownOverlay: FrameLayout
     internal lateinit var manager: TabPage
 
     internal lateinit var draftStore: DraftStore
@@ -300,6 +300,16 @@ class MainActivity : AppCompatActivity() {
             onStoragePermissionGranted = null
         }
 
+    // Transient prompts have no pending work to resume after recreation.
+    private val prompts = mutableSetOf<Dialog>()
+
+    internal fun showPrompt(dialog: Dialog) {
+        if (isFinishing || isDestroyed) return
+        prompts.add(dialog)
+        dialog.setOnDismissListener { prompts.remove(dialog) }
+        dialog.show()
+    }
+
     fun checkStoragePermission(onGranted: () -> Unit) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             if (android.os.Environment.isExternalStorageManager()) {
@@ -321,7 +331,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     .setNegativeButton("Cancel", null)
-                    .show()
+                    .create().also(::showPrompt)
             }
         } else {
             val readPerm = android.Manifest.permission.READ_EXTERNAL_STORAGE
@@ -663,7 +673,7 @@ class MainActivity : AppCompatActivity() {
 
         // Tab Dropdown setup (Spec Section 3)
         tabDropdownOverlay = findViewById(R.id.tabDropdownOverlay)
-        manager = TabPage(this, findViewById(R.id.tabDropdownOverlay), recentFilesStore,
+        manager = TabPage(this, tabDropdownOverlay, recentFilesStore,
             pick = { openDocumentLauncher.launch(arrayOf("*/*")) },
             create = { newDraft() }, focus = ::focusForInput)
 
@@ -1306,7 +1316,7 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
             onCancel?.invoke()
         }
-        dialog.show()
+        showPrompt(dialog)
     }
 
     fun toggleTabSwitcher() {
@@ -1794,7 +1804,8 @@ class MainActivity : AppCompatActivity() {
                 !editorView.canEdit -> "Conversion requires a writable document in Edit mode."
                 else -> "Keep the current text. The new encoding applies when you save."
             }
-            encodingOptions.forEach { (name, _, check) ->
+            encodingOptions.forEach { (name, row, check) ->
+                view.findViewById<View>(row).isSelected = name == chosen
                 view.findViewById<View>(check).visibility = if (name == chosen) View.VISIBLE else View.GONE
             }
             val label = chosen.replace("UTF-16", "UTF-16 ")
@@ -2005,6 +2016,7 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
         for ((ending, row, check) in endingOptions) {
+            view.findViewById<View>(row).isSelected = ending == doc.endingLabel
             view.findViewById<View>(check).visibility = if (ending == doc.endingLabel) View.VISIBLE else View.GONE
             view.findViewById<View>(row).apply {
                 isEnabled = editorView.canEdit
@@ -2095,6 +2107,7 @@ class MainActivity : AppCompatActivity() {
             }
             row.findViewById<TextView>(R.id.tvOptionTitle).text = label
             val checked = if (doc.manualLanguage) language == currentLang else language == null
+            row.isSelected = checked
             row.findViewById<View>(R.id.ivOptionCheck).visibility = if (checked) View.VISIBLE else View.GONE
             row.setOnClickListener { choose(language) }
         }
@@ -2543,7 +2556,7 @@ class MainActivity : AppCompatActivity() {
         val scope = frozenSelection
         replacementUndo.show(count, deletion) {
             val restoreScope = withinSelection && scope != null && frozenSelection === scope
-            if (editorView.undo() && restoreScope && key.scope != null && scope != null) {
+            if (editorView.undo() && restoreScope && key.scope != null) {
                 frozenSelection = scope.copy(revision = doc.getRevision(), range = key.scope)
                 executeSearch()
             }
@@ -2832,6 +2845,7 @@ class MainActivity : AppCompatActivity() {
         editorView.hideSelectionActionMode()
         cancelSearch()
         replacementUndo.dismiss()
+        prompts.toList().forEach { it.dismiss() }
         manager.dispose()
         currentBottomSheet?.dismiss()
         fileInfo?.dialog?.dismiss()

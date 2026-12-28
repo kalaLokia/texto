@@ -10,7 +10,6 @@ import androidx.core.view.WindowInsetsCompat
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -1485,6 +1484,8 @@ class EditorView @JvmOverloads constructor(
         val revision = validDocument?.getRevision() ?: -1L
         val changed = revision != notifiedRevision
         if (changed) {
+            // Typing over a selection or past a cursor menu invalidates its actions.
+            if (!selectionManager.hasSelection) hideSelectionActionMode()
             selectionDrag.finish(false)
             navigation.onRevisionChanged()
             notifiedRevision = revision
@@ -2063,16 +2064,14 @@ class EditorView @JvmOverloads constructor(
                         val rectY = (sLine * lineHeight) - scrollYOffset
                         val rectX1 = textStartX + (sCol * charWidth)
                         val rectX2 = textStartX + (eCol * charWidth)
-                        val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
-                        canvas.drawRect(rect, selectionPaint)
+                        canvas.drawRect(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight, selectionPaint)
                     } else {
                         for (line in max(firstVisible, sLine)..min(lastVisible, eLine)) {
                             val rectY = (line * lineHeight) - scrollYOffset
                             val lineLength = windows.length(line - firstVisible)
                             val rectX1 = if (line == sLine) textStartX + (sCol * charWidth) else textStartX
                             val rectX2 = if (line == eLine) textStartX + (eCol * charWidth) else textStartX + (lineLength * charWidth) + (charWidth * 0.5f)
-                            val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
-                            canvas.drawRect(rect, selectionPaint)
+                            canvas.drawRect(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight, selectionPaint)
                         }
                     }
                 }
@@ -2247,8 +2246,7 @@ class EditorView @JvmOverloads constructor(
                         val rectY = (vRow * lineHeight) - scrollYOffset
                         val rectX1 = textStartX + (col1 * charWidth)
                         val rectX2 = textStartX + (col2 * charWidth)
-                        val rect = RectF(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight)
-                        canvas.drawRect(rect, selectionPaint)
+                        canvas.drawRect(rectX1, rectY, max(rectX1 + (charWidth * 0.4f), rectX2), rectY + lineHeight, selectionPaint)
                     }
                 }
             }

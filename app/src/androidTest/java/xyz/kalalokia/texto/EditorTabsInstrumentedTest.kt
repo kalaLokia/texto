@@ -344,6 +344,30 @@ class EditorTabsInstrumentedTest {
 
     @Test
     @SdkSuppress(minSdkVersion = 29)
+    fun recreationDismissesClosePromptWithoutDiscardingDraft() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            lateinit var prompt: View
+            scenario.onActivity { a ->
+                val tab = a.tabManager.activeTab!!
+                tab.document.insert(0, "keep this")
+                a.requestCloseTab(tab)
+                prompt = WindowInspector.getGlobalWindowViews()
+                    .single { it.findViewById<View>(R.id.btnConfirmPrimary) != null }
+            }
+            scenario.recreate()
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                assertFalse(prompt.isAttachedToWindow)
+                val doc = a.tabManager.activeTab!!.document
+                assertTrue(doc.isModified())
+                assertEquals("keep this", doc.getTextSlice(0, 9))
+            }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
     fun cancelClosePreservesErasedDraftAndUndo() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()

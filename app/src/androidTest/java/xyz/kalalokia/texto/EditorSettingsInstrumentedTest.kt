@@ -68,6 +68,34 @@ class EditorSettingsInstrumentedTest {
         draftStore.clearAllDrafts()
     }
 
+    @Test fun recreationDismissesChoiceAndLineEndingWindows() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            lateinit var dialog: androidx.appcompat.app.AlertDialog
+            scenario.onActivity { a ->
+                a.findViewById<View>(R.id.categoryAppearance).performClick()
+                a.findViewById<View>(R.id.rowFontFamily).performClick()
+                dialog = requireNotNull(a.choiceDialog)
+                assertTrue(dialog.isShowing)
+            }
+            scenario.recreate()
+            scenario.onActivity { assertFalse(dialog.isShowing) }
+        }
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            lateinit var popup: android.widget.PopupWindow
+            scenario.onActivity { it.findViewById<View>(R.id.categoryFiles).performClick() }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { a ->
+                a.findViewById<View>(R.id.rowDefaultEnding).performClick()
+                popup = requireNotNull(a.endingPopup)
+                assertTrue(popup.isShowing)
+                assertEquals(1, listOf(R.id.rowLineEndingLf, R.id.rowLineEndingCr, R.id.rowLineEndingCrlf)
+                    .count { popup.contentView.findViewById<View>(it).isSelected })
+            }
+            scenario.recreate()
+            scenario.onActivity { assertFalse(popup.isShowing) }
+        }
+    }
+
     @Test fun layoutRadiosAndInlineEditorSizePersistAndReset() {
         val store = SettingsStore(InstrumentationRegistry.getInstrumentation().targetContext)
         val grid = store.gridTabs

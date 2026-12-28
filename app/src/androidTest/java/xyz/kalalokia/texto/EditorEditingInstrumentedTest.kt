@@ -1,7 +1,9 @@
 package xyz.kalalokia.texto
 
 import android.view.inputmethod.EditorInfo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import xyz.kalalokia.texto.ui.MainActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import xyz.kalalokia.texto.core.DocumentWrapper
 import xyz.kalalokia.texto.editor.changeListLevel
@@ -24,6 +26,28 @@ class EditorEditingInstrumentedTest {
                 view.selectionManager.setCursor(initial.length, initial.length)
                 val input = view.onCreateInputConnection(EditorInfo()) as InputConnectionImpl
                 view.test(input, doc)
+            }
+        }
+    }
+
+    @Test fun typingDismissesStaleCursorAndSelectionMenus() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            scenario.onActivity { a ->
+                val doc = a.tabManager.createNewTab("typing.txt", "abc").document
+                val editor = a.editorView
+                val input = editor.onCreateInputConnection(EditorInfo())!!
+                editor.selectionManager.setCursor(3, 3)
+                editor.showCursorActionMode()
+                assertNotNull(editor.actionMode)
+                assertTrue(input.commitText("d", 1))
+                assertNull(editor.actionMode)
+                editor.selectionManager.setSelection(4, 0, 4)
+                editor.showSelectionActionMode()
+                assertNotNull(editor.actionMode)
+                assertTrue(input.commitText("done", 1))
+                assertNull(editor.actionMode)
+                assertEquals("done", doc.getTextSlice(0, doc.getUtf16Length()))
             }
         }
     }

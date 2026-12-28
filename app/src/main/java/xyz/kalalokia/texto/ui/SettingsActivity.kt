@@ -56,6 +56,19 @@ class SettingsActivity : AppCompatActivity() {
     private var originY = 0
     private var generation = 0
 
+    internal var choiceDialog: AlertDialog? = null
+        private set
+    internal var endingPopup: android.widget.PopupWindow? = null
+        private set
+
+    private fun AlertDialog.Builder.showChoice() {
+        choiceDialog?.dismiss()
+        val dialog = create()
+        choiceDialog = dialog
+        dialog.setOnDismissListener { if (choiceDialog === dialog) choiceDialog = null }
+        dialog.show()
+    }
+
     private var draftDialog: AlertDialog? = null
     internal var currentSheet: BottomSheetDialog? = null
         private set
@@ -107,6 +120,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        choiceDialog?.dismiss()
+        endingPopup?.dismiss()
         currentSheet?.dismiss()
         draftDialog?.dismiss()
         super.onDestroy()
@@ -379,7 +394,7 @@ class SettingsActivity : AppCompatActivity() {
                                 settingsStore.reset(scope)
                                 render()
                             }
-                            .show()
+                            .showChoice()
                         true
                     }
                     show()
@@ -427,7 +442,7 @@ class SettingsActivity : AppCompatActivity() {
                                 render()
                             }
                             .setNegativeButton(android.R.string.cancel, null)
-                            .show()
+                            .showChoice()
                     }
                     val labels = resources.getStringArray(R.array.wrapped_line_choices)
                     val selected = settingsStore.wrappedLines.ordinal
@@ -440,7 +455,7 @@ class SettingsActivity : AppCompatActivity() {
                                 render()
                             }
                             .setNegativeButton(android.R.string.cancel, null)
-                            .show()
+                            .showChoice()
                     }
                 }
                 note(R.string.swipe_tip)
@@ -457,7 +472,7 @@ class SettingsActivity : AppCompatActivity() {
                             .setTitle("Clear history (${history.getRecentFiles().size})?")
                             .setMessage("Remove recent files and positions. Source files, open tabs and private drafts are unaffected.")
                             .setPositiveButton("Clear") { _, _ -> history.clear() }
-                            .setNegativeButton("Cancel", null).show()
+                            .setNegativeButton("Cancel", null).showChoice()
                     }
                 }
                 group(R.string.new_documents) {
@@ -845,6 +860,7 @@ class SettingsActivity : AppCompatActivity() {
         content.findViewById<View>(R.id.btnApplyEncoding).visibility = View.GONE
         content.findViewById<TextView>(R.id.tvEncodingHelper).setText(R.string.new_documents)
         for ((name, row, check) in encodingOptions) {
+            content.findViewById<View>(row).isSelected = name == settingsStore.defaultEncoding
             content.findViewById<View>(check).visibility =
                 if (name == settingsStore.defaultEncoding) View.VISIBLE else View.GONE
             content.findViewById<View>(row).setOnClickListener {
@@ -859,9 +875,13 @@ class SettingsActivity : AppCompatActivity() {
     private fun chooseDefaultEnding() {
         val content = layoutInflater.inflate(R.layout.sheet_line_ending, null)
         val popup = android.widget.PopupWindow(content, dp(252), android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        endingPopup?.dismiss()
+        endingPopup = popup
+        popup.setOnDismissListener { if (endingPopup === popup) endingPopup = null }
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         popup.isOutsideTouchable = true
         for ((name, row, check) in endingOptions) {
+            content.findViewById<View>(row).isSelected = name == settingsStore.defaultLineEnding
             content.findViewById<View>(check).visibility =
                 if (name == settingsStore.defaultLineEnding) View.VISIBLE else View.GONE
             content.findViewById<View>(row).setOnClickListener {
@@ -885,7 +905,7 @@ class SettingsActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showChoice()
     }
 
     private fun showThemeDialog() {
@@ -947,6 +967,6 @@ class SettingsActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showChoice()
     }
 }

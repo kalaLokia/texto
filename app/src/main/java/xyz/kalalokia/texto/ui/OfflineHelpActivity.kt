@@ -56,7 +56,10 @@ class OfflineHelpActivity : AppCompatActivity() {
 
     private val store by lazy { SettingsStore(this) }
     private val palette by lazy { EditorTheme.resolve(this, store.theme, store.systemDarkAmoled) }
-    private val launcher by lazy { resources.openRawResource(R.raw.texto_launcher).bufferedReader().use { it.readText() } }
+    private val launcher by lazy {
+        resources.openRawResource(R.raw.texto_launcher).bufferedReader().use { it.readText() }
+            .replace("xyz.kalalokia.texto/.ui.MainActivity", android.content.ComponentName(this, MainActivity::class.java).flattenToShortString())
+    }
     private lateinit var body: LinearLayout
     private lateinit var scroll: ScrollView
     private var preview: BottomSheetDialog? = null

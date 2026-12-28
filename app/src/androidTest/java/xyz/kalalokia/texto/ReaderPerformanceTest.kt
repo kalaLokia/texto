@@ -17,7 +17,7 @@ import org.junit.Test
 import xyz.kalalokia.texto.data.DraftStore
 import xyz.kalalokia.texto.ui.MainActivity
 
-/** Opt in with -e readerPerf article|diagram|cycles, one process per invocation. */
+/** Opt in with -e readerPerf article|diagram|cycles|longWords, one process per invocation. */
 class ReaderPerformanceTest {
     // Synthetic stand-in matching the gallery's documented line and match counts.
     private val orchid = listOf(
@@ -115,11 +115,42 @@ class ReaderPerformanceTest {
         }
     }
 
+    // Keep the slow legacy WebView workload separate from the ordinary article.
+    private fun longWords() {
+        val source = ("a".repeat(1023) + "\n").repeat(5120)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitFileTasks()
+            var started = 0L
+            scenario.onActivity { a ->
+                a.tabManager.createNewTab("long.md", source)
+                a.openMarkdownReader()
+                a.closeMarkdownReader()
+                started = SystemClock.elapsedRealtime()
+                a.openMarkdownReader()
+            }
+            var ready = false
+            while (!ready && SystemClock.elapsedRealtime() - started < 60000) {
+                SystemClock.sleep(20)
+                scenario.onActivity { a ->
+                    ready = (a.readerWebView?.contentHeight ?: 0) > 1000 &&
+                        a.findViewById<android.view.View>(R.id.btnReaderFind).isEnabled
+                }
+            }
+            assertTrue("Long paragraph did not finish", ready)
+            report("longWordsReadyMs=${SystemClock.elapsedRealtime() - started}")
+            scenario.onActivity { a ->
+                a.closeMarkdownReader()
+                assertEquals(source, a.editorView.document!!.getTextSlice(0, source.length))
+            }
+        }
+    }
+
     @Test fun reader() {
         val mode = InstrumentationRegistry.getArguments().getString("readerPerf")
-        assumeTrue(mode in listOf("article", "diagram", "cycles"))
+        assumeTrue(mode in listOf("article", "diagram", "cycles", "longWords"))
         diagrams = mode != "article"
         DraftStore(instrumentation.targetContext).clearAllDrafts()
+        if (mode == "longWords") return longWords()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
             val loaded = File("/proc/self/maps").useLines { lines ->

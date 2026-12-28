@@ -119,7 +119,7 @@ internal class SearchResults(
         val wasExpanded = expanded
         workspace.mode = mode
         resize.setImageResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up)
-        resize.contentDescription = if (expanded) "Shrink results" else "Expand results"
+        resize.contentDescription = activity.getString(if (expanded) R.string.shrink_results else R.string.expand_results)
         if (wasExpanded != expanded) adapter.notifyItemRangeChanged(0, rows.size)
         updateToggle()
         if (mode != Mode.COMPACT && pendingRow >= 0) reveal(pendingRow)

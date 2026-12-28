@@ -30,15 +30,18 @@ class CanvasCuesTest {
     }
 
     @Test fun automaticBandsFollowPhysicalLinesAndArrowsPreserveWidth() {
-        val text = "header\n\"" + "x,".repeat(50) + "\nnext\""
-        DocumentWrapper.fromText(text).use { doc ->
-            instrumentation.runOnMainSync {
-                val view = EditorView(context)
-                view.layout(0, 0, 720, 1600)
+        instrumentation.runOnMainSync {
+            val view = EditorView(context)
+            view.layout(0, 0, 720, 1600)
+            // At least four middle rows reach Automatic's 2:1 threshold at any density.
+            val columns = kotlin.math.ceil(view.width / view.charWidth).toInt()
+            val text = "header\n\"" + "x,".repeat(columns * 2) + "\nnext\""
+            DocumentWrapper.fromText(text).use { doc ->
                 view.document = doc
                 view.highlightCurrentLine = false
                 view.wordWrap = true
                 val layout = view.wrapLayout!!
+                assertTrue(layout.lineRowCounts[1] >= 4)
                 val plain = view.snapshot()
                 view.csvFile = true
                 val bands = view.snapshot()

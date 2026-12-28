@@ -102,6 +102,7 @@
                 android:id="@+id/checkEncUtf8"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_check"
                 app:tint="@color/accent"
                 android:visibility="gone" />
@@ -136,6 +137,7 @@
                 android:id="@+id/checkEncUtf16Le"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_check"
                 app:tint="@color/accent"
                 android:visibility="gone" />
@@ -170,6 +172,7 @@
                 android:id="@+id/checkEncUtf16Be"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_check"
                 app:tint="@color/accent"
                 android:visibility="gone" />
@@ -204,6 +207,7 @@
                 android:id="@+id/checkEncLatin1"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_check"
                 app:tint="@color/accent"
                 android:visibility="gone" />

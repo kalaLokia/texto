@@ -4,6 +4,12 @@ Run commands from the repository root after installing the [build prerequisites]
 
 See the [Phase 10 release report](phase-10-verification.md) for the tested devices, baseline comparison and open release checks.
 
+## Phone testing
+
+Use the [isolated build and device checklist](physical-device-testing.md) for physical runs.
+Keep the instrumentation commands below on disposable emulators. See the
+[device preparation report](device-readiness.md) for the candidate and known gaps.
+
 ## Routine checks
 
 ```sh

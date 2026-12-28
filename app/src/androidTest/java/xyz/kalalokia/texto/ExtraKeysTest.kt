@@ -424,7 +424,16 @@ class ExtraKeysTest {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to android.content.res.Configuration.ORIENTATION_PORTRAIT
         )) {
             onActivity { it.requestedOrientation = request }
-            until { it.resources.configuration.orientation == orientation }
+            until { it.resources.configuration.orientation == orientation && it.hasWindowFocus() }
+            // Restoring the IME during rotation can scroll the caret into view.
+            // Measure only the viewport change caused by opening and closing the sheet.
+            onActivity { it.editorView.hideKeyboard() }
+            until { a ->
+                val root = a.window.decorView
+                val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+                androidx.core.view.ViewCompat.getRootWindowInsets(root)?.isVisible(ime) == false &&
+                    !root.isLayoutRequested && !a.editorView.isLayoutRequested
+            }
             instrumentation.waitForIdleSync()
             var y = 0f
             onActivity { a ->

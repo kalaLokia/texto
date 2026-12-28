@@ -318,7 +318,7 @@ internal class TabPage(
         AlertDialog.Builder(host).setTitle("Cannot open ${item.title}")
             .setPositiveButton("Locate file") { _, _ -> picker() }
             .setNeutralButton("Remove from Recents") { _, _ -> remove(item) }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).create().also(host::showPrompt)
         return true
     }
 
@@ -448,6 +448,6 @@ internal class TabPage(
             .setNegativeButton("Cancel", null)
             .apply {
                 if (saved.isNotEmpty()) setNeutralButton("Close saved tabs only (${saved.size})") { _, _ -> run(saved, true) }
-            }.show()
+            }.create().also(host::showPrompt)
     }
 }

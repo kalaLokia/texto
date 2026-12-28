@@ -33,6 +33,14 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // Use production optimizations with a separate sandbox and a local test key.
+        create("device") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".device"
+            versionNameSuffix = "-device"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
         debug {
             isMinifyEnabled = false
         }
@@ -67,11 +75,11 @@ android {
 }
 
 val cargoNdkBuild = tasks.register("cargoNdkBuild") {
-    description = "Build the native libraries for both Android build types"
+    description = "Build the native libraries for all Android build types"
 }
 
-for (variant in listOf("debug", "release")) {
-    val optimized = variant == "release" || providers.gradleProperty("optimizedRust").orNull == "true"
+for (variant in listOf("debug", "release", "device")) {
+    val optimized = variant != "debug" || providers.gradleProperty("optimizedRust").orNull == "true"
     val profile = if (optimized) "release" else "debug"
     val output = layout.buildDirectory.dir("generated/rust/$variant/jniLibs")
     val core = file("../core-rs")

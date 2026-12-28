@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import xyz.kalalokia.texto.R
@@ -18,7 +19,7 @@ internal class EdgeNavigation(private val view: EditorView) {
     private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 13f * view.resources.displayMetrics.scaledDensity
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, view.resources.displayMetrics)
     }
     var left = false
         private set

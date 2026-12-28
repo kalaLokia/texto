@@ -119,6 +119,41 @@ class ProviderIoTest {
         } finally { file.delete() }
     }
 
+    @Test fun largeDownloadsWaitForMetadataAndCheckTheLastPartialBlock() {
+        val downloads = Uri.parse("content://com.android.providers.downloads.documents/document/15")
+        val file = File.createTempFile("large-download", ".log", base.cacheDir)
+        val text = "0123456789".repeat(100000) + "end"
+        try {
+            for (competing in listOf(false, true)) {
+                file.writeText("old")
+                var queries = 0
+                val ctx = contextWith(metadata = {
+                    queries++
+                    val stale = queries <= 5
+                    MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_SIZE,
+                        Document.COLUMN_LAST_MODIFIED)).apply {
+                        addRow(arrayOf("15", if (stale) 3L else file.length(), if (stale) 1L else 2L))
+                    }
+                }, writable = { true }) { mode ->
+                    if (competing && mode == "r") file.writeText(text.dropLast(1) + "!")
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+                }
+                DocumentWrapper.fromText(text).use { doc ->
+                    try {
+                        val version = DocumentFiles.saveTracked(ctx, downloads, doc, false, null, emptySet(), null)
+                        assertFalse(competing)
+                        assertEquals(text.length.toLong(), version?.size)
+                        DocumentFiles.saveTracked(ctx, downloads, doc, true, version, emptySet(), null)
+                    } catch (failure: IOException) {
+                        if (!competing) throw failure
+                        assertEquals("File changed during save", failure.message)
+                    }
+                }
+                assertEquals(if (competing) text.dropLast(1) + "!" else text, file.readText())
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun emptyMetadataBeforeAndAfterReadableStreamIsUnknown() {
         var queries = 0
         val ctx = contextWith(metadata = {

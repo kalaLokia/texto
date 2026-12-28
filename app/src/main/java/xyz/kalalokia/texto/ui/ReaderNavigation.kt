@@ -9,6 +9,7 @@ import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
 import android.widget.*
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import org.json.JSONArray
@@ -64,7 +65,7 @@ internal class ReaderNavigation(
         restoreScripts?.invoke()
         restoreScripts = null
         if (active.parent === dock) {
-            ViewCompat.getWindowInsetsController(active)?.hide(WindowInsetsCompat.Type.ime())
+            WindowCompat.getInsetsController(activity.window, active).hide(WindowInsetsCompat.Type.ime())
             page?.setFindListener(null)
             page?.clearMatches()
         }
