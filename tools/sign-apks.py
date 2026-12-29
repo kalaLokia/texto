@@ -16,6 +16,8 @@ TOOLS = SDK / "build-tools/37.0.0"
 KEYSTORE = Path.home() / ".android/keystores/texto-release.jks"
 ALIAS = "texto-release"
 CERT = "dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7"
+# Keep the unsigned ZIP layout reproducible when copying the signature.
+SIGN_OPTIONS = ("--alignment-preserved", "true", "--v4-signing-enabled", "false")
 ABIS = {"arm64-v8a", "x86_64"}
 
 
@@ -44,7 +46,7 @@ def sign_apk(source, target, password):
     signer = TOOLS / "apksigner"
     subprocess.run([
         signer, "sign", "--ks", KEYSTORE, "--ks-key-alias", ALIAS,
-        "--ks-pass", "stdin", "--key-pass", "stdin", "--v4-signing-enabled", "false",
+        "--ks-pass", "stdin", "--key-pass", "stdin", *SIGN_OPTIONS,
         "--out", target, source,
     ], input=(password + b"\n") * 2, check=True)
     report = output(signer, "verify", "--verbose", "--print-certs", target)
@@ -99,6 +101,8 @@ def main():
         for source in sources:
             target = release / source.name.replace("app-", f"texto-{version}-").replace("-unsigned", "")
             sign_apk(source, target, password)
+            if check_apk(target, variant, revision) != (code, version):
+                raise SystemExit(f"Unexpected signed version in {target.name}")
             checksums.append(f"{hashlib.sha256(target.read_bytes()).hexdigest()}  {target.name}\n")
         (release / "SHA256SUMS").write_text("".join(checksums))
         release.rename(destination)

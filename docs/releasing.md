@@ -57,6 +57,24 @@ Signing and publication require separate approval. Keep keys and passwords outsi
 
 Test a clean install and an in-place upgrade on a disposable device. Check drafts, source bytes, tab order, settings and persisted file access before saving. Stop on any mismatch. Archive signed APKs, notes and checksums before cleaning the build. Keep the R8 mapping private and verify both archives independently.
 
+### Verify signature copying
+
+Use Build Tools 37.0.0 with `--alignment-preserved true` when signing the pre-aligned APK. The default signing step can rewrite ZIP padding. Both signing scripts preserve alignment. Check the signed file again before archiving.
+
+For each variant, set `SIGNED_APK` to the verified candidate and `REBUILT_APK` to the matching independent unsigned build of the same revision. With apksigcopier 1.1.1 and the SDK tools on PATH, run these checks in a shell that stops on failure.
+
+```sh
+set -e
+check_dir=$(mktemp -d)
+zipalign -c -P 16 4 "$REBUILT_APK"
+apksigcopier copy "$SIGNED_APK" "$REBUILT_APK" "$check_dir/replay.apk"
+cmp "$SIGNED_APK" "$check_dir/replay.apk"
+apksigner verify --verbose --print-certs "$check_dir/replay.apk"
+zipalign -c -P 16 4 "$check_dir/replay.apk"
+```
+
+Stop on any discrepancy. Keep the original signed file unchanged. Repeat with an independent Linux build before claiming reproducibility across environments.
+
 ## Worldwide distribution
 
 The intended audience is worldwide. Confirm control of `xyz.kalalokia.texto` and the production certificate in the appropriate developer console before announcing availability. Check every channel for prior version codes, including private builds. Codes 1 and 2 are already used.

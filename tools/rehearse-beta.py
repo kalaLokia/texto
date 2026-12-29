@@ -39,7 +39,7 @@ def sign(folder, name):
     ], env=env, check=True)
     subprocess.run([
         tools / "apksigner", "sign", "--ks", key, "--ks-pass", "env:REHEARSAL_PASSWORD",
-        "--v4-signing-enabled", "false", "--out", signed, apk,
+        *release["SIGN_OPTIONS"], "--out", signed, apk,
     ], env=env, check=True)
     certificate = subprocess.check_output([
         "keytool", "-exportcert", "-keystore", key, "-alias", "temporary",
