@@ -7,12 +7,13 @@ source and history, build and packaging, release regression checks, and the
 decisions required before distribution. The audit used local data and made no
 remote changes.
 
-**Release sign-off is pending.** Unsigned APKs are available for local review.
-Private APK distribution is planned first. The dedicated Texto signing key
-passed local backup recovery. Production APK signing, install and upgrade
-verification, future Play device transfer and remaining device coverage are open.
+**Private distribution approval is pending.** The dedicated Texto signing key
+passed local backup recovery. The [signed APKs and Pixel 9a upgrade](#signed-apks-and-pixel-9a-upgrade)
+passed verification on 29 December 2026. The final private APK is
+`xyz.kalalokia.texto 1.0.0 (2)`. Earlier unsigned results below describe
+the original candidate.
 
-## Candidate and evidence
+## Original candidate and evidence
 
 - Application ID `xyz.kalalokia.texto`, version `1.0.0 (1)`, minimum API 26,
   compile and target API 35. Release uses R8, resource shrinking and optimized
@@ -256,8 +257,7 @@ End-to-end Google transfer remains unverified.
   update from `160dc2a` to the P7.1 candidate restored the exact published
   dirty draft, retained its settings and Recents, and preserved the
   all-files grant and source bytes. This exercised shared debug signing
-  and the same application ID. Production install and upgrade checks
-  still depend on choosing a release signing identity.
+  and the same application ID. See the separate production upgrade below.
 - **Artifacts.** All three unsigned APKs identified as
   `xyz.kalalokia.texto` version `1.0.0 (1)` and passed 16 KiB ZIP alignment.
   The ARM64 and x86_64 splits each contain their expected ABI, and the
@@ -403,7 +403,7 @@ same-length competing writes both before and between the pre-write checks.
 #### Unsigned release artifacts with the Drive fix
 
 The local rebuild used the standard APK and bundle commands in separate
-offline Gradle invocations. The candidate is still
+offline Gradle invocations. The unsigned candidate was
 `xyz.kalalokia.texto 1.0.0 (1)`, with minimum API 26 and target API 35.
 Release lint reported 0 errors and 52 warnings. Offline notices passed.
 
@@ -448,23 +448,70 @@ After all three signatures match the pinned certificate, archive
 running Gradle clean. Keep the R8 mapping private. The script refuses to
 overwrite an existing release directory.
 
+### Signed APKs and Pixel 9a upgrade
+
+On 29 December 2026 both APK sets came from commit
+`46bdb36ae8b1fe453b2aee2d6b8484d4cff199a5`. All six passed package,
+version, ABI, embedded revision, 16 KiB ZIP alignment, checksum and v2/v3
+signature verification. The production certificate SHA-256 was
+`dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7`.
+Each private output directory contains its own `SHA256SUMS` and R8
+`mapping.txt`. Both mappings had SHA-256
+`f8f816cf3e4bd40c11d85651b3274fe33e7f61dbf83f24093f702b2e48db2fcc`.
+
+| Version (code) | APK | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| 1.0.0-rc1 (1) | arm64-v8a | 5,557,185 | `b968b1501e86e4fd362ca7721f2b956b315df5e7f18208bd3fb5deb4a53ed35e` |
+| 1.0.0-rc1 (1) | x86_64 | 5,774,270 | `cb504547787ad4415c523b2679abb4319d51f98a74a6d66c41adccd783d026b4` |
+| 1.0.0-rc1 (1) | universal | 8,395,787 | `38c8c68c7ac690dbf3bf2a5586408e02cd620449830003d2fe76014aefe8423f` |
+| 1.0.0 (2) | arm64-v8a | 5,557,185 | `906e431111ddef2618600eeb8914f8a40ed991f4529a2282c07170e1d67ef08d` |
+| 1.0.0 (2) | x86_64 | 5,774,270 | `e83d087bec442d2dd591e6a2ad1a0d973f96d65e8769c1dc5d09468d3c625465` |
+| 1.0.0 (2) | universal | 8,395,787 | `6e155330ccc3426414aca87dd8794ad848b807718b170c9428ff758ef6fd88ca` |
+
+#### Private Space installation and data retention
+
+The previous installation used the Android debug certificate. With explicit
+approval it was uninstalled across personal, work and private profiles.
+The production ARM64 baseline was installed fresh only in Private Space
+on the Pixel 9a (API 37). The retention checks start at that baseline.
+
+- An edited synthetic draft survived a baseline cold restart. The test
+  enabled Show whitespace and opened a synthetic local file through the picker.
+- The in-place update from code 1 to 2 preserved the first install time,
+  data directories and signing certificate. The installed APK matched the
+  final ARM64 SHA-256. Personal and work profiles showed Texto as uninstalled.
+- The exact draft text, unsaved marker, cursor at line 1 column 6, three tabs,
+  active file, Recents entry, preference and persisted read/write URI grant
+  survived. The source retained its original contents. Show whitespace was
+  returned to its initial setting. No Texto crash or ANR appeared in the
+  event log during the test.
+
+#### Same file through two Android providers
+
+Both Private Space picker routes granted persisted read/write access
+(`0x3`). The document flags differed for the same 24-byte synthetic file.
+
+| Picker route | Provider | Flags | Observed behavior |
+| --- | --- | ---: | --- |
+| Recent | Media Documents | 65540 | Read-only before and after upgrade, Save a copy available |
+| Device storage → Download | External Storage Documents | 65862 | Editable on the final build, in-place Save succeeded |
+
+Only the second provider set `FLAG_SUPPORTS_WRITE` (`0x2`). Texto correctly
+honored the provider capability in addition to the URI grant. Editing left
+the source intact until explicit Save. Reading the source confirmed the
+saved change. A second explicit Save restored the original 24 bytes, verified
+byte for byte. The additional tab was closed. No app change was needed.
+
 ### Deferred release decisions and environment checks
 
-1. Prepare the private APK baseline and upgrade candidate.
-   Confirm the application ID and next version code against
-   the intended channel and any previously installed build.
+1. Archive the signed APKs, checksums and private mappings before Gradle clean.
 2. Verify end-to-end Google device transfer in a future Play test. Review the
    private repository link with the intended user permissions.
 3. Verify runtime behavior on x86_64 when a separate host is available.
    The additional spoken Find
    check was deferred. Use the [verification guide](verification.md) and
    [physical device checklist](physical-device-testing.md).
-4. Use the approved production signing identity. Verify signatures, install
-   and upgrade with preserved drafts, and check that APKs match the intended
-   application ID, version, ABIs and certificate. Record the exact source
-   commit, checksums, artifact sizes, R8 mapping and evidence. Keep signing
-   material outside the repository.
-5. Review release notes and approve distribution explicitly. The candidate
+4. Review release notes and approve distribution explicitly. The candidate
    includes tablet-aware searchable Settings and offline Help, tab management
    and bookmarks, Find and Replace previews, optional smart typing and
    customizable keys, offline Markdown and Mermaid, and draft recovery with
