@@ -1,0 +1,14 @@
+Write a note, inspect a log or read Markdown on your phone. Texto works offline and keeps common controls within thumb reach.
+
+Files opened from another app start in View mode. Switch to Edit when you want to make changes. Only an explicit save updates the source. Private recovery drafts can restore your last stored edits after an interruption.
+
+• Switch between tabs and return to your reading position.
+• Jump to a line, bookmark a passage or search within a selection.
+• Preview replacements and undo Replace All in one step.
+• Customize extra keys, indentation, word wrap and themes.
+• Preserve mixed line endings and work with UTF-8, UTF-16 and Windows-1252.
+• Read Markdown up to 5 MiB with headings, code blocks and offline Mermaid diagrams.
+
+Requires Android 8.0 or later on ARM64 or x86-64. Files from cloud providers may need a network connection through the provider.
+
+On Android 8 with older WebView versions, large Markdown files with very long words can open slowly in Reader.

@@ -4,6 +4,12 @@ Texto is an offline plain-text editor for Android. Use it to jot down a note, se
 
 **Android 8.0 or later · ARM64 or x86-64.** No public download is available yet. To build Texto from source, follow the [build guide](docs/building.md).
 
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="31%" alt="Finding warnings in a weather log">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="31%" alt="Editing a weekend checklist with the keyboard open">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="31%" alt="Reading a Markdown route diagram offline">
+</p>
+
 ## Open and edit files
 
 Files opened from a file manager, the share sheet or the `texto` terminal command start in **View** mode. Tap the mode icon to edit a writable file. If you see a lock, tap it for details and help saving a copy.
