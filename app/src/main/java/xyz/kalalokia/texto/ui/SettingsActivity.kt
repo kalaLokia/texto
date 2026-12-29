@@ -662,13 +662,8 @@ class SettingsActivity : AppCompatActivity() {
         val info = packageManager.getPackageInfo(packageName, 0)
         val build = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
         content.addView(ImageView(this).apply {
+            id = R.id.aboutIcon
             setImageDrawable(applicationInfo.loadIcon(packageManager))
-            setColorFilter(0xFF30204A.toInt())
-            setPadding(dp(15), dp(15), dp(15), dp(15))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFFCFBAFF.toInt())
-            }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(80), dp(80)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -678,6 +673,10 @@ class SettingsActivity : AppCompatActivity() {
             textSize = 24f
             gravity = Gravity.CENTER
             setTextColor(palette.textPrimary)
+        }
+        note(R.string.release_codename).apply {
+            id = R.id.aboutCodename
+            gravity = Gravity.CENTER
         }
         note(R.string.version_build, info.versionName.orEmpty(), build).apply {
             id = R.id.aboutVersion

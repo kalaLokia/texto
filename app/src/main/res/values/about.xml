@@ -1,4 +1,7 @@
 <resources>
+    <item type="id" name="aboutIcon"/>
+    <item type="id" name="aboutCodename"/>
+    <string name="release_codename" translatable="false">Aspen</string>
     <string name="about_beta">Beta</string>
     <string name="about_summary_text">Write notes, edit code and read Markdown, from quick drafts to large files.</string>
     <string name="about_recovery">Texto keeps private recovery drafts. Your original file changes only when you save.</string>
