@@ -17,6 +17,11 @@ build/
 .gradle/
 gradle/gradle-daemon-jvm.properties
 local.properties
+*.jks
+*.keystore
+*.p12
+texto-release-password.txt
+texto-release.tar*
 *.apk
 *.aab
 *.ap_

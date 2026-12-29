@@ -8,8 +8,9 @@ decisions required before distribution. The audit used local data and made no
 remote changes.
 
 **Release sign-off is pending.** Unsigned APKs are available for local review.
-The distribution channel, production signing, future Play device transfer
-and remaining device coverage are still open.
+Private APK distribution is planned first. The dedicated Texto signing key
+passed local backup recovery. Production APK signing, install and upgrade
+verification, future Play device transfer and remaining device coverage are open.
 
 ## Candidate and evidence
 
@@ -423,10 +424,33 @@ The three APKs remain within the 5% Phase 0 size budget.
 Forced rebuilds of both packaging modes reproduced all four hashes
 byte for byte on the same machine and toolchain.
 
+### Private APK signing on macOS
+
+Build the unsigned APKs with `./gradlew --offline :app:assembleRelease`.
+Run `python3 tools/sign-apks.py` to check the package, versions, ABIs,
+alignment and embedded Git revision without accessing Keychain.
+The default is 1.0.0 (2). For the private upgrade baseline 1.0.0-rc1 (1),
+add `-PupgradeBaseline=true` to Gradle and `--baseline` to the checker.
+Both builds use the same code, so the test covers package replacement
+and data retention. Update the expected versions in the checker when
+changing the release versions in Gradle.
+
+For an approved upgrade test, run `python3 tools/sign-apks.py --sign --baseline`
+first, then `python3 tools/sign-apks.py --sign` for the final APKs from a
+clean checkout with SDK Build Tools 37.0.0 and cached build dependencies.
+It runs the offline release build and uses the `texto-release` alias in
+`~/.android/keystores/texto-release.jks`. The login Keychain item uses
+service `xyz.kalalokia.texto.release` and the alias as its account.
+Keep the recovery password separately from the encrypted backup.
+
+After all three signatures match the pinned certificate, archive
+`app/build/outputs/private-apks/<versionCode>-<commit>/` privately before
+running Gradle clean. Keep the R8 mapping private. The script refuses to
+overwrite an existing release directory.
+
 ### Deferred release decisions and environment checks
 
-1. Decide whether to distribute signed APKs or require an Android App Bundle.
-   For a bundle, validate installable APKs after authorizing signing.
+1. Prepare the private APK baseline and upgrade candidate.
    Confirm the application ID and next version code against
    the intended channel and any previously installed build.
 2. Verify end-to-end Google device transfer in a future Play test. Review the

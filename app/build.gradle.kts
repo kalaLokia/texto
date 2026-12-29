@@ -7,6 +7,7 @@ plugins {
 }
 
 val bundleBuild = providers.gradleProperty("bundleBuild").orNull == "true"
+val upgradeBaseline = providers.gradleProperty("upgradeBaseline").orNull == "true"
 if (bundleBuild) {
     // Keep the single-output resource pipeline separate from split APK intermediates.
     layout.buildDirectory.set(layout.projectDirectory.dir("build/bundle"))
@@ -21,8 +22,8 @@ android {
         applicationId = "xyz.kalalokia.texto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = if (upgradeBaseline) 1 else 2
+        versionName = if (upgradeBaseline) "1.0.0-rc1" else "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
