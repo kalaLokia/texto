@@ -27,6 +27,21 @@ python3 tools/compare-releases.py "$FIRST_APK" "$SECOND_APK"
 
 Check the manifest and version with `aapt2 dump badging`. Reject debuggable builds and device-test IDs. Verify each APK with `zipalign -c -P 16 4 "$APK"`. Compare each packaged library to its stripped release output and each generated JNI library to the matching Cargo target and profile. Check exported JNI symbols with `llvm-nm -D` and LOAD alignment with `llvm-readelf -lW`. Keep both R8 mappings private. Investigate any byte difference before signing.
 
+## Rehearse beta packaging
+
+Use Android Build Tools 37.0.0 for signing and verification alongside the build prerequisites. From a clean checkout, run the tests and release build first. Supply the full reviewed commit and unsigned universal SHA-256 from a separate build. Never derive the expected digest from the APK under test.
+
+```sh
+python3 tools/sign-apks.py
+python3 tools/rehearse-beta.py "$REVIEWED_COMMIT" "$REVIEWED_SHA256"
+```
+
+The rehearsal uses temporary keys and removes the test ZIP on exit. It checks the universal APK, embedded revision, signing certificate, alignment, notes and checksum. It exercises bad beta tags, reused codes and tags, failed tests, changed digests and a different signer. The version history and test failures are simulated. Real publication requires an independently trusted signed release manifest and a live release inventory.
+
+The [manual workflow](../.github/workflows/rehearse.yml) runs only on `main` at the supplied revision. It requests read access to repository contents, disables persisted checkout credentials and has no upload or release step. Keep Actions disabled until separately approved. A skipped job provides no verification. Require successful checks and a verified package message for the reviewed revision and digest.
+
+If any check fails, stop. Keep existing tags untouched. Compare tool versions, source revision and unsigned APK bytes, then repeat from a fresh checkout. Obtain a new review for changed inputs.
+
 ## Install or update a GitHub APK
 
 Use this procedure when a signed release is available. Select a single APK for Android 8 or later. The universal APK includes ARM64 and x86-64. Check the release notes for version, build number, known issues and update compatibility.
