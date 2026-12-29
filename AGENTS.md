@@ -1,6 +1,6 @@
 # Working on Texto
 
-Texto is a lightweight, offline Android plain-text viewer and editor. A quick note and a 100 MB log should both feel natural on a phone. Start with [README.md](README.md) for features, the threading diagram and build prerequisites. Use [the verification guide](docs/verification.md) for regression checks and performance comparisons. Check current source before relying on historical measurements.
+Texto is a lightweight, offline Android plain-text viewer and editor. A quick note and a 100 MB log should both feel natural on a phone. Start with [README.md](README.md) for features. See the [threading diagram](docs/architecture.md#threading-model) and [build prerequisites](docs/building.md#prerequisites). Use [the verification guide](docs/verification.md) for regression checks and performance comparisons. Check current source before relying on historical measurements.
 
 ## Product decisions
 
@@ -33,7 +33,7 @@ Kotlin paths below are relative to `app/src/main/java/xyz/kalalokia/texto/`. Rus
 
 ## Development workflow
 
-1. Inspect `git status -sb` and the current diff. Use a separate topic branch for implementation. Preserve unrelated work.
+1. Inspect `git status -sb` and the current diff. For implementation, reuse the active topic branch for related work across steps and phases. If starting on `main`, create one topic branch. A single agent should use focused commits for small changes. Subagents implementing independent features in parallel may use separate branches. Preserve unrelated work.
 2. Run focused tests for the changed layer, then the relevant suites in the [verification guide](docs/verification.md). Before Android work, check the toolchain and disposable emulator. Instrumentation clears private drafts. Never target personal data.
 3. For UI changes, exercise the actual interaction on the emulator, including keyboard open and closed. For native or performance changes, check the packaged Rust profile. Keep generated binaries out of Git.
-4. Report what changed, tests run and remaining risks. Commit only with explicit approval. Allow time for GPG pinentry, keep signing enabled and verify the resulting signature. Merge and push each require explicit instructions.
+4. Report what changed, tests run and remaining risks. Commit only with explicit approval. Allow time for GPG pinentry, keep signing enabled and verify the resulting signature. Merge and push each require explicit instructions. Use `git merge --ff-only` on `main` after approval. If histories diverge, stop and review before integrating.
