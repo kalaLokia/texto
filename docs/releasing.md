@@ -1,5 +1,7 @@
 # Release checks
 
+GitHub Actions is the planned build, signing and publication path for official APKs. Local builds support development and testing. Reserve local Docker builds for toolchain changes or troubleshooting. The current workflow rehearses packaging only.
+
 Start with a clean checkout of the reviewed commit. Record the commit, application ID, version name, code and expected signing certificate. Use a fresh code higher than every previous build. Keep existing tags immutable.
 
 ## Build and verify
@@ -8,7 +10,20 @@ Follow the [build guide](building.md) and [regression checklist](verification.md
 
 Run `./gradlew --offline :app:assembleRelease` with dependencies cached. On macOS, `python3 tools/sign-apks.py` checks the unsigned APKs without signing. Check the expected version in the script against Gradle before each release. The baseline flags are for the historical private upgrade rehearsal only.
 
-## Compare two unsigned builds
+## Rehearse on GitHub Actions
+
+After approval to enable and run Actions, dispatch the [manual workflow](../.github/workflows/rehearse.yml) twice on protected `main`. Both runs need the same full lowercase commit SHA. The workflow requests read access to contents, disables persisted checkout credentials and has no upload or release step. A skipped job provides no evidence.
+
+1. Choose `unsigned` and leave the digest blank. Review the successful checks, run URL, commit and universal APK SHA-256 in the job summary. No signing happens in this mode.
+2. Start a new dispatch in `verify` mode with the reviewed digest from step 1. The fresh runner rebuilds and checks the APK before using disposable keys. Require a successful run and the verified package message for the same revision and digest. Record both run URLs. Repeat from step 1 if the revision changes.
+
+Both runners share GitHub infrastructure. A match demonstrates repeatability there. Never substitute a local APK or checksum. Stop on any mismatch and investigate the build inputs.
+
+## Production safeguards
+
+Before provisioning credentials, test separate build, signing and publishing jobs with disposable keys. Require manual environment approval for both beta and stable signing. A trusted signed beta tag may initiate checks. Start stable candidates manually from protected main. Verify the signed manifest and exact hosted APK digest before signing. Keep candidate code out of the signing job and grant release write access only to the publisher. After publication, download the APK from GitHub Releases and verify its checksum, certificate, installation and recovery on a disposable emulator.
+
+## Optional local build comparison
 
 Use two clean Linux x86-64 environments with different checkout paths. Verify both revisions with `git rev-parse HEAD`. Match the [tool versions](building.md#prerequisites), Gradle wrapper checksum and dependency locks. Keep signing keys outside both environments. Run the Rust tests, Clippy, JVM tests and lint in the [verification guide](verification.md).
 
@@ -27,7 +42,7 @@ python3 tools/compare-releases.py "$FIRST_APK" "$SECOND_APK"
 
 Check the manifest and version with `aapt2 dump badging`. Reject debuggable builds and device-test IDs. Verify each APK with `zipalign -c -P 16 4 "$APK"`. Compare each packaged library to its stripped release output and each generated JNI library to the matching Cargo target and profile. Check exported JNI symbols with `llvm-nm -D` and LOAD alignment with `llvm-readelf -lW`. Keep both R8 mappings private. Investigate any byte difference before signing.
 
-## Rehearse beta packaging
+## Rehearse beta packaging locally
 
 Use Android Build Tools 37.0.0 for signing and verification alongside the build prerequisites. From a clean checkout, run the tests and release build first. Supply the full reviewed commit and unsigned universal SHA-256 from a separate build. Never derive the expected digest from the APK under test.
 
@@ -37,8 +52,6 @@ python3 tools/rehearse-beta.py "$REVIEWED_COMMIT" "$REVIEWED_SHA256"
 ```
 
 The rehearsal uses temporary keys and removes the test ZIP on exit. It checks the universal APK, embedded revision, signing certificate, alignment, notes and checksum. It exercises bad beta tags, reused codes and tags, failed tests, changed digests and a different signer. The version history and test failures are simulated. Real publication requires an independently trusted signed release manifest and a live release inventory.
-
-The [manual workflow](../.github/workflows/rehearse.yml) runs only on `main` at the supplied revision. It requests read access to repository contents, disables persisted checkout credentials and has no upload or release step. Keep Actions disabled until separately approved. A skipped job provides no verification. Require successful checks and a verified package message for the reviewed revision and digest.
 
 If any check fails, stop. Keep existing tags untouched. Compare tool versions, source revision and unsigned APK bytes, then repeat from a fresh checkout. Obtain a new review for changed inputs.
 

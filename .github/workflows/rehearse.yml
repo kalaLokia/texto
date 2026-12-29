@@ -2,13 +2,21 @@ name: Rehearse Android beta without publishing
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Record an unsigned digest or verify a previous run
+        type: choice
+        required: true
+        default: unsigned
+        options:
+          - unsigned
+          - verify
       revision:
         description: Reviewed full Git commit
         required: true
         type: string
       digest:
-        description: Reviewed unsigned universal APK SHA-256
-        required: true
+        description: First run's universal APK SHA-256 (verify only)
+        required: false
         type: string
 permissions:
   contents: read
@@ -18,10 +26,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      REHEARSAL_MODE: ${{ inputs.mode }}
       RUSTUP_TOOLCHAIN: 1.100.0
       REVIEWED_SHA: ${{ inputs.revision }}
       REVIEWED_DIGEST: ${{ inputs.digest }}
     steps:
+      - name: Check reviewed inputs before checkout
+        run: |
+          [[ "$GITHUB_SHA" == "$REVIEWED_SHA" && "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          case "$REHEARSAL_MODE" in
+            unsigned) [[ -z "$REVIEWED_DIGEST" ]] ;;
+            verify) [[ "$REVIEWED_DIGEST" =~ ^[0-9a-f]{64}$ ]] ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -39,5 +56,13 @@ jobs:
           cargo clippy --locked --manifest-path core-rs/Cargo.toml --all-targets -- -D warnings
           ./gradlew --no-watch-fs :app:assembleRelease :app:verifyNotices testDebugUnitTest lintDebug lintRelease
           python3 tools/sign-apks.py
+      - name: Record unsigned universal APK digest
+        if: inputs.mode == 'unsigned'
+        run: |
+          apk=app/build/outputs/apk/release/app-universal-release-unsigned.apk
+          checksum=$(sha256sum "$apk")
+          printf 'Unsigned build of `%s`\n\nUniversal APK SHA-256 `%s`\n' \
+            "$REVIEWED_SHA" "${checksum%% *}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Exercise disposable signing and packaging
+        if: inputs.mode == 'verify'
         run: python3 tools/rehearse-beta.py "$REVIEWED_SHA" "$REVIEWED_DIGEST"
