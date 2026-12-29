@@ -1,0 +1,43 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Rotate the two back sheets about the same center. -->
+    <group android:pivotX="24" android:pivotY="24" android:rotation="12">
+        <path
+            android:fillColor="#34149B"
+            android:pathData="M13,4 H35 Q40,4 40,9 V39 Q40,44 35,44 H13 Q8,44 8,39 V9 Q8,4 13,4 Z" />
+    </group>
+    <group android:pivotX="24" android:pivotY="24" android:rotation="-12">
+        <path
+            android:fillColor="#B69CFF"
+            android:pathData="M13,4 H35 Q40,4 40,9 V39 Q40,44 35,44 H13 Q8,44 8,39 V9 Q8,4 13,4 Z" />
+    </group>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M13,4 H35 Q40,4 40,9 V39 Q40,44 35,44 H13 Q8,44 8,39 V9 Q8,4 13,4 Z" />
+
+    <!-- Each row progresses from a pale dot to a solid text stroke. -->
+    <path
+        android:strokeColor="#C9AFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M13,17 h0.1 M15,24 h0.1 M13,31 h0.1" />
+    <path
+        android:strokeColor="#9973ED"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M18.5,17 h0.6 M20.5,24 h0.6 M18.5,31 h0.6" />
+    <path
+        android:strokeColor="#4019AD"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M24.5,17 H33 M26.5,24 H35 M24.5,31 H28.5" />
+    <path
+        android:strokeColor="#10AC7A"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M34,28 V34" />
+</vector>
