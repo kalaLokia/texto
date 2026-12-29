@@ -1,6 +1,6 @@
 # Release checks
 
-GitHub Actions is the planned build, signing and publication path for official APKs. Local builds support development and testing. Reserve local Docker builds for toolchain changes or troubleshooting. The current workflow rehearses packaging only.
+GitHub Actions is the planned build, signing and publication path for official APKs. Local builds support development and testing. Reserve local Docker builds for toolchain changes or troubleshooting. The manual rehearsal has no publication rights. The separate [Aspen workflow](../.github/workflows/aspen-beta.yml) is restricted to the first beta tag and requires protected environments.
 
 Start with a clean checkout of the reviewed commit. Record the commit, application ID, version name, code and expected signing certificate. Use a fresh code higher than every previous build. Keep existing tags immutable.
 
@@ -22,6 +22,55 @@ Both runners share GitHub infrastructure. A match demonstrates repeatability the
 ## Production safeguards
 
 Before provisioning credentials, test separate build, signing and publishing jobs with disposable keys. Require manual environment approval for both beta and stable signing. A trusted signed beta tag may initiate checks. Start stable candidates manually from protected main. Verify the signed manifest and exact hosted APK digest before signing. Keep candidate code out of the signing job and grant release write access only to the publisher. After publication, download the APK from GitHub Releases and verify its checksum, certificate, installation and recovery on a disposable emulator.
+
+### First beta setup
+
+This workflow is specific to `v1.0.1-beta.1` (build 3). It assumes only the frozen `v1.0.0` tag precedes it, no existing GitHub releases and no other channel using build 3. Confirm that inventory separately. Do not reuse this workflow for subsequent releases. Stable publication remains pending.
+
+1. Review and pin a signed commit containing the release tools and [release notes](../tools/release/aspen.md) before integrating the workflow in a later commit. Set repository variable `RELEASE_TOOLS_SHA` to that earlier full SHA. Review all differences between those tools and the final candidate. Keep the release key out of build jobs. Only the pinned tooling checkout may run in jobs with secrets.
+2. Protect main, workflow changes and release tags first. Verify the owner is the only authorized tag creator and updates and deletion are blocked. Configure `aspen-beta-sign` and `aspen-beta-publish` for the exact tag only. Require a manual reviewer in both, disable administrator bypass and explicitly allow self-review if operating alone. Check for other workflows that can request these environments. A workflow naming a missing environment can create one without protections. Never rely on the name alone.
+3. Before provisioning real credentials, test approval, rejection, unauthorized refs, stale inputs and expired approvals in an isolated rehearsal repository using disposable secrets and synthetic artifacts. The offline tests cannot verify GitHub enforcement. For local testing, build the unsigned APK at HEAD and run `python3 -B -m unittest discover -s tools/release -v` with GnuPG, Git, JDK and Build Tools 37.0.0 available. The tests use temporary keys and a simulated publisher.
+4. Only after approval, store the base64 representation of the password-protected Android keystore as `KEYSTORE_BASE64` and its password as `KEYSTORE_PASSWORD` exclusively in the signing environment. Base64 provides no encryption. The signing alias is `texto-release` and both passwords must match. Store a separate random, single-line `TRANSFER_SECRET` of at least 32 bytes in both environments for the encrypted handoff. Keep the GPG private key offline. Never print secrets, pass them as command arguments or put them in repository files.
+5. Independently verify the release tag signer's armored public key and uppercase signing-key fingerprint. Configure repository variables `RELEASE_PUBLIC_KEY` and `RELEASE_SIGNER_FINGERPRINT` from that trusted record. Set `ASPEN_REVIEWED_SHA` to the full reviewed main commit. Keep `ASPEN_RELEASE_ENABLED` unset until both environments and hosted evidence are approved. The first job checks for the literal lowercase value `true` in Bash. An unset or differently spelled value fails the run before either approval request.
+6. Set `MAPPING_PUBLIC_KEY` to an armored, encryption-capable OpenPGP public key and `MAPPING_FINGERPRINT` to its independently verified 40-character uppercase primary fingerprint. Keep the matching private key offline. Test recovery with disposable keys first. The build runner needs only the public key.
+
+### Signed tag and approvals
+
+Complete both hosted rehearsals first. Check the digest in the unsigned summary against the verified package message yourself. The gate verifies run identity, mode, result and the digest in the verification job name. The signed manifest records the maintainer's digest review. Use the following exact field order in a plain UTF-8 file outside the repository, replacing every placeholder.
+
+```text
+repository=kalaLokia/texto
+source_ref=refs/heads/main
+commit=<full reviewed SHA>
+channel=beta
+tag=v1.0.1-beta.1
+package=xyz.kalalokia.texto
+version_name=1.0.1-beta.1
+version_code=3
+unsigned_universal_sha256=<reviewed lowercase SHA-256>
+unsigned_run=<run ID>/<attempt>
+verify_run=<different run ID>/<attempt>
+certificate_sha256=dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7
+```
+
+After separate authorization, create the annotated tag with `git tag -s v1.0.1-beta.1 -F "$MANIFEST" "$REVIEWED_COMMIT"` and verify it with `git verify-tag v1.0.1-beta.1`. Push only that tag when authorized. The tag message becomes public. Check that Actions and the release gates are ready before pushing an immutable tag.
+
+The tag starts a fresh build. The unsigned APK is a workflow artifact that may be downloadable by readers. The signed APK travels encrypted to the publisher. Both APK artifacts expire after one day.
+
+**Before signing**, download the encrypted mapping artifact for this commit and attempt. GitHub retains it for up to 30 days. Compare the SHA-256 of `mapping.zip.gpg` with the rebuild summary. In an empty private directory outside the checkout, using the offline recipient key, run the following commands.
+
+```sh
+gpg --output mapping.zip --decrypt mapping.zip.gpg
+unzip mapping.zip
+shasum -a 256 -c SHA256SUMS
+cat release.txt
+```
+
+Match the tag, commit and unsigned APK digest in `release.txt` to the approved manifest. Retain the encrypted archive and its checksum in durable private storage. Never publish the plaintext mapping. Withhold approval if recovery or any comparison fails. Review the tools SHA, signer and checks again before approving signing.
+
+**Before publication**, record the tag, commit, APK filename and signed SHA-256 from the signing job summary. Check the tag and commit against the approved manifest. Approve publication separately. The publisher verifies the signed APK, stages a draft, compares both downloaded assets and publishes a prerelease without changing latest. Compare the public download with the recorded signed digest and the published checksum.
+
+If anything fails, withhold approval and inspect the remote state. Leave tags and existing assets intact. A draft or expired artifact needs manual reconciliation. Do not blindly rerun failed jobs, move a tag or overwrite a release. Verify the public download independently after publication.
 
 ## Optional local build comparison
 

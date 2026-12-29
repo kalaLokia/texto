@@ -1,0 +1,164 @@
+name: Release Aspen Beta 1 with approval
+on:
+  push:
+    tags: ['v1.0.1-beta.1']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: texto-release
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    if: github.repository == 'kalaLokia/texto' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.gate.outputs.digest }}
+    steps:
+      # Actions string comparisons ignore case. Gate both environments in Bash.
+      - name: Require explicit release activation
+        env:
+          ENABLED: ${{ vars.ASPEN_RELEASE_ENABLED }}
+        run: |
+          [[ "$ENABLED" == true ]] || exit 1
+      - name: Require the independently reviewed workflow revision
+        env:
+          APPROVED_SHA: ${{ vars.ASPEN_REVIEWED_SHA }}
+        run: |
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]] || exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify signed tag and successful rehearsal runs
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
+        run: python3 tools/release/beta_gate.py
+  rebuild:
+    needs: manifest
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-release
+      - name: Require the reviewed universal APK bytes
+        env:
+          DIGEST: ${{ needs.manifest.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]] || exit 1
+          printf '%s  %s\n' "$DIGEST" app/build/outputs/apk/release/app-universal-release-unsigned.apk | sha256sum --check
+      - name: Encrypt the matching R8 mapping for offline recovery
+        env:
+          DIGEST: ${{ needs.manifest.outputs.digest }}
+          MAPPING_PUBLIC_KEY: ${{ vars.MAPPING_PUBLIC_KEY }}
+          MAPPING_FINGERPRINT: ${{ vars.MAPPING_FINGERPRINT }}
+        run: python3 tools/release/archive_mapping.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: encrypted-mapping-${{ github.sha }}-${{ github.run_attempt }}
+          path: mapping.zip.gpg
+          if-no-files-found: error
+          retention-days: 30
+      - name: Stage only the checked unsigned APK
+        run: cp app/build/outputs/apk/release/app-universal-release-unsigned.apk universal.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: universal.apk
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: [manifest, rebuild]
+    environment: aspen-beta-sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      signed_sha: ${{ steps.sign.outputs.signed_sha }}
+    steps:
+      - name: Require an independently pinned tools commit
+        env:
+          TOOLS_SHA: ${{ vars.RELEASE_TOOLS_SHA }}
+        run: |
+          [[ "$TOOLS_SHA" =~ ^[a-f0-9]{40}$ && "$TOOLS_SHA" != "$GITHUB_SHA" ]] || exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ vars.RELEASE_TOOLS_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: incoming
+      - name: Recheck tag, hosted runs and transferred APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
+        run: |
+          sdkmanager 'build-tools;37.0.0'
+          python3 tools/release/beta_gate.py incoming/universal.apk
+      - name: Sign and encrypt for the publisher
+        id: sign
+        env:
+          DIGEST: ${{ needs.manifest.outputs.digest }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TRANSFER_SECRET: ${{ secrets.TRANSFER_SECRET }}
+        run: python3 tools/release/package_beta.py sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-${{ github.run_attempt }}
+          path: beta.gpg
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: sign
+    environment: aspen-beta-publish
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require an independently pinned tools commit
+        env:
+          TOOLS_SHA: ${{ vars.RELEASE_TOOLS_SHA }}
+        run: |
+          [[ "$TOOLS_SHA" =~ ^[a-f0-9]{40}$ && "$TOOLS_SHA" != "$GITHUB_SHA" ]] || exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ vars.RELEASE_TOOLS_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sealed-${{ github.run_attempt }}
+          path: incoming
+      - name: Recheck tag and release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
+        run: |
+          sdkmanager 'build-tools;37.0.0'
+          python3 tools/release/beta_gate.py
+      - name: Verify, stage, compare downloads and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_SHA: ${{ needs.sign.outputs.signed_sha }}
+          TRANSFER_SECRET: ${{ secrets.TRANSFER_SECRET }}
+        run: python3 tools/release/publish_beta.py

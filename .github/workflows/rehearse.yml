@@ -22,6 +22,7 @@ permissions:
   contents: read
 jobs:
   rehearsal:
+    name: ${{ inputs.mode == 'verify' && format('Verify {0}', inputs.digest) || 'Unsigned build' }}
     if: github.ref == 'refs/heads/main' && github.sha == inputs.revision
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -42,20 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare build tools
-        run: |
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
-          rustup toolchain install 1.100.0 --profile minimal --component clippy --target aarch64-linux-android,x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Run checks and assemble unsigned APKs
-        run: |
-          cargo test --locked --manifest-path core-rs/Cargo.toml
-          cargo clippy --locked --manifest-path core-rs/Cargo.toml --all-targets -- -D warnings
-          ./gradlew --no-watch-fs :app:assembleRelease :app:verifyNotices testDebugUnitTest lintDebug lintRelease
-          python3 tools/sign-apks.py
+      - uses: ./.github/actions/build-release
       - name: Record unsigned universal APK digest
         if: inputs.mode == 'unsigned'
         run: |

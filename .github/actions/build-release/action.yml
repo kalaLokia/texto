@@ -1,0 +1,21 @@
+name: Build unsigned Texto APKs
+description: Install the Android and Rust toolchains, run tests and check release APKs
+runs:
+  using: composite
+  steps:
+    - name: Prepare build tools
+      shell: bash
+      run: |
+        echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+        echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+        sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+        rustup toolchain install 1.100.0 --profile minimal --component clippy --target aarch64-linux-android,x86_64-linux-android
+        cargo install cargo-ndk --version 4.1.2 --locked
+    - name: Run checks and assemble unsigned APKs
+      shell: bash
+      run: |
+        cargo test --locked --manifest-path core-rs/Cargo.toml
+        cargo clippy --locked --manifest-path core-rs/Cargo.toml --all-targets -- -D warnings
+        ./gradlew --no-watch-fs :app:assembleRelease :app:verifyNotices testDebugUnitTest lintDebug lintRelease
+        python3 tools/sign-apks.py
