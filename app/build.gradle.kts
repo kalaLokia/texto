@@ -22,8 +22,8 @@ android {
         applicationId = "xyz.kalalokia.texto"
         minSdk = 26
         targetSdk = 35
-        versionCode = if (upgradeBaseline) 1 else 2
-        versionName = if (upgradeBaseline) "1.0.0-rc1" else "1.0.0"
+        versionCode = if (upgradeBaseline) 1 else 3
+        versionName = if (upgradeBaseline) "1.0.0-rc1" else "1.0.1-beta.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
