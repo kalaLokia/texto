@@ -35,3 +35,12 @@ core-rs/target/
 app/src/main/jniLibs/
 *.so
 *.dylib
+
+# Local documentation archives and signing inputs
+/.private/
+.env
+.env.local
+keystore.properties
+signing.properties
+*.pem
+*.key
