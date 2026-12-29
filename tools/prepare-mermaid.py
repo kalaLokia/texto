@@ -1,4 +1,4 @@
-"""Rebuild the offline Mermaid asset from the pinned 10.9.1 distribution."""
+"""Rebuild the offline Mermaid asset from the patched 10.9.1 source build."""
 import hashlib
 import pathlib
 import subprocess
@@ -6,8 +6,8 @@ import sys
 
 source, esbuild = sys.argv[1:]
 original = pathlib.Path(source).read_bytes()
-if hashlib.sha256(original).hexdigest() != "61b335a46df05a7ce1c98378f60e5f3e77a7fb608a1056997e8a649304a936d6":
-    sys.exit("Expected Mermaid 10.9.1 dist/mermaid.min.js")
+if hashlib.sha256(original).hexdigest() != "0380360b9f7880bab9b493207f281f30f6bc9ca3b240dfb73ae4b08945e65b51":
+    sys.exit("Expected the pinned ELK-free Mermaid build. See docs/building.md")
 if subprocess.check_output([esbuild, "--version"]).strip() != b"0.25.12":
     sys.exit("Expected esbuild 0.25.12")
 
