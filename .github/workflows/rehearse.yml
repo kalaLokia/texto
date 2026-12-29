@@ -1,0 +1,42 @@
+name: Rehearse Android beta without publishing
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed full Git commit
+        required: true
+        type: string
+      digest:
+        description: Reviewed unsigned universal APK SHA-256
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.revision
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.0
+      REVIEWED_SHA: ${{ inputs.revision }}
+      REVIEWED_DIGEST: ${{ inputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install 1.100.0 --profile minimal --component clippy --target aarch64-linux-android,x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Run checks and assemble unsigned APKs
+        run: |
+          cargo test --locked --manifest-path core-rs/Cargo.toml
+          cargo clippy --locked --manifest-path core-rs/Cargo.toml --all-targets -- -D warnings
+          ./gradlew --no-watch-fs :app:assembleRelease :app:verifyNotices testDebugUnitTest lintDebug lintRelease
+          python3 tools/sign-apks.py
+      - name: Exercise disposable signing and packaging
+        run: python3 tools/rehearse-beta.py "$REVIEWED_SHA" "$REVIEWED_DIGEST"
