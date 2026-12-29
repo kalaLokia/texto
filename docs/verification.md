@@ -1,14 +1,10 @@
 # Verifying Texto
 
-Run commands from the repository root after installing the [build prerequisites](../README.md#prerequisites). Use synthetic files. **Instrumentation clears Texto’s private drafts.** Use a disposable emulator and check its serial before installing or running tests.
-
-See the [Phase 10 release report](phase-10-verification.md) for the tested devices, baseline comparison and open release checks.
+Run commands from the repository root after installing the [build prerequisites](building.md#prerequisites). Use synthetic files. **Instrumentation clears Texto’s private drafts.** Use a disposable emulator and check its serial before installing or running tests.
 
 ## Phone testing
 
-Use the [isolated build and device checklist](physical-device-testing.md) for physical runs.
-Keep the instrumentation commands below on disposable emulators. See the
-[device preparation report](device-readiness.md) for the candidate and known gaps.
+Follow the [isolated device checklist](#physical-device-checklist). Keep instrumentation on disposable emulators.
 
 ## Routine checks
 
@@ -149,7 +145,7 @@ For a two-row run use a portrait phone with the software keyboard enabled and ad
 
 Compare the 100 samples after warm-up for each action. The `tab` series selects through the tab manager. The `swipeRelease` series dispatches touch events and starts timing at release. Both stop in a callback posted from the first draw traversal with the destination tab and document bound. This measures app latency and excludes display presentation. Check wrapped layout misses separately.
 
-See the [Phase 0 redesign baseline](ui-redesign-baseline.md) for the 18 December run, repeated scroll results and additional probes.
+See the [Phase 0 redesign baseline](performance.md) for the 18 December run, repeated scroll results and additional probes.
 
 ## Phase 6 resize measurements
 
@@ -217,7 +213,7 @@ Run `SearchPerformanceTest` with `-e largeFiles true` and optimized Rust on the 
 
 | Build | Replace All | Undo |
 | --- | ---: | ---: |
-| [Phase 0 baseline](ui-redesign-baseline.md#local-files-and-search) | 20 (19–27) | 0 (0–0) |
+| [Phase 0 baseline](performance.md#local-files-and-search) | 20 (19–27) | 0 (0–0) |
 | Phase 5 control, `3cf1060` | 27 (26–29) | 0 (0–0) |
 | Phase 6 with bookmark history, before optimization | 31 (26–38) | 0 (0–0) |
 | Phase 6 with bookmark history, reusing ending counts | 20 (19–21) | 0 (0–0) |
@@ -317,7 +313,7 @@ The subsequent Find refresh and editor redraw are outside that timer.
 
 ## Phase 9 offline Reader
 
-See the [Reader measurements](reader-performance.md) for the three builds, raw
+See the [Reader measurements](performance.md#offline-markdown-reader) for the three builds, raw
 samples, limitations and comparison with the 100 ms header target. Use a
 disposable, unlocked emulator. Each invocation clears private drafts.
 Install the optimized universal debug and test APKs as above. Check that the
@@ -354,5 +350,121 @@ Maintain [notices.json](../app/src/main/assets/notices.json) when dependencies c
 
 - Android entries use the release runtime module coordinates and Apache 2.0 text. Check updated POMs and packaged NOTICE files.
 - Rust entries use license and copyright files in the resolved crates. Where MIT is a choice, the catalog generally includes MIT. Preserve additional Unicode and WHATWG terms. The jni-sys macros use the corresponding jni-sys repository license.
-- Reproduce the WebView 58 compatible Reader bundle from the [Mermaid 10.9.1 distribution](https://registry.npmjs.org/mermaid/-/mermaid-10.9.1.tgz) with `python3 tools/prepare-mermaid.py path/to/dist/mermaid.min.js path/to/esbuild` from the repository root. The script verifies the original digest and requires esbuild 0.25.12. Compare the printed digest with `mermaidSha256` in the notices catalog and run `ReleaseReadinessTest` on both old and current WebViews. No Node tooling is needed for normal Android builds. For updates, review the [release lockfile](https://github.com/mermaid-js/mermaid/blob/v10.9.1/pnpm-lock.yaml) starting at packages/mermaid. The catalog includes the production dependency tree except type declarations. Some modules may be omitted by the bundler. Verify package archive integrity before extracting notices. Use the micromark repository license for its workspace packages and include the dagre-d3 and graphlib notices for dagre-d3-es.
+- Follow the [source build](building.md#rebuilding-offline-diagrams). Verify the generated bundle excludes ELK, then run `ReleaseReadinessTest` on old and current WebViews. Check ordinary flowcharts and local errors for unsupported diagrams. Review the upstream lockfile, actual bundled modules and attribution on updates.
 - Check the [Tabler Icons attribution](https://github.com/tabler/tabler-icons/blob/main/LICENSE) when replacing the related vector resources.
+
+## Regression cases from release testing
+
+- Delay draft publication while typing, then retry a failed draft. Recover the latest text and confirm the source is unchanged and the editor remains dirty.
+- Alternate empty and short saves in Downloads. Reopen and compare bytes after each write. Test duplicate display names, revoked grants, delayed metadata and competing external edits.
+- Open the same synthetic file through two providers. After saving through one, check conflict handling in the other. Repeat with Drive when available.
+- On API 26 test offline diagrams, code copy, fullscreen and extra keys with a shallow keyboard. Close Reader immediately during a large load and check cancellation. Repeat selection and teardown while checking for leaked windows.
+
+## Recorded coverage
+
+On 29 December 2026 the signed 1.0.0 build 2 passed the Pixel 9a upgrade check. Verify later builds independently. End-to-end Google device transfer, x86_64 runtime and an additional spoken Find pass remain open.
+
+## Benchmarks and limits
+
+The Android 15 optimized debug file matrix opened, edited, saved and compared every byte at 1, 10, 50 and 100 decimal MB. After one warm-up the 100 MB first matching draw was 49 ms median (44–54), save-to-clean 100 ms (85–101). These local synthetic measurements precede the final cursor-menu fix. They exclude display presentation and cloud provider latency.
+
+The legacy Reader benchmark cancels an immediate open, reopens 5 MiB of long words, waits for content height and Find and compares all source characters after closing. Android 8 took 12,737 ms on the first candidate and 13,759 ms on the final rerun, above the 8 s target. Both preserved the source. CSS and additional word-break experiments did not establish an acceptable equivalent layout within budget. Keep this workload on the release checklist. The existing delayed progress feedback and immediate Back path remain available. Repeat on a disposable emulator with the optimized debug app and matching test APK installed.
+
+```sh
+adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e readerPerf longWords \
+  -e class xyz.kalalokia.texto.ReaderPerformanceTest \
+  xyz.kalalokia.texto.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Android 15 and 17 logged intermittent WindowLeaked diagnostics in the system LocalFloatingToolbarPopup and RemoteFloatingToolbarPopup during rapid activity teardown. The app finishes the selection action mode on exit. Verify fast selection, typing and leaving the editor on a real phone. This remains open. No physical frame-rate, cloud durability, spoken accessibility or thermal results are implied by the emulator runs.
+
+## Physical device checklist
+
+Use the isolated **Texto Device Test** app for manual and performance checks. Its ID is `xyz.kalalokia.texto.device`. It uses release shrinking, optimized Rust, the local Android debug signing key, disabled backup and shell profiling. It is separate from Texto’s normal preferences and drafts. Both apps can still open the same shared files. Use disposable copies only, avoid setting a default handler and never install the instrumentation runner on a personal phone. The runner can clear private drafts.
+
+### Prepare once
+
+Run from the project root or the extracted kit with Python 3 and ADB. The kit includes a signed ARM64 APK and the fixtures. Skip the first two commands when using it. Building from source also requires the [build prerequisites](building.md#prerequisites). Leave at least 1 GB free for inputs, copies, recovery and traces. Use a test account for remote files. Keep the device unlocked and select a specific serial.
+
+```sh
+./gradlew --offline :app:assembleDevice
+python3 tools/device-fixtures.py build/phone/fixtures
+(cd build/phone/fixtures && shasum -a 256 -c SHA256SUMS)
+adb devices -l
+```
+
+Skip generation if the folder already exists and its checksums pass. The generator refuses an existing directory. The 15 files total about 179 MiB. Use the universal APK for an x86_64 emulator or an ARM64 phone if you do not need the smaller split. Check the device list before installing. Keep the same signing key for updates.
+
+```sh
+export ANDROID_SERIAL='replace-with-test-serial'
+adb -s "$ANDROID_SERIAL" shell getprop ro.product.cpu.abilist
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/device/app-arm64-v8a-device.apk
+folder="/sdcard/Download/Texto-$(date +%Y%m%d-%H%M%S)"
+adb -s "$ANDROID_SERIAL" shell mkdir "$folder" &&
+  adb -s "$ANDROID_SERIAL" push build/phone/fixtures/. "$folder/"
+```
+
+If the Downloads picker misses files after the push, ask Android to index the generated files, then reopen the picker.
+
+```sh
+for file in build/phone/fixtures/*; do
+  adb -s "$ANDROID_SERIAL" shell am broadcast --user 0 \
+    -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d "file:///storage/emulated/0/Download/${folder##*/}/${file##*/}"
+done
+```
+
+Open files through the Android picker. No all-files grant is needed for these tests. A file named `readonly.txt` is only a sample. To exercise write protection use an actual read-only provider grant. Never grant access to personal files for this exercise.
+
+### Capture a comparable run
+
+Record the APK hash, Android build, phone model, RAM, keyboard and WebView versions, display scale, refresh mode, battery saver state and temperature. Use the same device, brightness and power conditions for comparisons. Let it cool between runs. Use an idle blank draft for startup, with the device awake. The startup command force-stops only the device-test package before each launch. Allow published drafts to finish first.
+
+```sh
+python3 tools/device-capture.py "$ANDROID_SERIAL" startup build/phone/cold
+python3 tools/device-capture.py "$ANDROID_SERIAL" capture build/phone/scroll60
+python3 tools/device-capture.py "$ANDROID_SERIAL" capture build/phone/scroll120
+```
+
+Use a fresh output folder per scenario. Startup reports Android's `am start -W` TotalTime for five process starts, excluding any guarantee that a document is already drawn. For scrolling, warm up once. Open the same log, return to the same passage, dismiss the keyboard, then press Enter at each prompt. Perform the same sequence of flings during each ten-second capture. Repeat with wrap, highlighting and a pending draft. Keep all five passes. Use `--runs 1 --seconds 5` for a quick recording check.
+
+Each pass records display information, app memory and the recent gfxinfo frame buffer. Its app-frame summary excludes flagged frames and incomplete timestamps. It cannot measure touch-to-display latency or replace a presentation trace. On Android 10+ the script requests Perfetto, adding FrameTimeline on Android 12+. Confirm the trace includes actual app frames and the intended refresh rate. Dynamic refresh may drop below the configured maximum. For a 60 Hz panel a frame takes 16.67 ms, for 120 Hz it takes 8.33 ms. Compare presented deadlines, missed frames, p95 and worst stalls per pass. Keep traces private because they can contain system activity and process names. Do not infer a hardware pass from emulator results.
+
+### Session checklist
+
+| ID | Exercise | Evidence to record |
+| --- | --- | --- |
+| D1–D2 | Five cold starts, then five opens each of 1, 10, 50 and 100 MB from local storage | Record median and range. Aim for under 500 ms startup and under one second to the first matching document frame. Measure file selection to visible text separately from startup. |
+| D3–D4 | Scroll the 500,000-line log, wrapped CSV and one-line JSON at each supported rate | Keep traces, check blank frames, scrubber, Back edges, jumps and pinch. |
+| D5 | Gboard correction, emoji, composing text, smart lists and pairs, extra keys, Bluetooth shortcuts if available | Verify cursor and Undo, tap latency, keyboard shown and hidden, portrait and landscape. Repeat with a second IME if available. |
+| D6–D7 | Search TEXTOTARGET in 100MB.log, scope a search, replace all, undo once and switch highlighting while scrolling | Expect 100 full-file hits. No stale results, text loss or input freeze. |
+| D8–D10 | Cycle five tabs and Reader 20 times, then idle and use the app for 30 minutes | Compare memory before, after and idle. Record keyboard responsiveness, battery and thermal changes. Check the small diagram offline and compare article.md with long.md. |
+| D11–D15 | Downloads and authorized cloud provider, offline save, revoked write access, external changes and Save a copy | Compare bytes and dirty state. Cancel and retry a conflict. Verify previous bytes survive failure, including mixed endings, UTF-16 and Windows-1252. |
+| D16–D18 | Edit a copy, wait for the private recovery timestamp, then test force-stop, reboot and background eviction separately | Verify last published text, tab order, active position and unchanged source. Do not expect unpublished keystrokes after process death. |
+| D19–D20 | Open synthetic shares, email attachments and removable storage when available | Verify View mode, read-only restrictions, missing media handling and retry. |
+| Accessibility | TalkBack, 200% text, contrast, cutouts, split screen and one-handed gestures | Listen for the selected format, syntax and resize labels. Check focus order, clipping, selection handles and floating toolbar dismissal during rapid exit. |
+
+Mark unavailable hardware or providers as untested. Stop and preserve the failing copies on any text loss, unexpected write, crash or ANR. Keep measurements and the exact reproduction sequence together. The [regression guide](verification.md) has additional cases. Remove only the synthetic folder and isolated app when finished, after preserving results.
+
+### P7.1 spoken accessibility and selection toolbar
+
+Use a synthetic draft in Texto Device Test. Include repeated words for Find, a
+line containing an emoji, and enough text to select more than one word.
+
+1. With TalkBack on, navigate the editor controls by swiping. Open Document
+   format and Syntax. Listen for the current choice and its selected state.
+   Search for a repeated word, open the match count, then check that TalkBack
+   announces **Expand results** and **Shrink results** in the corresponding
+   states. Check that Back returns focus to a useful control. Record any
+   missing or ambiguous announcement and the device's TalkBack version.
+2. Restore the original TalkBack setting for the toolbar pass. With Gboard
+   shown, select a word to open the floating toolbar. Type a character and
+   verify that the toolbar dismisses, the selection is replaced once, and Undo
+   restores the text. Repeat with the keyboard hidden. Select again and leave
+   the editor quickly with Back, then reopen the draft. Check for a lingering
+   toolbar, lost edits or a blocked selection. Repeat several times in each
+   keyboard state.
+3. Inspect logs from the test window for the isolated app. Record visible
+   failures separately from `WindowLeaked` diagnostics. Match any diagnostic
+   to the preceding interaction and check whether the stack starts at Android's
+   `LocalFloatingToolbarPopup` or `RemoteFloatingToolbarPopup`.
