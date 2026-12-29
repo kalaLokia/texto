@@ -54,7 +54,7 @@ Five measured processes per series after a warm-up process. Wrap state is assign
 | Mixed | Off | 16.67 (16.67–33.33) | 42/1,800 (2.33%) | 300.00 | 2.05 (1.58–6.53) |
 | Mixed | On | 16.67 (16.67–16.67) | 23/1,800 (1.28%) | 300.00 | 0.53 (0.43–0.57) |
 
-[Per-run measurements](ui-redesign-scroll.csv) include warm-up 0. Each pass scrolls three lines per Choreographer callback for 360 intervals. The p95 columns summarize five per-pass percentiles. Window FrameMetrics measures drawing independently. Counts represent long intervals, which can span multiple missed refreshes.
+[Per-run measurements](benchmarks/ui-redesign-scroll.csv) include warm-up 0. Each pass scrolls three lines per Choreographer callback for 360 intervals. The p95 columns summarize five per-pass percentiles. Window FrameMetrics measures drawing independently. Counts represent long intervals, which can span multiple missed refreshes.
 
 **Phase 6 follow-up.** Mixed unwrapped run 4 missed both the 17.50 ms p95 and <2% late targets with 33.33 ms and 20/360 (5.56%). Run 5 returned to 16.67 ms and 7/360. Keep the outlier. Investigate the recurrent long gaps across all modes, repeat on physical hardware and compare future changes against both the distribution and worst stalls.
 
@@ -222,7 +222,7 @@ off may be a no-op. Each cell compares Phase 0 median → Phase 10 median
 | Mixed | Off | 13.16 → 15.85 (14.67–29.40) | 20.67 → 16.64 (9.30–29.16) | 15.29 → 17.42 (11.71–32.96) | 14.06 → 17.60 (9.40–26.42) |
 | Mixed | On | 28.21 → 39.45 (35.61–49.74) | 16.82 → 18.87 (8.94–31.41) | 17.04 → 17.74 (6.74–29.69) | 16.74 → 16.37 (7.80–27.34) |
 
-Each [recorded pass](phase-10/scroll.csv) contains 360 Choreographer
+Each [recorded pass](benchmarks/phase-10-scroll.csv) contains 360 Choreographer
 intervals. Late means over 25 ms, so one interval can span several missed
 refreshes. Draw time uses independent Window FrameMetrics callbacks.
 The table compares Phase 0 → Phase 10. Each p95 is the median of five
@@ -264,7 +264,7 @@ latency throughout startup.
 Medians in milliseconds, five runs after warm-up. Phase 8 was rebuilt
 on the same emulator session as the optimized passes. Phase 0 B and the
 original Phase 9 B are the historical repeats below. See the [opening
-samples](reader-openings.csv) for individual values.
+samples](benchmarks/reader-openings.csv) for individual values.
 
 | Build | Article header | Reopen header | Article page | Reopen page | Diagram header | Cold SVG | Reopen SVG |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -296,7 +296,7 @@ extrapolated to hardware.
 
 Optimized A exposed one destroyed WebView still referenced by its timeout
 callback at 32 seconds. Clearing that callback after execution released the
-wrapper. The final [cleanup run](reader-memory.csv) recorded one WebView
+wrapper. The final [cleanup run](benchmarks/reader-memory.csv) recorded one WebView
 and one cached page at every five-cycle checkpoint, zero WebViews and one
 cached page at idle, and neither after activity destruction. No accumulating
 pages were observed. Peak RSS was 280.78 MiB (+0.8% from Phase 0 B).
@@ -347,7 +347,7 @@ and `zoom`. No production changes were made to address latency.
 
 ## Opening times
 
-Milliseconds, median (minimum–maximum) over five measured process starts per fixture and build. Each process opens the same page twice. Run 0 is kept in the [raw timings](reader-openings.csv) and excluded from these tables. A and B are separate passes in opposite order.
+Milliseconds, median (minimum–maximum) over five measured process starts per fixture and build. Each process opens the same page twice. Run 0 is kept in the [raw timings](benchmarks/reader-openings.csv) and excluded from these tables. A and B are separate passes in opposite order.
 
 ### Orchid article
 
@@ -371,7 +371,7 @@ Milliseconds, median (minimum–maximum) over five measured process starts per f
 
 ## Repeated openings, theme changes and cleanup
 
-Each build starts a fresh process, opens the diagram page cold and cached, then performs 20 open → change theme → close cycles. Each theme change waits for a new page and SVG before closing. Theme times below cover the page callback. Memory figures are MiB from the app process. [Raw memory samples](reader-memory.csv) include Java and native allocations, live weak references and RSS high-water marks.
+Each build starts a fresh process, opens the diagram page cold and cached, then performs 20 open → change theme → close cycles. Each theme change waits for a new page and SVG before closing. Theme times below cover the page callback. Memory figures are MiB from the app process. [Raw memory samples](benchmarks/reader-memory.csv) include Java and native allocations, live weak references and RSS high-water marks.
 
 | Build | Theme ms | Editor PSS | Warm PSS | Cycle 5 | Cycle 10 | Cycle 15 | Cycle 20 | Idle PSS | Destroyed PSS | Peak RSS |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
