@@ -1,0 +1,50 @@
+name: APK downloads
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/apk-downloads.yml]
+  release:
+    types: [published]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: apk-downloads
+
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    if: github.repository == 'kalaLokia/texto'
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Update badge data on the dedicated branch
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          count=$(gh api --paginate --slurp "$repo/releases?per_page=100" |
+            jq '[.[][] | select(.draft == false) | .assets[] |
+              select(.name | ascii_downcase | endswith(".apk")) | .download_count] | add // 0')
+
+          branch=apk-downloads
+          path="$repo/contents/apk-downloads.json"
+          if ! gh api "$repo/git/ref/heads/$branch" --silent 2>/dev/null; then
+            main=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+            gh api "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$main" --silent
+          fi
+
+          content=$(jq -cn --arg message "$count" \
+            '{schemaVersion:1,label:"APK downloads",message:$message,color:"brightgreen"}' | base64 -w0)
+          args=()
+          if current=$(gh api "$path?ref=$branch" 2>/dev/null); then
+            if [[ $(jq -r .content <<< "$current" | tr -d '\n') == "$content" ]]; then
+              exit 0
+            fi
+            args=(-f sha="$(jq -r .sha <<< "$current")")
+          fi
+          gh api --method PUT "$path" -f branch="$branch" -f content="$content" \
+            -f message="Update APK download count to $count" "${args[@]}" --silent
