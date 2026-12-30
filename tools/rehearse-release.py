@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from apksigcopier import do_copy
+
 release = runpy.run_path(str(Path(__file__).with_name("sign-apks.py")))
 tools = release["TOOLS"]
 output = release["output"]
@@ -58,18 +60,23 @@ def main():
     code, version = release["check_apk"](apk, "universal", args.revision)
     tag = "v" + version
     notes = Path("fastlane/metadata/android/en-US/changelogs") / (code + ".txt")
-    # Build 3 was retired before publication.
+    # The public beta used build 4.
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         candidate, expected = sign(folder, "candidate")
+        replay = folder / "replay.apk"
+        do_copy(str(candidate), str(apk), str(replay))
+        if digest(candidate) != digest(replay) or fingerprint(replay) != expected:
+            raise ValueError("Signature replay mismatch")
+        print("Verified byte-identical signature replay")
         other, _ = sign(folder, "other")
         archive = folder / "rehearsal.zip"
 
-        def package(ref=tag, previous=3, used=(), tests=True,
+        def package(ref=tag, previous=4, used=("v0.1.0",), tests=True,
                     reviewed=args.sha256, signed=candidate):
             if not tests:
                 raise ValueError("failed tests")
-            if ref != "v0.1.0" or ref != tag:
+            if ref != "v1.0.0" or ref != tag:
                 raise ValueError("bad tag")
             if int(code) <= previous or ref in used:
                 raise ValueError("duplicate version")
@@ -90,7 +97,7 @@ def main():
                     raise RuntimeError("bad package")
 
         for reason, changes in [
-            ("bad tag", dict(ref="v1.0.0")), ("bad tag", dict(ref="v1.0.1-beta.1")),
+            ("bad tag", dict(ref="v0.1.0")), ("bad tag", dict(ref="v1.0.1-beta.1")),
             ("duplicate version", dict(previous=int(code))), ("duplicate version", dict(used=(tag,))),
             ("failed tests", dict(tests=False)), ("changed digest", dict(reviewed="0" * 64)),
             ("wrong key", dict(signed=other)),

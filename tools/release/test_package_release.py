@@ -12,9 +12,9 @@ import zipfile
 from unittest.mock import patch
 
 from archive_mapping import archive
-import package_beta as package
+import package_release as package
 from manifest import TAG
-from publish_beta import publish
+from publish_release import publish
 
 
 class PackageTest(unittest.TestCase):
@@ -64,7 +64,7 @@ class PackageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             key = folder / "disposable.p12"
-            encrypted = folder / "beta.gpg"
+            encrypted = folder / "release.gpg"
             env = dict(os.environ, TEST_PASSWORD=password)
             args = ["-keystore", key, "-alias", package.TOOLS["ALIAS"], "-storepass:env", "TEST_PASSWORD"]
             subprocess.run(["keytool", "-genkeypair", *args, "-dname", "CN=Temporary",
@@ -89,34 +89,38 @@ class PackageTest(unittest.TestCase):
             for name, data in assets.items():
                 (folder / name).write_bytes(data)
             edits = []
-            draft = dict(id=7, tag_name=TAG, prerelease=True, draft=True,
+            draft = dict(id=7, tag_name=TAG, prerelease=False, draft=True,
                          assets=[{"name": n} for n in assets])
+
+            created = []
 
             def fake(*args):
                 if args[:2] == ("release", "create"):
-                    self.assertTrue({"--verify-tag", "--draft", "--prerelease", "--latest=false"} <= set(args))
+                    created.append(True)
+                    self.assertNotIn("--prerelease", args)
+                    self.assertTrue({"--verify-tag", "--draft", "--latest=false"} <= set(args))
                     return ""
                 if args[:2] == ("release", "download"):
                     for name, data in assets.items():
                         (Path(args[-1]) / name).write_bytes(data)
                     return ""
                 if args[:3] == ("api", "--method", "PATCH"):
-                    self.assertIn("make_latest=false", args)
-                    self.assertIn("prerelease=true", args)
+                    self.assertIn("make_latest=true", args)
+                    self.assertIn("prerelease=false", args)
                     edits.append(args)
                     return json.dumps(dict(draft, draft=False))
                 if "/git/ref/" in args[1]:
                     return json.dumps({"object": {"sha": "rev" if "heads/" in args[1] else "oid"}})
-                if args[1].endswith("releases?per_page=1"):
-                    return "[]"
-                self.assertTrue(args[1].endswith("/releases"))
-                return json.dumps([draft])
+                self.assertTrue(args[1].endswith("/releases?per_page=100"))
+                beta = dict(tag_name="v0.1.0", prerelease=True, draft=False)
+                return json.dumps([beta, draft] if created else [beta])
 
             with self.assertRaisesRegex(ValueError, "ref changed"):
                 publish(folder, "stale", "123", "oid", fake)
             with patch.dict(assets, {package.NAME: b"altered"}), self.assertRaisesRegex(ValueError, "mismatch"):
                 publish(folder, "rev", "123", "oid", fake)
             self.assertEqual(edits, [])
+            created.clear()
             publish(folder, "rev", "123", "oid", fake)
             self.assertEqual(len(edits), 1)
 

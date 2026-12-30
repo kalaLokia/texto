@@ -62,7 +62,7 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     revision = output("git", "rev-parse", "HEAD")
-    code, version = ("1", "1.0.0-rc1") if args.baseline else ("4", "0.1.0")
+    code, version = ("1", "1.0.0-rc1") if args.baseline else ("5", "1.0.0")
     if args.sign:
         if output("git", "status", "--porcelain"):
             raise SystemExit("Production signing requires a clean checkout")

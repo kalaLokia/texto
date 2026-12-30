@@ -72,7 +72,7 @@ def record_signature(revision, digest):
 if __name__ == "__main__":
     os.umask(0o077)
     require(sys.argv[1:] == ["sign"], "Expected sign mode")
-    result = sign(Path("incoming/universal.apk"), Path("beta.gpg"), os.environ["GITHUB_SHA"],
+    result = sign(Path("incoming/universal.apk"), Path("release.gpg"), os.environ["GITHUB_SHA"],
                   os.environ["DIGEST"], os.environ.pop("KEYSTORE_BASE64"),
                   os.environ.pop("KEYSTORE_PASSWORD").encode(),
                   os.environ.pop("TRANSFER_SECRET").encode())

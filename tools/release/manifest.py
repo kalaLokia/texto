@@ -1,4 +1,4 @@
-"""Validate the signed tag and hosted evidence for Texto's first public beta."""
+"""Validate the signed tag and hosted evidence for Texto's first stable release."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,8 +8,10 @@ import tempfile
 
 REPO = "kalaLokia/texto"
 PACKAGE = "xyz.kalalokia.texto"
-TAG = "v0.1.0"
-CODE = "4"
+PREVIOUS_TAG = "v0.1.0"
+PREVIOUS_COMMIT = "46f0e68d50fb973f246200082ae468f66ace4162"
+TAG = "v1.0.0"
+CODE = "5"
 CERT = "dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7"
 FIELDS = ("repository", "source_ref", "commit", "channel", "tag", "package",
           "version_name", "version_code", "unsigned_universal_sha256",
@@ -31,7 +33,7 @@ def parse(text, revision, tag):
         data[key] = value
     require(re.fullmatch("[a-f0-9]{40}", revision) and tag == TAG, "Unexpected target")
     expected = dict(repository=REPO, source_ref="refs/heads/main", commit=revision,
-                    channel="beta", tag=TAG, package=PACKAGE, version_name=TAG[1:],
+                    channel="stable", tag=TAG, package=PACKAGE, version_name=TAG[1:],
                     version_code=CODE, certificate_sha256=CERT)
     for key, value in expected.items():
         require(data[key] == value, f"Wrong {key}")

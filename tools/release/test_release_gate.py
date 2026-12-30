@@ -6,18 +6,18 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from beta_gate import hosted_checks
-from manifest import CERT, REPO, TAG, parse, validate_apk, verified_tag
+from release_gate import hosted_checks
+from manifest import PREVIOUS_COMMIT, PREVIOUS_TAG, CERT, REPO, TAG, parse, validate_apk, verified_tag
 
 SHA = "a" * 40
 TEXT = f"""repository={REPO}
 source_ref=refs/heads/main
 commit={SHA}
-channel=beta
+channel=stable
 tag={TAG}
 package=xyz.kalalokia.texto
-version_name=0.1.0
-version_code=4
+version_name=1.0.0
+version_code=5
 unsigned_universal_sha256={'b' * 64}
 unsigned_run=101/1
 verify_run=102/1
@@ -29,9 +29,10 @@ def fixture(path):
     if path == "git/ref/heads/main":
         return {"object": {"sha": SHA}}
     if path.startswith("releases?"):
-        return []
+        return [dict(tag_name=PREVIOUS_TAG, prerelease=True, draft=False)]
     if path.startswith("tags?"):
-        return [{"name": TAG, "commit": {"sha": SHA}}]
+        return [{"name": PREVIOUS_TAG, "commit": {"sha": PREVIOUS_COMMIT}},
+                {"name": TAG, "commit": {"sha": SHA}}]
     if path.endswith("/jobs"):
         a, b = ("success", "skipped") if "/101/" in path else ("skipped", "success")
         name = "Unsigned build" if "/101/" in path else "Verify " + "b" * 64
@@ -43,15 +44,15 @@ def fixture(path):
             "head_repository": {"full_name": REPO}}
 
 
-class BetaGateTest(unittest.TestCase):
+class ReleaseGateTest(unittest.TestCase):
     def test_manifest(self):
-        for old, new in [(SHA, "c"*40), ("beta", "stable"), ("=4", "=3"),
+        for old, new in [(SHA, "c"*40), ("stable", "beta"), ("=5", "=4"),
                          ("102/1", "101/2"), ("101/1", "../1"), (CERT, "0"*64),
-                         (TAG, "v1.0.0"), ("texto\nversion", "texto.device\nversion")]:
+                         (TAG, "v0.1.0"), ("texto\nversion", "texto.device\nversion")]:
             with self.subTest(old=old), self.assertRaises(ValueError):
                 parse(TEXT.replace(old, new, 1), SHA, TAG)
         with self.assertRaises(ValueError):
-            parse(TEXT + "channel=beta\n", SHA, TAG)
+            parse(TEXT + "channel=stable\n", SHA, TAG)
 
     def test_hosted(self):
         data = parse(TEXT, SHA, TAG)
@@ -60,7 +61,9 @@ class BetaGateTest(unittest.TestCase):
             hosted_checks(dict(data, unsigned_universal_sha256="f" * 64), fixture)
         for path, change in [
             ("git/ref/heads/main", {"object": {"sha": "c"*40}}),
-            ("releases?per_page=1", [dict(tag_name=TAG)]),
+            ("releases?per_page=100", []),
+            ("releases?per_page=100", [dict(tag_name=PREVIOUS_TAG, prerelease=False, draft=False)]),
+            ("releases?per_page=100", fixture("releases?") * 2),
             ("tags?per_page=100", []),
             ("tags?per_page=100", fixture("tags?") + [{"name": "v1.0.0"}]),
             ("actions/runs/101/attempts/1", {"conclusion": "failure"}),

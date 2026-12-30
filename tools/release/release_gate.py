@@ -1,4 +1,4 @@
-"""Read-only release checks for the first Aspen beta. No signing key required."""
+"""Read-only release checks for the first stable Aspen release. No signing key required."""
 import json
 import os
 from pathlib import Path
@@ -6,23 +6,27 @@ import runpy
 import subprocess
 import sys
 
-from manifest import REPO, TAG, require, validate_apk, verified_tag
+from manifest import PREVIOUS_COMMIT, PREVIOUS_TAG, REPO, TAG, require, validate_apk, verified_tag
 
 
 def api(path):
     return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"]))
 
 
+def check_history(releases):
+    require(len(releases) == 1, "Expected only the published beta")
+    beta = releases[0]
+    require(beta["tag_name"] == PREVIOUS_TAG and beta["prerelease"] and not beta["draft"],
+            "Unexpected release history")
+
+
 def hosted_checks(data, get=api):
     revision = data["commit"]
     require(get("git/ref/heads/main")["object"]["sha"] == revision, "Main moved")
-    # This gate deliberately expires after the first public release.
-    require(get("releases?per_page=1") == [], "Existing release needs a version inventory")
+    check_history(get("releases?per_page=100"))
     tags = get("tags?per_page=100")
-    require(len(tags) == 1 and tags[0]["name"] == TAG,
-            "Unexpected release history")
-    require(tags[0]["commit"]["sha"] == revision,
-            "Tag target changed")
+    require(len(tags) == 2 and {t["name"]: t["commit"]["sha"] for t in tags} ==
+            {PREVIOUS_TAG: PREVIOUS_COMMIT, TAG: revision}, "Unexpected tag history")
     for key, active, skipped in (
         ("unsigned_run", "Record unsigned universal APK digest", "Exercise disposable signing and packaging"),
         ("verify_run", "Exercise disposable signing and packaging", "Record unsigned universal APK digest"),
@@ -48,7 +52,7 @@ def hosted_checks(data, get=api):
 def main():
     require(os.environ["GITHUB_REPOSITORY"] == REPO and
             os.environ["GITHUB_REF"] == "refs/tags/" + TAG and
-            os.environ["GITHUB_EVENT_NAME"] == "push", "Unexpected release event")
+            os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Unexpected release event")
     data = verified_tag(TAG, os.environ["GITHUB_SHA"],
                         os.environ["RELEASE_PUBLIC_KEY"].encode(),
                         os.environ["RELEASE_SIGNER_FINGERPRINT"])

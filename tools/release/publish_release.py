@@ -1,12 +1,13 @@
-"""Stage, redownload and verify the first beta before making it public."""
+"""Stage, redownload and verify the first stable release before making it public."""
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
+from release_gate import check_history
 from manifest import CERT, REPO, TAG, require
-from package_beta import NAME, unpack
+from package_release import NAME, unpack
 
 
 def gh(*args):
@@ -22,16 +23,18 @@ def publish(folder, revision, run_id, expected_tag, command=gh):
             require(current["object"]["sha"] == expected, "Release ref changed")
 
     check_refs()
-    require(json.loads(command("api", repo + "/releases?per_page=1")) == [], "Release already exists")
+    check_history(json.loads(command("api", repo + "/releases?per_page=100")))
     notes = Path(__file__).with_name("aspen.md").read_text(encoding="utf-8")
     notes += (f"\nCertificate SHA-256 `{CERT}`\n\n[Source](https://github.com/{REPO}/tree/{revision})"
               f" · [Build](https://github.com/{REPO}/actions/runs/{run_id})\n")
     assets = (folder / NAME, folder / "SHA256SUMS")
     command("release", "create", TAG, *map(str, assets), "--repo", REPO, "--verify-tag",
-            "--draft", "--prerelease", "--latest=false", "--title", "Texto Aspen Beta 1",
+            "--draft", "--latest=false", "--title", "Texto Aspen 1.0.0",
             "--notes", notes)
-    draft, = json.loads(command("api", repo + "/releases"))
-    require(draft["draft"] and draft["prerelease"] and draft["tag_name"] == TAG,
+    releases = json.loads(command("api", repo + "/releases?per_page=100"))
+    check_history([r for r in releases if r["tag_name"] != TAG])
+    draft, = [r for r in releases if r["tag_name"] == TAG]
+    require(draft["draft"] and not draft["prerelease"] and draft["tag_name"] == TAG,
             "Unexpected draft")
     require(sorted(a["name"] for a in draft["assets"]) == sorted(f.name for f in assets),
             "Unexpected asset list")
@@ -41,8 +44,8 @@ def publish(folder, revision, run_id, expected_tag, command=gh):
             require((Path(tmp) / asset.name).read_bytes() == asset.read_bytes(), "Upload mismatch")
     check_refs()
     result = json.loads(command("api", "--method", "PATCH", f"{repo}/releases/{draft['id']}",
-                                "-F", "draft=false", "-F", "prerelease=true", "-f", "make_latest=false"))
-    require(result["tag_name"] == TAG and result["prerelease"] and not result["draft"],
+                                "-F", "draft=false", "-F", "prerelease=false", "-f", "make_latest=true"))
+    require(result["tag_name"] == TAG and not result["prerelease"] and not result["draft"],
             "Check publication state manually")
 
 
@@ -50,7 +53,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as tmp:
         revision = os.environ["GITHUB_SHA"]
-        unpack(Path("incoming/beta.gpg"), Path(tmp), revision, os.environ["SIGNED_SHA"],
+        unpack(Path("incoming/release.gpg"), Path(tmp), revision, os.environ["SIGNED_SHA"],
                os.environ.pop("TRANSFER_SECRET").encode())
         tag = subprocess.check_output(["git", "rev-parse", "refs/tags/" + TAG], text=True).strip()
         publish(Path(tmp), revision, os.environ["GITHUB_RUN_ID"], tag)
