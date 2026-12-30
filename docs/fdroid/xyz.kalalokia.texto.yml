@@ -1,6 +1,9 @@
 Categories:
   - Note
+  - Text Editor
 License: GPL-3.0-only
+AuthorName: kalaLokia
+AuthorEmail: app@kalalokia.xyz
 SourceCode: https://github.com/kalaLokia/texto
 IssueTracker: https://github.com/kalaLokia/texto/issues
 Changelog: https://github.com/kalaLokia/texto/releases
@@ -14,11 +17,11 @@ Binaries: https://github.com/kalaLokia/texto/releases/download/v%v/Texto-v%v.apk
 Builds:
   - versionName: 1.0.0
     versionCode: 5
-    commit: v1.0.0
+    commit: 521416d8c885a612d89f9f975709019a35974774
     subdir: app
     sudo:
       - apt-get update
-      - apt-get install -y rustup
+      - apt-get install -y gcc libc-dev rustup
       - install -d -o vagrant /home/runner/.cargo
     output: build/outputs/apk/release/app-universal-release-unsigned.apk
     build:

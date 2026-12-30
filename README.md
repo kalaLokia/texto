@@ -33,7 +33,7 @@ Jot down a note, search a large log or read Markdown with diagrams. The controls
 
 Download the universal APK and `SHA256SUMS` from [GitHub Releases](https://github.com/kalaLokia/texto/releases). Follow the [signature and checksum checks](docs/releasing.md#install-or-update-a-github-apk) before installing. Texto supports Android 8.0 and newer on ARM64 and x86-64.
 
-**Aspen 1.0.0 (build 5)** is the first stable target. Check the release label before downloading. [0.1.0 (build 4)](https://github.com/kalaLokia/texto/releases/tag/v0.1.0) is the public beta. To upgrade, save important edits and install the newer APK over the existing app. Uninstalling can erase drafts and settings.
+**[Aspen 1.0.0 (build 5)](https://github.com/kalaLokia/texto/releases/tag/v1.0.0)** is the first stable release. [0.1.0 (build 4)](https://github.com/kalaLokia/texto/releases/tag/v0.1.0) is the public beta. To upgrade, save important edits and install the newer APK over the existing app. Uninstalling can erase drafts and settings.
 
 For development, see the [build guide](docs/building.md). The [F-Droid packaging notes](docs/fdroid.md) describe the proposed distribution path.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Texto Aspen 1.0.0 (build 5) — Stable candidate
+## Texto Aspen 1.0.0 (build 5) — 30 December 2026
 
 - Carries forward the editor, recovery and offline Reader from the public beta. Settings → About displays the stable version without a Beta badge.
 - Updates installation, upgrade and verification guidance. Use build 5 to distinguish this release from the archived private build 2.
