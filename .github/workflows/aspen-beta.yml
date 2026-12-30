@@ -103,14 +103,17 @@ jobs:
         with:
           name: unsigned-${{ github.run_attempt }}
           path: incoming
+      - name: Prepare Android Build Tools
+        run: |
+          sdkmanager="${ANDROID_HOME:?Android SDK root is missing}/cmdline-tools/latest/bin/sdkmanager"
+          [[ -x "$sdkmanager" ]] || { echo "::error::Missing executable $sdkmanager"; exit 1; }
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'build-tools;37.0.0'
       - name: Recheck tag, hosted runs and transferred APK
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
-        run: |
-          sdkmanager 'build-tools;37.0.0'
-          python3 tools/release/beta_gate.py incoming/universal.apk
+        run: python3 tools/release/beta_gate.py incoming/universal.apk
       - name: Sign and encrypt for the publisher
         id: sign
         env:
@@ -148,14 +151,17 @@ jobs:
         with:
           name: sealed-${{ github.run_attempt }}
           path: incoming
+      - name: Prepare Android Build Tools
+        run: |
+          sdkmanager="${ANDROID_HOME:?Android SDK root is missing}/cmdline-tools/latest/bin/sdkmanager"
+          [[ -x "$sdkmanager" ]] || { echo "::error::Missing executable $sdkmanager"; exit 1; }
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'build-tools;37.0.0'
       - name: Recheck tag and release history
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
-        run: |
-          sdkmanager 'build-tools;37.0.0'
-          python3 tools/release/beta_gate.py
+        run: python3 tools/release/beta_gate.py
       - name: Verify, stage, compare downloads and publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
