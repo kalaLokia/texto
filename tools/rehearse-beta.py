@@ -58,18 +58,18 @@ def main():
     code, version = release["check_apk"](apk, "universal", args.revision)
     tag = "v" + version
     notes = Path("fastlane/metadata/android/en-US/changelogs") / (code + ".txt")
-    # Fixtures model the prior private release, not a live registry.
+    # Build 3 was retired before publication.
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         candidate, expected = sign(folder, "candidate")
         other, _ = sign(folder, "other")
         archive = folder / "rehearsal.zip"
 
-        def package(ref=tag, previous=2, used=("v1.0.0",), tests=True,
+        def package(ref=tag, previous=3, used=(), tests=True,
                     reviewed=args.sha256, signed=candidate):
             if not tests:
                 raise ValueError("failed tests")
-            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*", ref) or ref != tag:
+            if ref != "v0.1.0" or ref != tag:
                 raise ValueError("bad tag")
             if int(code) <= previous or ref in used:
                 raise ValueError("duplicate version")
@@ -90,7 +90,7 @@ def main():
                     raise RuntimeError("bad package")
 
         for reason, changes in [
-            ("bad tag", dict(ref="v1.0.1")), ("bad tag", dict(ref="v1.0.1-beta.0")),
+            ("bad tag", dict(ref="v1.0.0")), ("bad tag", dict(ref="v1.0.1-beta.1")),
             ("duplicate version", dict(previous=int(code))), ("duplicate version", dict(used=(tag,))),
             ("failed tests", dict(tests=False)), ("changed digest", dict(reviewed="0" * 64)),
             ("wrong key", dict(signed=other)),

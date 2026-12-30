@@ -19,9 +19,9 @@ def hosted_checks(data, get=api):
     # This gate deliberately expires after the first public release.
     require(get("releases?per_page=1") == [], "Existing release needs a version inventory")
     tags = get("tags?per_page=100")
-    require(len(tags) == 2 and {item["name"] for item in tags} == {"v1.0.0", TAG},
+    require(len(tags) == 1 and tags[0]["name"] == TAG,
             "Unexpected release history")
-    require(next(t for t in tags if t["name"] == TAG)["commit"]["sha"] == revision,
+    require(tags[0]["commit"]["sha"] == revision,
             "Tag target changed")
     for key, active, skipped in (
         ("unsigned_run", "Record unsigned universal APK digest", "Exercise disposable signing and packaging"),

@@ -8,8 +8,8 @@ import tempfile
 
 REPO = "kalaLokia/texto"
 PACKAGE = "xyz.kalalokia.texto"
-TAG = "v1.0.1-beta.1"
-CODE = "3"
+TAG = "v0.1.0"
+CODE = "4"
 CERT = "dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7"
 FIELDS = ("repository", "source_ref", "commit", "channel", "tag", "package",
           "version_name", "version_code", "unsigned_universal_sha256",

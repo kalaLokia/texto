@@ -16,8 +16,8 @@ commit={SHA}
 channel=beta
 tag={TAG}
 package=xyz.kalalokia.texto
-version_name=1.0.1-beta.1
-version_code=3
+version_name=0.1.0
+version_code=4
 unsigned_universal_sha256={'b' * 64}
 unsigned_run=101/1
 verify_run=102/1
@@ -31,7 +31,7 @@ def fixture(path):
     if path.startswith("releases?"):
         return []
     if path.startswith("tags?"):
-        return [{"name": "v1.0.0"}, {"name": TAG, "commit": {"sha": SHA}}]
+        return [{"name": TAG, "commit": {"sha": SHA}}]
     if path.endswith("/jobs"):
         a, b = ("success", "skipped") if "/101/" in path else ("skipped", "success")
         name = "Unsigned build" if "/101/" in path else "Verify " + "b" * 64
@@ -45,9 +45,9 @@ def fixture(path):
 
 class BetaGateTest(unittest.TestCase):
     def test_manifest(self):
-        for old, new in [(SHA, "c"*40), ("beta", "stable"), ("=3", "=2"),
+        for old, new in [(SHA, "c"*40), ("beta", "stable"), ("=4", "=3"),
                          ("102/1", "101/2"), ("101/1", "../1"), (CERT, "0"*64),
-                         (TAG, "v1.0.1"), ("texto\nversion", "texto.device\nversion")]:
+                         (TAG, "v1.0.0"), ("texto\nversion", "texto.device\nversion")]:
             with self.subTest(old=old), self.assertRaises(ValueError):
                 parse(TEXT.replace(old, new, 1), SHA, TAG)
         with self.assertRaises(ValueError):
@@ -62,6 +62,7 @@ class BetaGateTest(unittest.TestCase):
             ("git/ref/heads/main", {"object": {"sha": "c"*40}}),
             ("releases?per_page=1", [dict(tag_name=TAG)]),
             ("tags?per_page=100", []),
+            ("tags?per_page=100", fixture("tags?") + [{"name": "v1.0.0"}]),
             ("actions/runs/101/attempts/1", {"conclusion": "failure"}),
             ("actions/runs/102/attempts/1", {"head_branch": "other"}),
             ("actions/runs/102/attempts/1/jobs", fixture("actions/runs/101/attempts/1/jobs")),
