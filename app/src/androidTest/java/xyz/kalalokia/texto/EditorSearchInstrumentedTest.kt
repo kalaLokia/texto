@@ -43,7 +43,7 @@ class EditorSearchInstrumentedTest {
             scenario.awaitSearch()
             scenario.onActivity { a ->
                 assertEquals(Mode.COMPACT, a.mode())
-                a.findViewById<View>(R.id.tvMatchCount).performClick()
+                a.findViewById<View>(R.id.toggleResults).performClick()
             }
             idle()
             block(scenario)
@@ -127,11 +127,11 @@ class EditorSearchInstrumentedTest {
                 a.findViewById<EditText>(R.id.etFindQuery).setText("absent")
                 assertEquals(Mode.COMPACT, a.mode())
                 assertEquals(0, a.rows().adapter!!.itemCount)
-                assertFalse(a.findViewById<View>(R.id.tvMatchCount).isEnabled)
+                assertFalse(a.findViewById<View>(R.id.toggleResults).isEnabled)
             }
             scenario.awaitSearch()
             scenario.onActivity { a ->
-                assertFalse(a.findViewById<View>(R.id.tvMatchCount).isEnabled)
+                assertFalse(a.findViewById<View>(R.id.toggleResults).isEnabled)
                 assertEquals(Mode.COMPACT, a.mode())
             }
         }
@@ -354,7 +354,7 @@ class EditorSearchInstrumentedTest {
             scenario.onActivity { a ->
                 a.findViewById<View>(R.id.closeResults).performClick()
                 assertEquals(Mode.COMPACT, a.mode())
-                a.findViewById<View>(R.id.tvMatchCount).performClick()
+                a.findViewById<View>(R.id.toggleResults).performClick()
             }
             idle()
             scenario.onActivity { a ->
@@ -367,7 +367,7 @@ class EditorSearchInstrumentedTest {
                 assertEquals(999, a.currentMatchIndex)
                 a.findViewById<View>(R.id.etFindQuery).performClick()
                 assertEquals(Mode.COMPACT, a.mode())
-                a.findViewById<View>(R.id.tvMatchCount).performClick()
+                a.findViewById<View>(R.id.toggleResults).performClick()
                 a.findViewById<View>(R.id.btnCloseFind).performClick()
                 assertFalse(a.isFindBarOpen)
                 assertEquals(0, a.rows().adapter!!.itemCount)
@@ -423,6 +423,14 @@ class EditorSearchInstrumentedTest {
             scenario.onActivity { it.showFindBar() }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { a ->
+                for (id in listOf(
+                    R.id.toggleReplace, R.id.findScope, R.id.clearFind, R.id.findMultiline,
+                    R.id.toggleResults, R.id.btnFindPrev, R.id.btnFindNext, R.id.btnCloseFind,
+                    R.id.regexHelp, R.id.resizeResults, R.id.closeResults
+                )) {
+                    val action = a.findViewById<View>(id)
+                    assertEquals(action.contentDescription, action.tooltipText)
+                }
                 for (id in listOf(R.id.findMatchCase, R.id.findWholeWord, R.id.findRegex)) {
                     val button = a.findViewById<View>(id)
                     assertTrue(button.isShown && button.width > 0)
@@ -449,8 +457,15 @@ class EditorSearchInstrumentedTest {
                 val toggle = a.findViewById<View>(R.id.toggleReplace)
                 toggle.performClick()
                 assertEquals("Hide Replace", toggle.contentDescription)
+                assertEquals("Hide Replace", toggle.tooltipText)
+                val single = a.findViewById<View>(R.id.btnReplaceSingle)
+                val all = a.findViewById<View>(R.id.btnReplaceAll)
+                assertEquals("Delete", single.tooltipText.toString())
+                assertEquals("Delete all", all.tooltipText.toString())
                 val replacement = a.findViewById<EditText>(R.id.etReplaceQuery)
                 replacement.setText("dog")
+                assertEquals("Replace", single.tooltipText.toString())
+                assertEquals("Replace all", all.tooltipText.toString())
                 toggle.performClick()
                 toggle.performClick()
                 assertEquals("dog", replacement.text.toString())

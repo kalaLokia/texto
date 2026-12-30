@@ -469,7 +469,7 @@ line containing an emoji, and enough text to select more than one word.
 
 1. With TalkBack on, navigate the editor controls by swiping. Open Document
    format and Syntax. Listen for the current choice and its selected state.
-   Search for a repeated word, open the match count, then check that TalkBack
+   Search for a repeated word, activate **Show results**, then check that TalkBack
    announces **Expand results** and **Shrink results** in the corresponding
    states. Check that Back returns focus to a useful control. Record any
    missing or ambiguous announcement and the device's TalkBack version.

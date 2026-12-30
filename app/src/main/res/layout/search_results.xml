@@ -36,6 +36,7 @@
         <ImageButton
             android:id="@+id/resizeResults"
             android:contentDescription="@string/expand_results"
+            android:tooltipText="@string/expand_results"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless" />
@@ -46,6 +47,7 @@
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/close_results"
+            android:tooltipText="@string/close_results"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 

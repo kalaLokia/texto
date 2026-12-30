@@ -2263,6 +2263,8 @@ class MainActivity : AppCompatActivity() {
         val delete = etReplaceQuery.text.isEmpty()
         btnReplaceSingle.text = if (delete) "Delete" else "Replace"
         btnReplaceAll.text = if (delete) "Delete all" else "Replace all"
+        btnReplaceSingle.tooltipText = btnReplaceSingle.text
+        btnReplaceAll.tooltipText = btnReplaceAll.text
     }
 
     private fun setReplaceExpanded(expanded: Boolean) {

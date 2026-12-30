@@ -28,6 +28,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/show_replace"
+                android:tooltipText="@string/show_replace"
                 android:focusable="true"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_replace"
@@ -122,7 +123,6 @@
                     android:minHeight="48dp"
                     android:minWidth="48dp"
                     android:gravity="center"
-                    android:focusable="true"
                     android:accessibilityLiveRegion="polite"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
@@ -132,9 +132,10 @@
                     android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/clear_query"
+                    android:tooltipText="@string/clear_query"
                     android:focusable="true"
                     android:scaleType="centerInside"
-                    android:src="@drawable/ic_close"
+                    android:src="@drawable/ic_find_clear"
                     app:tint="@color/text_primary" />
             </LinearLayout>
 
@@ -144,9 +145,28 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/expand_multiline_input"
+                android:tooltipText="@string/expand_multiline_input"
                 android:focusable="true"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_multiline"
+                app:tint="@color/text_primary" />
+            <View
+                android:id="@+id/findDivider"
+                android:layout_width="1dp"
+                android:layout_height="20dp"
+                android:layout_marginHorizontal="4dp"
+                android:alpha="0.55"
+                android:importantForAccessibility="no" />
+            <ImageView
+                android:id="@+id/toggleResults"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/show_results"
+                android:tooltipText="@string/show_results"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_find_results"
                 app:tint="@color/text_primary" />
             <ImageView
                 android:id="@+id/btnFindPrev"
@@ -154,9 +174,10 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/previous_match"
+                android:tooltipText="@string/previous_match"
                 android:focusable="true"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_chevron_up"
+                android:src="@drawable/ic_find_prev"
                 app:tint="@color/text_primary" />
             <ImageView
                 android:id="@+id/btnFindNext"
@@ -164,9 +185,10 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/next_match"
+                android:tooltipText="@string/next_match"
                 android:focusable="true"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_chevron_down"
+                android:src="@drawable/ic_find_next"
                 app:tint="@color/text_primary" />
             <ImageView
                 android:id="@+id/btnCloseFind"
@@ -174,6 +196,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/close_search"
+                android:tooltipText="@string/close_search"
                 android:focusable="true"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_close"
@@ -221,6 +244,7 @@
                 android:minHeight="48dp"
                 android:text="@string/regex_help_action"
                 android:contentDescription="@string/pattern_help"
+                android:tooltipText="@string/pattern_help"
                 android:visibility="gone" />
         </LinearLayout>
 
@@ -257,39 +281,27 @@
 
         <LinearLayout
             android:id="@+id/replacementActions"
+            android:paddingEnd="4dp"
+            android:paddingStart="0dp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnReplaceSingle"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/ReplacementAction"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:minHeight="48dp"
-                android:minWidth="48dp"
-                android:paddingVertical="4dp"
-                android:paddingHorizontal="10dp"
-                android:text="@string/menu_replace"
-                android:textColor="@color/accent"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:text="@string/menu_replace" />
 
             <Button
                 android:id="@+id/btnReplaceAll"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/ReplacementAction"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:minHeight="48dp"
-                android:minWidth="48dp"
-                android:paddingVertical="4dp"
-                android:paddingHorizontal="10dp"
-                android:text="@string/replace_all"
-                android:textColor="@color/accent"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:layout_marginStart="6dp"
+                android:text="@string/replace_all" />
 
         </LinearLayout>
     </LinearLayout>

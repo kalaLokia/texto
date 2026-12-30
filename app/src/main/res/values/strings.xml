@@ -74,6 +74,8 @@
     <string name="find_whole_word">Whole word</string>
     <string name="find_regex">Regular expression</string>
     <string name="find_scope">Search within selection</string>
+    <string name="show_results">Show results</string>
+    <string name="hide_results">Hide results</string>
     <string name="expand_results">Expand results</string>
     <string name="shrink_results">Shrink results</string>
 

@@ -13,7 +13,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -51,7 +50,7 @@ internal class SearchResults(
     private val workspace = activity.findViewById<SearchWorkspace>(R.id.searchWorkspace)
     private val list = workspace.findViewById<RecyclerView>(R.id.searchRows)
     private val layout = LinearLayoutManager(activity)
-    private val count = activity.findViewById<TextView>(R.id.tvMatchCount)
+    private val toggle = activity.findViewById<ImageView>(R.id.toggleResults)
     private val resize = workspace.findViewById<ImageView>(R.id.resizeResults)
     private val close = workspace.findViewById<ImageView>(R.id.closeResults)
     private var rows = emptyList<ResultLine>()
@@ -66,7 +65,7 @@ internal class SearchResults(
         list.layoutManager = layout
         list.adapter = adapter
         list.itemAnimator = null
-        count.setOnClickListener {
+        toggle.setOnClickListener {
             if (workspace.mode == Mode.COMPACT) show(Mode.SPLIT) else compact()
         }
         close.setOnClickListener { compact() }
@@ -120,6 +119,7 @@ internal class SearchResults(
         workspace.mode = mode
         resize.setImageResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up)
         resize.contentDescription = activity.getString(if (expanded) R.string.shrink_results else R.string.expand_results)
+        resize.tooltipText = resize.contentDescription
         if (wasExpanded != expanded) adapter.notifyItemRangeChanged(0, rows.size)
         updateToggle()
         if (mode != Mode.COMPACT && pendingRow >= 0) reveal(pendingRow)
@@ -127,13 +127,12 @@ internal class SearchResults(
 
     private fun updateToggle() {
         val open = workspace.mode != Mode.COMPACT
-        count.isEnabled = rows.isNotEmpty()
-        val icon = if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up
-        val arrow = if (count.isEnabled) AppCompatResources.getDrawable(activity, icon)?.mutate() else null
-        arrow?.setTint(editor.theme.accent)
-        count.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
-        count.contentDescription = if (!count.isEnabled) null
-            else "${count.text}, " + if (open) "Hide results" else "Show results"
+        toggle.isEnabled = rows.isNotEmpty()
+        toggle.isSelected = open
+        toggle.alpha = if (toggle.isEnabled) 1f else 0.38f
+        toggle.setColorFilter(if (toggle.isEnabled) editor.theme.accent else editor.theme.textPrimary)
+        toggle.contentDescription = activity.getString(if (open) R.string.hide_results else R.string.show_results)
+        toggle.tooltipText = toggle.contentDescription
     }
 
     fun reset() {

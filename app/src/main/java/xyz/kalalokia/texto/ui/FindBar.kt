@@ -19,6 +19,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
     }
     private val toggle by lazy { findViewById<ImageView>(R.id.toggleReplace) }
     private val expand by lazy { findViewById<ImageView>(R.id.findMultiline) }
+    private val separator by lazy { findViewById<View>(R.id.findDivider) }
     private val query by lazy { findViewById<EditText>(R.id.etFindQuery) }
     private val replacement by lazy { findViewById<EditText>(R.id.etReplaceQuery) }
     private lateinit var palette: EditorTheme
@@ -43,12 +44,16 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         val maxCountWidth = (width - dp(3 * 48 + 76)).coerceAtLeast(dp(48))
         if (count.maxWidth != maxCountWidth) count.maxWidth = maxCountWidth
         val fieldWidth = dp((176 * resources.configuration.fontScale).toInt())
-        val wideWidth = dp(10 * 48) + fieldWidth
+        val dividerParams = separator.layoutParams as LayoutParams
+        val dividerWidth = dividerParams.width + dividerParams.marginStart + dividerParams.marginEnd
+        val wideWidth = dp(11 * 48) + fieldWidth + dividerWidth
         val narrow = width < wideWidth
-        val buttons = options + listOf(expand, findViewById<ImageView>(R.id.btnFindPrev),
+        val buttons = options + listOf(expand, separator, findViewById<ImageView>(R.id.toggleResults),
+            findViewById<ImageView>(R.id.btnFindPrev),
             findViewById<ImageView>(R.id.btnFindNext))
-        val buttonWidth = if (narrow) minOf(dp(48), width / buttons.count { it.visibility != GONE }) else dp(48)
-        buttons.forEach { it.layoutParams.width = buttonWidth }
+        val visibleButtons = buttons.count { it !== separator && it.visibility != GONE }
+        val buttonWidth = if (narrow) minOf(dp(48), (width - dividerWidth).coerceAtLeast(0) / visibleButtons) else dp(48)
+        buttons.forEach { if (it !== separator) it.layoutParams.width = buttonWidth }
         if (narrow != compact) {
             compact = narrow
             val row = findViewById<LinearLayout>(R.id.queryRow)
@@ -101,6 +106,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
     fun applyPalette(theme: EditorTheme) {
         palette = theme
         setBackgroundColor(theme.surface)
+        separator.setBackgroundColor(theme.textSecondary)
         for (field in listOf(query, replacement)) {
             field.setTextColor(theme.textPrimary)
             field.setHintTextColor(theme.textSecondary)
@@ -133,6 +139,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         toggle.isEnabled = canEdit
         toggle.alpha = if (canEdit) 1f else 0.4f
         toggle.contentDescription = if (replacing) "Hide Replace" else "Show Replace"
+        toggle.tooltipText = toggle.contentDescription
         toggle.active(replacing)
         options[0].active(matchCase)
         options[1].active(wholeWord)
@@ -146,6 +153,7 @@ class FindBar(context: Context, attrs: AttributeSet) : LinearLayout(context, att
         multiline = enabled
         expand.active(enabled)
         expand.contentDescription = if (enabled) "Collapse multiline input" else "Expand multiline input"
+        expand.tooltipText = expand.contentDescription
         for (field in listOf(query, replacement)) {
             val start = field.selectionStart
             val end = field.selectionEnd

@@ -30,7 +30,7 @@ All typing options under **Settings → Editor** start off.
 
 ## Find, Replace & Go to Line
 - Tap **Aa**, underlined **ab** or `.*` for Match case, Whole word or Regular expression. Hold a button to see its name. Search within selection appears when Find opens with selected text.
-- Use literal or regular expression search, case and whole-word filters, multiline queries and a fixed selection scope. Tap the count for grouped results alongside the document.
+- Use literal or regular expression search, case and whole-word filters, multiline queries and a fixed selection scope. Tap **Show results** beside the navigation arrows to see matches grouped by line alongside the document.
 - Find navigates up to 1,000 matches. Replace All prepares the full set, including matches beyond the display limit. Review the count, scope and examples before confirming. Undo reverts the change in one step.
 - Tap the cursor position to preview a line or `line:column` and browse bookmarks.
 
