@@ -57,6 +57,14 @@ After separate authorization, create the annotated tag with `git tag -s v1.0.1-b
 
 The tag starts a fresh build. The unsigned APK is a workflow artifact that may be downloadable by readers. The signed APK travels encrypted to the publisher. Both APK artifacts expire after one day.
 
+Signing and publication share one 24-hour window from the GitHub workflow run's
+original creation time. Allow time for both reviews and job setup. After each
+approval, the workflow checks the run age immediately before the signing or
+publishing step starts. The step is blocked if the run is at least 24 hours old
+or its creation time is missing, invalid or in the future. Reruns do not extend
+the window. If it closes,
+inspect the tag, artifacts and any draft release before deciding how to recover.
+
 **Before signing**, download the encrypted mapping artifact for this commit and attempt. GitHub retains it for up to 30 days. Compare the SHA-256 of `mapping.zip.gpg` with the rebuild summary. In an empty private directory outside the checkout, using the offline recipient key, run the following commands.
 
 ```sh
