@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(le, LineEnding::LF);
         assert_eq!(rope.len_lines(), repeat_count + 1);
 
-        // Budget check: 100MB open must take < 1000ms
+        // Budget check: 100 MB open must take less than 1.5 seconds.
         assert!(
             duration < std::time::Duration::from_millis(1500),
             "Loading 100MB file took too long: {:?}",
