@@ -1,7 +1,6 @@
-name: Release Aspen Beta 1 with approval
+name: Release Aspen 1.0.0 with approval
 on:
-  push:
-    tags: ['v0.1.0']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +12,7 @@ concurrency:
 
 jobs:
   manifest:
-    if: github.repository == 'kalaLokia/texto' && github.event.created && !github.event.deleted && !github.event.forced
+    if: github.repository == 'kalaLokia/texto' && github.ref == 'refs/tags/v1.0.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -40,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
-        run: python3 tools/release/beta_gate.py
+        run: python3 tools/release/release_gate.py
   rebuild:
     needs: manifest
     permissions:
@@ -113,7 +112,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
-        run: python3 tools/release/beta_gate.py incoming/universal.apk
+        run: python3 tools/release/release_gate.py incoming/universal.apk
       # Both approvals share one window, including queue time and reruns.
       - &approval-window
         name: Require a release run less than 24 hours old
@@ -139,11 +138,11 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           TRANSFER_SECRET: ${{ secrets.TRANSFER_SECRET }}
-        run: python3 tools/release/package_beta.py sign
+        run: python3 tools/release/package_release.py sign
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sealed-${{ github.run_attempt }}
-          path: beta.gpg
+          path: release.gpg
           if-no-files-found: error
           retention-days: 1
   publish:
@@ -179,11 +178,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
-        run: python3 tools/release/beta_gate.py
+        run: python3 tools/release/release_gate.py
       - *approval-window
-      - name: Verify, stage, compare downloads and publish prerelease
+      - name: Verify, stage, compare downloads and publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED_SHA: ${{ needs.sign.outputs.signed_sha }}
           TRANSFER_SECRET: ${{ secrets.TRANSFER_SECRET }}
-        run: python3 tools/release/publish_beta.py
+        run: python3 tools/release/publish_release.py

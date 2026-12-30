@@ -7,8 +7,8 @@
 <p align="center">A lightweight, offline text editor for Android.</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Aspen-0.1.0-blue" alt="Aspen 0.1.0"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/Status-Unreleased-orange" alt="Status: Unreleased"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Aspen-1.0.0-blue" alt="Aspen 1.0.0"></a>
+  <a href="https://github.com/kalaLokia/texto/releases"><img src="https://img.shields.io/github/v/release/kalaLokia/texto?include_prereleases&amp;label=Published" alt="Latest published version including prereleases"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 8+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
   <a href="https://github.com/kalaLokia/texto/actions/workflows/rehearse.yml"><img src="https://img.shields.io/github/actions/workflow/status/kalaLokia/texto/rehearse.yml?branch=main&amp;label=Build" alt="Latest rehearsal build on main"></a>
@@ -31,9 +31,11 @@ Jot down a note, search a large log or read Markdown with diagrams. The controls
 
 ## Install
 
-Aspen Beta 1 (build 4) is still in testing. There’s no public APK yet. The first public beta will be 0.1.0. We’re reserving 1.0.0 for the first stable release.
+Download the universal APK and `SHA256SUMS` from [GitHub Releases](https://github.com/kalaLokia/texto/releases). Follow the [signature and checksum checks](docs/releasing.md#install-or-update-a-github-apk) before installing. Texto supports Android 8.0 and newer on ARM64 and x86-64.
 
-To try Texto on an Android 8.0 or newer emulator, follow the [build guide](docs/building.md) and install `app/build/outputs/apk/debug/app-universal-debug.apk`. It supports both ARM64 and x86-64.
+**Aspen 1.0.0 (build 5)** is the first stable target. Check the release label before downloading. [0.1.0 (build 4)](https://github.com/kalaLokia/texto/releases/tag/v0.1.0) is the public beta. To upgrade, save important edits and install the newer APK over the existing app. Uninstalling can erase drafts and settings.
+
+For development, see the [build guide](docs/building.md). The [F-Droid packaging notes](docs/fdroid.md) describe the proposed distribution path.
 
 ## Open and edit files
 

@@ -2,6 +2,12 @@
 
 Run commands from the repository root after installing the [build prerequisites](building.md#prerequisites). Use synthetic files. **Instrumentation clears Texto’s private drafts.** Use a disposable emulator and check its serial before installing or running tests.
 
+## Aspen stable upgrade
+
+Use the published [0.1.0 beta](https://github.com/kalaLokia/texto/releases/tag/v0.1.0) as the upgrade baseline. Verify its checksum and certificate first. On a disposable emulator, open a synthetic CRLF file through the system picker, make an unsaved edit in another tab and change word wrap. Record the tab order, active tab, source hash and persisted permission. Background the app before installing the signed build 5 with `adb install -r`. Check the same state after reopening and after a cold start. Confirm the source bytes are unchanged and About shows 1.0.0 (5) without a Beta badge.
+
+Also test a fresh install on a disposable emulator. Keep the signed install separate from instrumentation. Before production signing, rehearse the upgrade with both APKs signed by the same disposable key. Record this separately from production certificate verification.
+
 ## Phone testing
 
 Follow the [isolated device checklist](#physical-device-checklist). Keep instrumentation on disposable emulators.

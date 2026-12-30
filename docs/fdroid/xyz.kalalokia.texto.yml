@@ -1,0 +1,40 @@
+Categories:
+  - Note
+License: GPL-3.0-only
+SourceCode: https://github.com/kalaLokia/texto
+IssueTracker: https://github.com/kalaLokia/texto/issues
+Changelog: https://github.com/kalaLokia/texto/releases
+
+AutoName: Texto
+
+RepoType: git
+Repo: https://github.com/kalaLokia/texto.git
+Binaries: https://github.com/kalaLokia/texto/releases/download/v%v/Texto-v%v.apk
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 5
+    commit: v1.0.0
+    subdir: app
+    sudo:
+      - apt-get update
+      - apt-get install -y rustup
+      - install -d -o vagrant /home/runner/.cargo
+    output: build/outputs/apk/release/app-universal-release-unsigned.apk
+    build:
+      - export CARGO_HOME=/home/runner/.cargo
+      - rustup default 1.100.0
+      - rustup target add aarch64-linux-android x86_64-linux-android
+      - cargo install cargo-ndk@4.1.2 --locked
+      - mkdir -p "$HOME/.cargo/bin"
+      - test -x "$HOME/.cargo/bin/cargo" || ln -s "$(command -v cargo)" "$HOME/.cargo/bin/cargo"
+      - export PATH="$CARGO_HOME/bin:$PATH"
+      - cd .. && gradle --no-watch-fs :app:assembleRelease
+    ndk: 28.2.13676358
+
+AllowedAPKSigningKeys: dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7
+
+AutoUpdateMode: None
+UpdateCheckMode: None
+CurrentVersion: 1.0.0
+CurrentVersionCode: 5

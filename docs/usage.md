@@ -2,6 +2,12 @@
 
 Open **Settings → Advanced → Tips and gestures** for offline help. Save explicitly to update the original file. Recovery restores the last successfully stored private draft.
 
+## Upgrading from the public beta
+
+Save important changes and back up your files before updating. Use the [installation checks](releasing.md#install-or-update-a-github-apk) and install over the existing app. If Android refuses the update, check the signing certificate and build number before doing anything else. Uninstalling deletes private drafts.
+
+In **Settings → About**, the public beta shows 0.1.0 (4) and a Beta badge. Stable Aspen shows 1.0.0 (5). Check your open tabs and recovered edits before saving. If you see a recovery warning, use the recovery controls in **Settings** and save a separate copy of any visible edits.
+
 ## Phone-First Interface
 - **Dual View / Edit Modes:** Quick one-tap toggle between viewing (read-only posture with no virtual keyboard) and editing.
 - **Intelligent Mode Defaulting:** Files opened from external sources (File Manager, Share sheet, or `texto` CLI) default to **View Mode** to prevent accidental keyboard popups, while files created or opened within the app default to **Edit Mode**.

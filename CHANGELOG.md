@@ -1,6 +1,12 @@
 # Changelog
 
-## Texto Aspen 0.1.0 Beta 1 (build 4) — Unreleased
+## Texto Aspen 1.0.0 (build 5) — Stable candidate
+
+- Carries forward the editor, recovery and offline Reader from the public beta. Settings → About displays the stable version without a Beta badge.
+- Updates installation, upgrade and verification guidance. Use build 5 to distinguish this release from the archived private build 2.
+- The Android 8 Reader limitation below still applies.
+
+## Texto Aspen 0.1.0 Beta 1 (build 4) — 30 December 2026
 
 - Added the violet fan launcher icon and monochrome artwork for themed icons.
 - Rebuilt offline Mermaid without the optional ELK layout. Use standard flowcharts instead.

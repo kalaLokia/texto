@@ -1,0 +1,5 @@
+Aspen 1.0.0 is Texto’s first stable release. Edit plain text, search large files, preview replacements and read Markdown with offline diagrams.
+
+Install over 0.1.0 to keep drafts and settings. Save important edits first. Confirm build 5 in Settings → About.
+
+On Android 8 with older WebView versions, large Markdown files with very long words can open slowly in Reader.

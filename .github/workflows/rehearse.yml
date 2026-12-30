@@ -1,4 +1,4 @@
-name: Rehearse Android beta without publishing
+name: Rehearse Android release without publishing
 on:
   workflow_dispatch:
     inputs:
@@ -53,4 +53,7 @@ jobs:
             "$REVIEWED_SHA" "${checksum%% *}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Exercise disposable signing and packaging
         if: inputs.mode == 'verify'
-        run: python3 tools/rehearse-beta.py "$REVIEWED_SHA" "$REVIEWED_DIGEST"
+        run: |
+          python3 -m venv "$RUNNER_TEMP/replay"
+          "$RUNNER_TEMP/replay/bin/pip" install --require-hashes --no-deps -r tools/release/replay.txt
+          "$RUNNER_TEMP/replay/bin/python" tools/rehearse-release.py "$REVIEWED_SHA" "$REVIEWED_DIGEST"
