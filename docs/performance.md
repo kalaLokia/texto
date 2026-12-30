@@ -1,10 +1,50 @@
 # Performance measurements
 
+## Current comparisons
+
+No maintainer acceptance is recorded here. References below are historical. A dash means no comparable delta. Missing run details are unknown. See the dated tables below for conditions and individual samples.
+
+| Workload | Historical reference | Latest evidence | Change |
+| --- | --- | --- | --- |
+| Host Rust loader, 101,000,000 bytes | Unmeasured here | Unmeasured here | — |
+| API 37 optimized 100 MB first draw | Phase 0, 41 ms | Phase 10, 53 ms | +12 ms (+29%), investigate OS and keyboard differences |
+| API 37 save to clean | 66 ms | 66 ms | 0 ms |
+| Android 15 first draw / save | Unmatched | 49 / 100 ms | — |
+| Pixel 9a picker tap to visible title | Unmatched | 917 ms | — |
+| API 37 Find UI through EOF | 146 ms | Phase 10, 161 ms | +15 ms, repeat matched |
+| Reader article header | Phase 9 B before, 114 ms | Optimized B, 20.7 ms | −93.3 ms |
+| Reader article page | Phase 9 B before, 222 ms | Optimized B, 231 ms | +9 ms |
+| Android 8 long words | 12,737 ms | 13,759 ms | +1,022 ms, both miss 8 s |
+| Resize UI call | Synchronous 15.423 ms | Background 0.084 ms | −15.339 ms |
+| Phase 6 Replace All | Phase 0, 20 ms | 20 ms | 0 ms |
+| Syntax mixed p95 interval, wrap off / on | 16.67 / 16.67 ms | Repeat 16.67 / 16.67 ms | 0 ms, see stalls below |
+| 500 bookmarks, wrap off / on | Unmatched | 0 / 1 late intervals per 720 | — |
+| Edge jumps with 500 marks, off / on | 19.59 / 19.63 ms | Repeat 18.34 / 17.67 ms | −1.25 / −1.96 ms |
+| Tab list pre-draw | Unmatched | 16.291 ms | — |
+| Aspen build 5 | No attributed run | Unmeasured | — |
+
+For a new 100 MB run use the [file matrix](verification.md#large-file-benchmarks). Match the endpoint, fixture and environment before adding the median and range here. Keep the earlier reference until review.
+
+The v1.0.0 [performance archive](https://github.com/kalaLokia/texto/blob/v1.0.0/docs/performance.md) and [verification archive](https://github.com/kalaLokia/texto/blob/v1.0.0/docs/verification.md) preserve the original records. The tag dates the archive only.
+
+Maintain the rolling baseline and selected release milestones here. Keep intermediate results in Git history and retain the four existing raw CSVs as evidence. Use [verification.md](verification.md) for commands and targets.
+
+For each workload, show the accepted baseline, latest comparable run and change. Record the revision, date, device, Android version, packaged Rust profile, fixture, timing boundaries and sample method. Separate runs when these conditions make comparisons misleading. Report absolute differences when the baseline is zero.
+
+Compare each new result before replacing the baseline. Keep regressions visible until reviewed. Preserve release milestones when advancing the baseline and label unmeasured cases explicitly. Only attribute measurements to a release when the tested revision and build support that claim.
+
+**Baseline approval.** The maintainer accepts a baseline after reviewing the measurement evidence and any tradeoffs. Record the decision, revision and conditions in performance.md. Exclude hosted CI timings from this record. Keep CI pass criteria in the test suite.
+
+- Follow the existing workload protocol first. For new latency tests, use one warm-up and at least five measured runs, reporting median and range. For scrolling, report per-pass p95, slow intervals and worst stalls from the prescribed frame samples. Keep memory, size and correctness criteria separate.
+- For latency without a specific budget, use the Reader investigation rule provisionally. Flag a slowdown exceeding both 10% and 2 ms versus the baseline. For zero baselines use the absolute threshold. Repeat a matched series before calling a relative slowdown a regression. Record inconsistent results as inconclusive. Always flag missed absolute targets and correctness failures, even within that band.
+
+## Historical evidence
+
 Historical emulator runs show how to repeat the tests. Device performance and provider latency can differ.
 
 ## December 2026 baseline
 
-Measured 18 December 2026 on production source `6056454f275df039c86a605af1009f9634436156` with test-only additions on `codex/redesign-phase-0`. The [verification guide](verification.md) also contains earlier measurements.
+Measured 18 December 2026 on production source `6056454f275df039c86a605af1009f9634436156` with test-only additions on `codex/redesign-phase-0`. The [verification guide](verification.md) contains the procedures.
 
 ## Environment and controls
 
@@ -99,36 +139,7 @@ All eight packaged copies of `libeditor_core.so` matched the corresponding Cargo
 
 ## Repeating this run
 
-Follow the [routine checks](verification.md#routine-checks) on a disposable emulator. Instrumentation removes private drafts. Rebuild with the [optimized command](verification.md#large-file-benchmarks) and reinstall both APKs. Verify the serial and profile again. Capture logcat continuously from a second shell to avoid losing early samples.
-
-```sh
-adb -s "${ANDROID_SERIAL:?}" logcat -T 1 -s TextoBench SearchBench SyntaxBench InteractionBench
-```
-
-Run the matrix in separate invocations to isolate syntax memory. Check each runner summary. The last loop measures process-cold launch after the synthetic drafts have been cleared. Confirm each launch reports COLD.
-
-```sh
-pkg=xyz.kalalokia.texto
-runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
-run_texto_bench() {
-    adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e largeFiles true \
-        -e mixed "${2:-false}" -e class "$1" "$runner"
-}
-run_texto_bench "$pkg.RedesignFixtureTest,$pkg.ProviderIoTest,$pkg.InteractionPerformanceTest"
-run_texto_bench "$pkg.FilePerformanceTest,$pkg.SearchPerformanceTest,$pkg.SearchSafetyTest"
-for run in 0 1 2 3 4 5; do
-    run_texto_bench "$pkg.FilePerformanceTest#startupPrioritizesActiveDraft"
-    run_texto_bench "$pkg.SyntaxPerformanceTest" false
-    run_texto_bench "$pkg.SyntaxPerformanceTest" true
-done
-for run in 0 1 2 3 4 5; do
-    adb -s "$ANDROID_SERIAL" shell am start -S -W -n "$pkg/.ui.MainActivity"
-    sleep 1
-    adb -s "$ANDROID_SERIAL" shell dumpsys meminfo "$pkg"
-done
-```
-
-The original recovery probe sampled after launch returned, which can hide the difference between active and complete recovery. Repeat recovery separately with the draw probe in this branch. For a diagnostic trace, bracket an extra mixed syntax run with `adb shell atrace --async_start -b 32768 gfx view dalvik am` and `adb shell atrace --async_stop > trace.txt` using the verified ANDROID_SERIAL. Exclude that pass from the baseline.
+See the [repeat procedure](verification.md#repeating-this-run).
 
 ## December 2026 follow-up
 
@@ -402,7 +413,7 @@ Reader suite passed the tab-switch regression.
 
 ## How to interpret these measurements
 
-- Follow the [verification commands](verification.md#phase-9-offline-reader).
+- Follow the [verification commands](verification.md#offline-reader).
   The AVD ran headless, read-only, without snapshots, Android 17 API 37
   build CE2A.260420.051.A2/16418371, ARM64, WebView 157.0.8103.50.
   All builds used the universal debug APK with optimized Rust. After
@@ -478,3 +489,140 @@ An unsaved test marker and caret survived the in-place update without changing s
 Five 100 MB reopens on the updated build measured 799, 939, 915, 1,001 and 917 ms from dispatching the picker tap to the first host sample matching the visible title. Median was 917 ms. Each reopen was preceded by closing the tab and followed by verifying a nonempty 2,048-character editor accessibility window. These are coarse observations that include the picker, ADB and screen polling overhead. They are not exact first-text draw measurements.
 
 Cloud writes and grant revocation, hardware keyboard and spoken TalkBack, reboot and memory-pressure recovery, long thermal runs and removable storage remain outside this pass.
+
+## Phase 6 resize measurements
+
+The test alternates 1,080 and 1,920 px widths over 500,000 ASCII records of 200 bytes each including LF. It checks the reading anchor and compares the resulting row counts with a fresh layout after each resize. The first call warms up the test. Times below are medians and ranges in milliseconds for five calls on the Pixel 9a API 37 emulator using optimized Rust. The UI column measures the editor layout call. Ready time includes dispatch and polling for the new width, with a 1 ms sleep between polls. Neither includes display presentation.
+
+| Implementation | UI call | Layout ready |
+| --- | ---: | ---: |
+| Synchronous | 15.423 (14.952–15.481) | 15.596 (15.121–16.008) |
+| Background resize, first run | 0.084 (0.075–0.090) | 15.697 (15.445–15.897) |
+| Background resize, final build | 0.084 (0.078–0.127) | 15.051 (14.075–16.228) |
+
+The synchronous run used a quarter-row offset because the previous code rounded the exact line boundary down by one line. The background run includes the rounding fix and uses the exact boundary. Documents with at least 1,000,000 UTF-16 units or 50,000 logical lines keep their current layout during a width change. Initial layout and small resizes remain synchronous.
+
+The final build also ran `SyntaxPerformanceTest` with `largeFiles=true` on the 100 MB Rust fixture. Mixed runs set `mixed=true` to allow draft work during scrolling. Each series is one process with five timed events per mode after warm-up and 360 scrolling intervals per mode. Values are milliseconds except the interval count. These emulator checks have fewer samples than Phase 0 and cannot establish physical 60 or 120 Hz performance.
+
+| Series | Wrap | Jump to 500,000 | Edit at start | Draw p95 | Interval p95 | Over 25 ms | Worst interval |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Settled | Off | 18.49 (16.91–22.64) | 16.37 (6.94–20.49) | 2.28 | 16.67 | 0 | 16.67 |
+| Settled | On | 16.67 (16.17–22.62) | 15.13 (14.79–16.68) | 0.53 | 16.67 | 0 | 16.67 |
+| Mixed | Off | 19.21 (18.10–20.18) | 16.20 (15.42–21.33) | 4.84 | 16.67 | 1 | 33.33 |
+| Mixed | On | 17.16 (8.32–19.95) | 17.38 (10.18–19.61) | 0.63 | 16.67 | 1 | 33.33 |
+| Mixed repeat | Off | 16.47 (15.25–21.25) | 17.22 (13.56–34.25) | 2.33 | 16.67 | 0 | 16.67 |
+| Mixed repeat | On | 16.33 (14.59–21.24) | 15.84 (13.41–25.66) | 0.61 | 16.67 | 0 | 16.67 |
+
+After adding the canvas cues, a mixed run on the same Rust fixture measured a 16.67 ms p95 frame interval in both modes. Of 360 intervals per mode, two unwrapped intervals exceeded 25 ms (worst 33.33 ms) and none wrapped (worst 16.67 ms). Draw p95 was 4.62 ms unwrapped and 0.65 ms wrapped. Median jump time was 19.06 ms (16.60–21.31) unwrapped and 15.13 ms (12.42–17.58) wrapped. A wrapped edit at the start took 15.62 ms (7.53–17.38). These timings cover the log fixture. The CSV tests check rendering separately.
+
+### Bookmark rendering
+
+The [bookmark test](verification.md#bookmark-rendering) used 500 marks on the 100 MB Rust fixture. The first run exceeded the slow-interval target unwrapped (9/360 over 25 ms). Repeating with marks gave 0/360 unwrapped and 1/360 wrapped. A control without marks gave 0/360 in both modes.
+
+After merging overlapping track ticks, two further runs yielded the following results in milliseconds. Jump and edit values pool runs 1–5 from each process. Each scrolling pass measured 360 intervals per mode. This is an emulator check, with no physical refresh-rate claim.
+
+| Wrap | Jump to 500,000 | Edit at start | Draw p95 per pass | Interval p95 | Over 25 ms | Worst interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 16.71 (10.96–22.74) | 16.13 (11.27–30.64) | 4.54, 5.16 | 16.67 | 0/720 | 16.67 |
+| On | 16.63 (6.92–22.87) | 16.45 (10.49–31.36) | 0.65, 0.44 | 16.67 | 1/720 | 33.33 |
+
+### Edge navigation
+
+The [edge suite](verification.md#edge-navigation) exercised navigation and wrapping. All 32 passed on the API 37 Pixel 9a emulator. The 500,000-line log test sends 100 moves before a frame callback. The wrapped CSV test checks the physical line, bounded preview and cancellation. Manual checks used a right drag and Return with Gboard open and a left drag after changing Settings with Gboard closed.
+
+The optimized 100 MB mixed benchmark measured ordinary scrolling and jumps separately from the gesture checks. Each row uses five timed jumps and edits after warm-up. Times are milliseconds.
+
+| Bookmarks | Wrap | Median jump | Median edit at start | Draw p95 |
+| --- | --- | ---: | ---: | ---: |
+| None | Off | 18.30 | 15.45 | 1.53 |
+| None | On | 17.79 | 17.56 | 0.56 |
+| 500 | Off | 19.59 | 15.79 | 1.47 |
+| 500 | On | 19.63 | 18.47 | 0.61 |
+| 500 repeat | Off | 18.34 | 15.14 | 1.48 |
+| 500 repeat | On | 17.67 | 16.40 | 0.58 |
+
+Each pass had 360 intervals with p95 and maximum 16.67 ms. The first wrapped jump median with marks exceeded the baseline budget against 16.82 ms. The repeat was within budget. These short emulator runs do not establish physical device frame rates.
+
+### Phase 6 Replace All
+
+The [replacement test](verification.md#replace-all) used optimized Rust on the API 37 Pixel 9a emulator. Each comparison below excludes one warm-up process and run 0 of each of five measured processes. The 100 MB fixture has 100 literal matches and no active bookmarks. Times are medians and ranges in milliseconds.
+
+| Build | Replace All | Undo |
+| --- | ---: | ---: |
+| [Phase 0 baseline](#local-files-and-search) | 20 (19–27) | 0 (0–0) |
+| Phase 5 control, `3cf1060` | 27 (26–29) | 0 (0–0) |
+| Phase 6 with bookmark history, before optimization | 31 (26–38) | 0 (0–0) |
+| Phase 6 with bookmark history, reusing ending counts | 20 (19–21) | 0 (0–0) |
+
+The optimized path reuses CR, LF and CRLF counts for nonempty literal substitutions containing no CR or LF on either side. Regex, deletions and changes involving line endings still recount the result. A deletion between CR and LF can create a CRLF pair. The benchmark measures sparse literal replacements and does not establish the cost of dense regex edits. Zero means below the timer's millisecond resolution.
+
+## Reference measurements
+
+On 17 December 2026, commit `856388e` recorded 56 Rust, 20 JVM and 130 Android tests passing. Lint reported 0 errors and 375 warnings, including shared URI handling. The walkthrough used a development-signed minified APK. The large-file matrix ran before the last reader-only fix.
+
+The disposable Pixel 9a emulator ran API 37, ARM64, 16 KiB pages and 60 Hz. Values below are median milliseconds over five runs after warm-up, with ranges for the repeat. The earlier column uses the same optimized native profile.
+
+| 100 MB workload | Earlier optimized measurement | Review |
+| --- | ---: | ---: |
+| Open to first draw | 45 | 46 (44–49) |
+| Save to clean revision | 53 | 50 (49–82) |
+| Absent search | 18 | 18 (18–18) |
+| Search at EOF | 18 | 18 (18–19) |
+| Replace All | 19 | 19 (18–19) |
+| Find bar to EOF result including debounce | 148 | 145 (143–149) |
+| Line 500,000 jump, no wrap | 19.77 | 21.26 (20.74–21.92) |
+| Line 500,000 jump, wrap | 17.30 | 16.84 (15.95–19.32) |
+| Wrapped edit at start | 16.94 | 16.94 (15.73–24.10) |
+
+Scrolling covered 360 intervals per mode. The p95 interval was 16.67 ms in each. Three unwrapped and five wrapped intervals exceeded 20 ms. First draw does not imply that colors have finished rendering.
+
+These measurements cover local files on one emulator. API 26 and 35, x86_64 execution, physical devices, 120 Hz and remote provider throughput were outside this run. A process killed before draft publication can lose recent edits. A provider failure during transfer can leave a partial destination. Long regex calls and very long lexer lines can delay cancellation.
+
+### Phase 4 measurements
+
+Base and rollback point `b0a37b1`. The working tree on
+`codex/redesign-phase-4-tabs` was tested on a disposable Pixel 9a API 37
+ARM64 emulator at 60 Hz. The debug APK used optimized Rust. The packaged
+ARM64 library matched the stripped release artifact. The old dropdown has
+no equivalent combined workload, so these results establish a new baseline.
+
+| Workload | Five measured runs after warm-up | Result |
+| --- | --- | --- |
+| First list pre-draw | 19.152, 14.181, 17.095, 13.597, 16.291 ms | Median 16.291 ms against 100 ms |
+| List scrolling | 1,800 intervals | p95 and maximum 16.666 ms, none over 25 ms |
+| Grip reorder | 1,800 intervals | p95 and maximum 16.666 ms, none over 25 ms |
+
+The first opening before warm-up took 26.087 ms. Physical devices, 120 Hz
+and remote document providers still require separate verification. Older
+builds can read the original draft and history fields but may drop pin and
+reading position metadata when rewriting those records.
+
+The final candidate passed 23 JVM and 190 emulator tests. Lint reported
+0 errors and 245 warnings. The first full run caught equal-timestamp
+Recents ordering on Undo and a Settings assertion before resume. Both
+checks passed on the rerun. Manual checks included opening from Gboard,
+creating a draft, pinning, selection, Grid, Recents, search, clear and Back.
+
+### Phase 8 search and replacement
+
+The [search tests](verification.md#search-and-replacement) used optimized Rust. The disposable Pixel 9a emulator (API 37, ARM64) gave
+the following results for 100 MB after one warm-up and five measured runs.
+The EOF search includes the 100 ms debounce. The other rows use 100 literal
+matches and exclude user decision time.
+
+| Workload | Median | Range |
+| --- | ---: | ---: |
+| Find UI to EOF | 160 ms | 151–164 ms |
+| Native literal scan through JNI | 19 ms | 18–22 ms |
+| Prepare private replacement with examples | 20 ms | 19–22 ms |
+| Publish prepared replacement through JNI | 127 µs | 116–147 µs |
+
+The original EOF median was 146 ms. The new median was 9.6% higher and
+below the 200 ms target. Publication measures the revision-checked swap.
+The subsequent Find refresh and editor redraw are outside that timer.
+
+### Android 15 files and Android 8 Reader
+
+The Android 15 optimized debug file matrix opened, edited, saved and compared every byte at 1, 10, 50 and 100 decimal MB. After one warm-up the 100 MB first matching draw was 49 ms median (44–54), save-to-clean 100 ms (85–101). These local synthetic measurements precede the final cursor-menu fix. They exclude display presentation and cloud provider latency.
+
+The legacy Reader benchmark cancels an immediate open, reopens 5 MiB of long words, waits for content height and Find and compares all source characters after closing. Android 8 took 12,737 ms on the first candidate and 13,759 ms on the final rerun, above the 8 s target. Both preserved the source. CSS and additional word-break experiments did not establish an acceptable equivalent layout within budget. Keep this workload on the release checklist. The existing delayed progress feedback and immediate Back path remain available. See the [rerun procedure](verification.md#benchmarks-and-limits).

@@ -1,0 +1,3 @@
+- [ ] Describe scope, user impact and dependencies.
+- [ ] List checks run, revision, conditions and results.
+- [ ] Explain skipped checks, remaining risks and follow-up ownership.

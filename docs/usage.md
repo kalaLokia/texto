@@ -4,7 +4,7 @@ Open **Settings → Advanced → Tips and gestures** for offline help. Save expl
 
 ## Upgrading from the public beta
 
-Save important changes and back up your files before updating. Use the [installation checks](releasing.md#install-or-update-a-github-apk) and install over the existing app. If Android refuses the update, check the signing certificate and build number before doing anything else. Uninstalling deletes private drafts.
+Save important changes and back up your files before updating. Use the [installation checks](installation.md) and install over the existing app. If Android refuses the update, check the signing certificate and build number before doing anything else. Uninstalling deletes private drafts.
 
 In **Settings → About**, the public beta shows 0.1.0 (4) and a Beta badge. Stable Aspen shows 1.0.0 (5). Check your open tabs and recovered edits before saving. If you see a recovery warning, use the recovery controls in **Settings** and save a separate copy of any visible edits.
 

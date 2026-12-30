@@ -1,5 +1,7 @@
+use pulldown_cmark::{
+    CodeBlockKind, Event, HeadingLevel, MetadataBlockKind, Options, Parser, Tag, TagEnd,
+};
 use ropey::Rope;
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, MetadataBlockKind, Options, Parser, Tag, TagEnd};
 
 pub const MAX_MARKDOWN_BYTES: usize = 5 * 1024 * 1024;
 
@@ -174,7 +176,9 @@ pub fn markdown_str_to_html(markdown: &str) -> String {
                 Tag::Strikethrough => {
                     out.push_str("<del>");
                 }
-                Tag::Link { dest_url, title, .. } => {
+                Tag::Link {
+                    dest_url, title, ..
+                } => {
                     let allowed = is_allowed_link(&dest_url);
                     link_allowed_stack.push(allowed);
                     if allowed {
@@ -417,7 +421,9 @@ mod tests {
         assert!(html.contains("<input type=\"checkbox\" disabled>"));
         assert!(html.contains("<input type=\"checkbox\" checked disabled>"));
         assert!(html.contains("<del>crossed out</del>"));
-        assert!(html.contains("<sup class=\"footnote-ref\"><a href=\"#fn-note\" id=\"fnref-note\">[note]</a></sup>"));
+        assert!(html.contains(
+            "<sup class=\"footnote-ref\"><a href=\"#fn-note\" id=\"fnref-note\">[note]</a></sup>"
+        ));
         assert!(html.contains("<section class=\"footnotes\">"));
         assert!(html.contains("A footnote."));
     }

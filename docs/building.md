@@ -15,6 +15,8 @@
     rustup target add x86_64-linux-android
     ```
 
+For [routine checks](verification.md#routine-checks), also install Python 3.10+, Git, GnuPG, Build Tools 37.0.0 and `rustup component add rustfmt clippy`. Export JAVA_HOME, ANDROID_HOME and ANDROID_NDK_HOME pointing to the JDK, SDK and pinned NDK. Put Java and Cargo on PATH. Allow dependency downloads on the first run. The checker fetches locked crates for both targets before offline notice verification.
+
 ## Building the Rust Native Core
 
 From the repository root, run the host tests and generate both native profiles.
@@ -34,15 +36,6 @@ From the repository root:
 
 # Build the unsigned release bundle in a separate invocation
 ./gradlew -PbundleBuild=true :app:bundleRelease
-
-# Benchmark an optimized Rust library with Android instrumentation
-./gradlew -PoptimizedRust=true assembleDebug assembleDebugAndroidTest
-
-# Run unit tests
-./gradlew test
-
-# Run only with a disposable emulator as the sole connected device. Tests clear private drafts.
-./gradlew connectedDebugAndroidTest
 ```
 
 The bundle command writes `app/build/bundle/outputs/bundle/release/app-release.aab`.

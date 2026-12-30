@@ -37,3 +37,7 @@ Kotlin paths below are relative to `app/src/main/java/xyz/kalalokia/texto/`. Rus
 2. Run focused tests for the changed layer, then the relevant suites in the [verification guide](docs/verification.md). Before Android work, check the toolchain and disposable emulator. Use the emulator by default. Request a physical device only when the emulator cannot reliably answer a specific question. On an authorized phone, prefer Private Space and use Texto Device Test with disposable files. Run instrumentation only on disposable emulators because it clears private drafts. Never target personal data.
 3. For UI changes, exercise the actual interaction on the emulator, including keyboard open and closed. For native or performance changes, check the packaged Rust profile. Keep generated binaries out of Git.
 4. Report what changed, tests run and remaining risks. Commit only with explicit approval. Allow time for GPG pinentry, keep signing enabled and verify the resulting signature. Merge and push each require explicit instructions. Use `git merge --ff-only` on `main` after approval. If histories diverge, stop and review before integrating.
+
+## Coordination
+
+Before parallel edits, agree on file ownership and dependencies in the active discussion or PR. Assign one integrator for shared files, including [benchmark comparisons](docs/performance.md#current-comparisons). Send run conditions with results. The integrator checks comparability on the combined revision and reruns combined checks. Use the [PR handoff](.github/pull_request_template.md) in chat too.

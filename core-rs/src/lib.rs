@@ -1,5 +1,4 @@
 mod bookmarks;
-mod tools;
 pub mod buffer;
 pub mod document;
 mod handles;
@@ -9,6 +8,7 @@ pub mod jni_api;
 pub mod markdown;
 pub mod search;
 pub mod syntax;
+mod tools;
 pub mod undo;
 
 pub fn get_core_version() -> &'static str {

@@ -149,7 +149,7 @@ Saving captures a detached rope and its file format. Only a successful completio
 
 Each activity allows one running Markdown render and one pending request. Superseding a request discards its queued work. A running native call may finish, but only the current request can publish to the main thread's cache and WebView. Validation covers the tab, document instance, revision, theme, font size and reader lifetime.
 
-See the [verification guide](verification.md) for file, search and rendering benchmarks and steps to test draft recovery.
+See the [verification guide](verification.md) for file, search and rendering commands and [performance results](performance.md) and steps to test draft recovery.
 
 ## Draft recovery
 
@@ -207,6 +207,6 @@ texto/
 ├── build.gradle.kts            # Root build script
 ├── settings.gradle.kts         # Settings script
 ├── AGENTS.md                   # Project context and contributor workflow
-├── docs/verification.md        # Regression checks and benchmark reference
+├── docs/verification.md        # Regression checks and benchmark procedures
 └── README.md                   # Project documentation
 ```

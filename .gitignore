@@ -44,3 +44,6 @@ keystore.properties
 signing.properties
 *.pem
 *.key
+
+# Python helper imports
+__pycache__/

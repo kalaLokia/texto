@@ -1,0 +1,40 @@
+name: Routine checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.0
+      # A newer main push can cancel an earlier run, so check the entire tree.
+      BASE: ${{ github.event.pull_request.base.sha || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ubuntu24-java17-sdk35-37-ndk28.2.13676358-rust1.100.0-cargondk4.1.2-${{ hashFiles('core-rs/Cargo.lock', '**/*.gradle.kts', 'gradle/**/*.toml', 'gradle/wrapper/*.properties') }}
+      - name: Prepare toolchain
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt --target aarch64-linux-android,x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+          gpg --version
+      - run: python3 tools/check.py --base "$BASE"

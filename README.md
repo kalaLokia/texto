@@ -7,12 +7,11 @@
 <p align="center">A lightweight, offline text editor for Android.</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Aspen-1.0.0-blue" alt="Aspen 1.0.0"></a>
-  <a href="https://github.com/kalaLokia/texto/releases"><img src="https://img.shields.io/github/v/release/kalaLokia/texto?include_prereleases&amp;label=Published" alt="Latest published version including prereleases"></a>
+  <a href="https://github.com/kalaLokia/texto/releases/latest"><img src="https://img.shields.io/github/v/release/kalaLokia/texto?label=Stable" alt="Latest stable release"></a>
   <a href="https://github.com/kalaLokia/texto/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FkalaLokia%2Ftexto%2Fapk-downloads%2Fapk-downloads.json" alt="APK downloads across all releases"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 8+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
-  <a href="https://github.com/kalaLokia/texto/actions/workflows/rehearse.yml"><img src="https://img.shields.io/github/actions/workflow/status/kalaLokia/texto/rehearse.yml?branch=main&amp;label=Build" alt="Latest rehearsal build on main"></a>
+  <a href="https://github.com/kalaLokia/texto/actions/workflows/rehearse.yml"><img src="https://img.shields.io/github/actions/workflow/status/kalaLokia/texto/rehearse.yml?branch=main&amp;label=Manual%20rehearsal" alt="Latest rehearsal build on main"></a>
 </p>
 
 <p align="center">
@@ -32,9 +31,9 @@ Jot down a note, search a large log or read Markdown with diagrams. The controls
 
 ## Install
 
-Download the universal APK and `SHA256SUMS` from [GitHub Releases](https://github.com/kalaLokia/texto/releases). Follow the [signature and checksum checks](docs/releasing.md#install-or-update-a-github-apk) before installing. Texto supports Android 8.0 and newer on ARM64 and x86-64.
+Download the universal APK and `SHA256SUMS` from [the latest stable release](https://github.com/kalaLokia/texto/releases/latest). Follow the [signature and checksum checks](docs/installation.md) before installing. Texto supports Android 8.0 and newer on ARM64 and x86-64.
 
-**[Aspen 1.0.0 (build 5)](https://github.com/kalaLokia/texto/releases/tag/v1.0.0)** is the first stable release. [0.1.0 (build 4)](https://github.com/kalaLokia/texto/releases/tag/v0.1.0) is the public beta. To upgrade, save important edits and install the newer APK over the existing app. Uninstalling can erase drafts and settings.
+Save important edits before upgrading in place. Uninstalling can erase drafts and settings.
 
 For development, see the [build guide](docs/building.md). The [F-Droid packaging notes](docs/fdroid.md) describe the proposed distribution path.
 
@@ -55,7 +54,7 @@ Only an explicit save updates your source file. Texto keeps recovery drafts sepa
 
 Open **Settings → Advanced → Tips and gestures** for offline help. The [user guide](docs/usage.md) covers shortcuts, terminal setup, encoding and line endings. When reporting an issue, include the version from **Settings → About**, Android version and steps using sample text. Keep personal documents private.
 
-Developers can explore the [editor architecture](docs/architecture.md), [verification guide](docs/verification.md), [performance measurements](docs/performance.md) and [release checks](docs/releasing.md).
+For development, start with the [build guide](docs/building.md) and explore the [editor architecture](docs/architecture.md), [verification guide](docs/verification.md), [performance measurements](docs/performance.md) and [release checks](docs/releasing.md).
 
 See [privacy](docs/privacy.md), [contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
 
