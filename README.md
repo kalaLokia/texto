@@ -7,8 +7,11 @@
 <p align="center">A lightweight, offline text editor for Android.</p>
 
 <p align="center">
-  <code>Aspen · 1.0.1-beta.1</code> <code>Unreleased</code>
-  <code>Android 8+</code> <a href="LICENSE"><code>GPL-3.0-only</code></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Aspen-1.0.1--beta.1-blue" alt="Aspen 1.0.1-beta.1"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Status-Unreleased-orange" alt="Status: Unreleased"></a>
+  <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 8+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
+  <a href="https://github.com/kalaLokia/texto/actions/workflows/rehearse.yml"><img src="https://img.shields.io/github/actions/workflow/status/kalaLokia/texto/rehearse.yml?branch=main&amp;label=Build" alt="Latest rehearsal build on main"></a>
 </p>
 
 <p align="center">
