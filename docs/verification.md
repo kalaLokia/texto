@@ -19,10 +19,11 @@ adb devices -l
 ```
 
 Run the three Cargo test commands in sequence. The last two each run the 100 MB
-load alone and print the elapsed time and limit. Debug loads must finish in under
-1.5 seconds locally or 2 seconds on GitHub Actions. Optimized release loads must
-finish in under 1 second in both environments. These checks time the host Rust
-loader only. Measure Android time to first draw separately.
+load alone and print the elapsed time. Local debug loads must finish in under
+1.5 seconds. On GitHub Actions, a debug load above 2 seconds emits a warning
+and the optimized check still runs. Optimized loads must finish in under
+1 second everywhere. All correctness assertions remain mandatory. These checks
+time the host Rust loader only. Measure Android time to first draw separately.
 
 Set `ANDROID_SERIAL` to the disposable emulator shown by ADB. Confirm it has booted and is unlocked. Run the following block again after rebuilding either APK.
 
