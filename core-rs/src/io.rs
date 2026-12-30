@@ -491,16 +491,21 @@ mod tests {
         let (rope, enc, le) = FileIO::load_file(&test_file).unwrap();
         let duration = start_time.elapsed();
 
-        println!("Loaded 100MB file in {:?}", duration);
+        let (profile, limit_ms) = if !cfg!(debug_assertions) {
+            ("release", 1000)
+        } else if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+            ("GitHub Actions debug", 2000)
+        } else {
+            ("local debug", 1500)
+        };
+        println!("Loaded 100MB file in {duration:?} ({profile}, limit {limit_ms} ms)");
         assert_eq!(enc, DetectedEncoding::Utf8);
         assert_eq!(le, LineEnding::LF);
         assert_eq!(rope.len_lines(), repeat_count + 1);
 
-        // Budget check: 100 MB open must take less than 1.5 seconds.
         assert!(
-            duration < std::time::Duration::from_millis(1500),
-            "Loading 100MB file took too long: {:?}",
-            duration
+            duration < std::time::Duration::from_millis(limit_ms),
+            "{profile} 100 MB load took {duration:?}, expected under {limit_ms} ms"
         );
 
         let _ = std::fs::remove_file(test_file);

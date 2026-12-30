@@ -19,10 +19,13 @@ runs:
       run: |
         load_test=io::tests::test_100mb_file_load_performance
         cargo test --locked --manifest-path core-rs/Cargo.toml -- --skip "$load_test"
-        # Cargo also succeeds when a renamed test no longer matches the filter.
-        cargo test --locked --manifest-path core-rs/Cargo.toml --lib -- --exact "$load_test" --nocapture \
-          | tee "$RUNNER_TEMP/texto-load-test.log"
-        grep -Fq 'test result: ok. 1 passed;' "$RUNNER_TEMP/texto-load-test.log"
+        for profile in test release; do
+          log="$RUNNER_TEMP/texto-load-$profile.log"
+          cargo test --locked --manifest-path core-rs/Cargo.toml --profile "$profile" --lib \
+            -- --exact "$load_test" --nocapture | tee "$log"
+          # Cargo also succeeds when a renamed test no longer matches the filter.
+          grep -Fq 'test result: ok. 1 passed;' "$log"
+        done
     - name: Run checks and assemble unsigned APKs
       shell: bash
       run: |

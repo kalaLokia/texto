@@ -12,13 +12,17 @@ Follow the [isolated device checklist](#physical-device-checklist). Keep instrum
 load_test=io::tests::test_100mb_file_load_performance
 cargo test --locked --manifest-path core-rs/Cargo.toml -- --skip "$load_test"
 cargo test --locked --manifest-path core-rs/Cargo.toml --lib -- --exact "$load_test" --nocapture
+cargo test --locked --manifest-path core-rs/Cargo.toml --release --lib -- --exact "$load_test" --nocapture
 cargo clippy --locked --manifest-path core-rs/Cargo.toml --all-targets -- -D warnings
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
 adb devices -l
 ```
 
-Run the two Cargo test commands in sequence so the 100 MB load runs alone.
-Check that the second command runs one test and prints a load time below 1.5 seconds.
+Run the three Cargo test commands in sequence. The last two each run the 100 MB
+load alone and print the elapsed time and limit. Debug loads must finish in under
+1.5 seconds locally or 2 seconds on GitHub Actions. Optimized release loads must
+finish in under 1 second in both environments. These checks time the host Rust
+loader only. Measure Android time to first draw separately.
 
 Set `ANDROID_SERIAL` to the disposable emulator shown by ADB. Confirm it has booted and is unlocked. Run the following block again after rebuilding either APK.
 
