@@ -11,7 +11,7 @@
   <a href="https://github.com/kalaLokia/texto/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FkalaLokia%2Ftexto%2Fapk-downloads%2Fapk-downloads.json" alt="APK downloads across all releases"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 8+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
-  <a href="https://github.com/kalaLokia/texto/actions/workflows/rehearse.yml"><img src="https://img.shields.io/github/actions/workflow/status/kalaLokia/texto/rehearse.yml?branch=main&amp;label=Manual%20rehearsal" alt="Latest rehearsal build on main"></a>
+  <a href="https://github.com/kalaLokia/texto/actions/workflows/checks.yml"><img src="https://img.shields.io/github/actions/workflow/status/kalaLokia/texto/checks.yml?branch=main&amp;label=Build" alt="Routine checks on main"></a>
 </p>
 
 <p align="center">
