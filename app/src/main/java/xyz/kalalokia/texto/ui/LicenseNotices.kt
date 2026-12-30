@@ -12,7 +12,7 @@ import xyz.kalalokia.texto.theme.EditorTheme
 
 internal fun isPrerelease(version: String): Boolean {
     val release = version.substringBefore('+')
-    return '-' in release || Regex("""\d(alpha|beta|rc|preview|snapshot)\d*$""", RegexOption.IGNORE_CASE)
+    return release.startsWith("0.") || '-' in release || Regex("""\d(alpha|beta|rc|preview|snapshot)\d*$""", RegexOption.IGNORE_CASE)
         .containsMatchIn(release)
 }
 

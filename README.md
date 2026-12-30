@@ -7,7 +7,7 @@
 <p align="center">A lightweight, offline text editor for Android.</p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Aspen-1.0.1--beta.1-blue" alt="Aspen 1.0.1-beta.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Aspen-0.1.0-blue" alt="Aspen 0.1.0"></a>
   <a href="#install"><img src="https://img.shields.io/badge/Status-Unreleased-orange" alt="Status: Unreleased"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 8+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
@@ -31,7 +31,7 @@ Jot down a note, search a large log or read Markdown with diagrams. The controls
 
 ## Install
 
-Aspen Beta 1 (build 3) is still in testing. There’s no public APK yet. The [existing tag](https://github.com/kalaLokia/texto/tree/v1.0.0) marks a private build.
+Aspen Beta 1 (build 4) is still in testing. There’s no public APK yet. The first public beta will be 0.1.0. We’re reserving 1.0.0 for the first stable release.
 
 To try Texto on an Android 8.0 or newer emulator, follow the [build guide](docs/building.md) and install `app/build/outputs/apk/debug/app-universal-debug.apk`. It supports both ARM64 and x86-64.
 

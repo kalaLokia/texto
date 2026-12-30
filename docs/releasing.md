@@ -25,7 +25,13 @@ Before provisioning credentials, test separate build, signing and publishing job
 
 ### First beta setup
 
-This workflow is specific to `v1.0.1-beta.1` (build 3). It assumes only the frozen `v1.0.0` tag precedes it, no existing GitHub releases and no other channel using build 3. Confirm that inventory separately. Do not reuse this workflow for subsequent releases. Stable publication remains pending.
+Aspen Beta 1 uses Android version `0.1.0` (build 4), signed tag `v0.1.0` and the GitHub prerelease channel. Check that no tags or releases exist before pushing. After the push the gate expects exactly that tag and no releases. Confirm build 4 is unused in every distribution channel.
+
+The reset archived and removed the old private baseline and cancelled beta tags. Keep codes 1–3 retired. For upgrade testing use the archived private build 2, which displayed 1.0.0. Keep the package and certificate unchanged. Do not push archived tags from older clones.
+
+Keep further betas on 0.x.y with increasing build codes. Reserve `v1.0.0` for the first public stable release with a higher code than every beta. Before stable, warn contributors about stale local copies of the former private tag and verify the new signed tag against the published commit. Later releases need a separately reviewed workflow and release inventory.
+
+Keep `ASPEN_RELEASE_ENABLED=false` during the reset. Replace the old tools pin and reviewed SHA after review, repeat both hosted rehearsals on the new main commit and use only their evidence. Both approval environments must match only `v0.1.0`.
 
 1. Review and pin a signed commit containing the release tools and [release notes](../tools/release/aspen.md) before integrating the workflow in a later commit. Set repository variable `RELEASE_TOOLS_SHA` to that earlier full SHA. Review all differences between those tools and the final candidate. Keep the release key out of build jobs. Only the pinned tooling checkout may run in jobs with secrets.
 2. Protect main, workflow changes and release tags first. Verify the owner is the only authorized tag creator and updates and deletion are blocked. Configure `aspen-beta-sign` and `aspen-beta-publish` for the exact tag only. Require a manual reviewer in both, disable administrator bypass and explicitly allow self-review if operating alone. Check for other workflows that can request these environments. A workflow naming a missing environment can create one without protections. Never rely on the name alone.
@@ -43,17 +49,17 @@ repository=kalaLokia/texto
 source_ref=refs/heads/main
 commit=<full reviewed SHA>
 channel=beta
-tag=v1.0.1-beta.1
+tag=v0.1.0
 package=xyz.kalalokia.texto
-version_name=1.0.1-beta.1
-version_code=3
+version_name=0.1.0
+version_code=4
 unsigned_universal_sha256=<reviewed lowercase SHA-256>
 unsigned_run=<run ID>/<attempt>
 verify_run=<different run ID>/<attempt>
 certificate_sha256=dfb79d4e99e11855da8e50feb817a4370f980cf3a08689b997c105bb795c51d7
 ```
 
-After separate authorization, create the annotated tag with `git tag -s v1.0.1-beta.1 -F "$MANIFEST" "$REVIEWED_COMMIT"` and verify it with `git verify-tag v1.0.1-beta.1`. Push only that tag when authorized. The tag message becomes public. Check that Actions and the release gates are ready before pushing an immutable tag.
+After separate authorization, create the annotated tag with `git tag -s v0.1.0 -F "$MANIFEST" "$REVIEWED_COMMIT"` and verify it with `git verify-tag v0.1.0`. Push only that tag when authorized. The tag message becomes public. Check that Actions and the release gates are ready before pushing an immutable tag.
 
 The tag starts a fresh build. The unsigned APK is a workflow artifact that may be downloadable by readers. The signed APK travels encrypted to the publisher. Both APK artifacts expire after one day.
 
@@ -147,7 +153,7 @@ Stop on any discrepancy. Keep the original signed file unchanged. Repeat with an
 
 ## Worldwide distribution
 
-The intended audience is worldwide. Confirm control of `xyz.kalalokia.texto` and the production certificate in the appropriate developer console before announcing availability. Check every channel for prior version codes, including private builds. Codes 1 and 2 are already used.
+The intended audience is worldwide. Confirm control of `xyz.kalalokia.texto` and the production certificate in the appropriate developer console before announcing availability. Check every channel for prior version codes, including private builds. Codes 1 through 3 are retired.
 
 [Android developer verification](https://developer.android.com/developer-verification) began rolling out on 30 September 2026 for participating stores on certified Android 8+ devices in Brazil, Indonesia, Singapore and Thailand. Recheck the rollout and installation options for each channel before launch. The [Android Developer Console guide](https://developer.android.com/developer-verification/guides/pdf-guides/adc-guide.pdf) lists a USD 25 full registration fee. Limited distribution has a device cap. Check existing registration before budgeting a new account.
 

@@ -14,7 +14,7 @@ class SettingsStoreTest {
 
     @Test fun betaBadgeUsesVersionNotBuildMetadata() {
         listOf("1.0.0", "1.0.0+build-42", "1.2.3+beta").forEach { assertFalse(it, isPrerelease(it)) }
-        listOf("1.0.0-beta.2", "1.1.0-alpha01+build", "1.2.0RC1").forEach { assertTrue(it, isPrerelease(it)) }
+        listOf("0.1.0", "0.2.0+build", "1.0.0-beta.2", "1.1.0-alpha01+build", "1.2.0RC1").forEach { assertTrue(it, isPrerelease(it)) }
     }
 
     @Test fun advancedRemembersEnvironmentAndResetsOnlyItsOwnPreferences() {

@@ -1,6 +1,6 @@
 # Changelog
 
-## Texto Aspen 1.0.1-beta.1 (build 3) — Unreleased
+## Texto Aspen 0.1.0 Beta 1 (build 4) — Unreleased
 
 - Added the violet fan launcher icon and monochrome artwork for themed icons.
 - Rebuilt offline Mermaid without the optional ELK layout. Use standard flowcharts instead.
@@ -9,6 +9,6 @@
 
 **Known limitation on Android 8.** A 5 MiB Markdown file with very long words took about 13–14 seconds to open in Reader on an emulator with WebView 58. Use plain text to skip rendering.
 
-## 1.0.0 (build 2) — 29 December 2026
+## Private testing baseline (build 2) — 29 December 2026
 
 Private release baseline. Includes tabbed text editing, bookmarks, search and replacement previews, optional typing assistance, offline Markdown and Mermaid, and recovery drafts separate from explicit saves.

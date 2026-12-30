@@ -1,4 +1,4 @@
-Texto Aspen · 1.0.1-beta.1
+Texto Aspen · 0.1.0
 
 First public beta candidate. Look for the violet fan icon on your home screen. Read Markdown and Mermaid offline using standard flowcharts. The optional ELK layout is no longer bundled.
 
