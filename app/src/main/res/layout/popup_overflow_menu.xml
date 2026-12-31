@@ -95,11 +95,6 @@
             android:id="@+id/menuWordWrap"
             android:text="@string/menu_word_wrap" />
 
-        <com.google.android.material.materialswitch.MaterialSwitch
-            style="@style/OverflowSwitch"
-            android:id="@+id/menuLineNumbers"
-            android:text="@string/menu_line_numbers" />
-
         <LinearLayout style="@style/OverflowRow" android:id="@+id/menuDocumentFormat">
             <TextView style="@style/OverflowLabel"
                 android:id="@+id/tvMenuDocumentFormatTitle"

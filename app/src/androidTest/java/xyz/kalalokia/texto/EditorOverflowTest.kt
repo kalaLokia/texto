@@ -73,8 +73,8 @@ class EditorOverflowTest {
                     a.settingsStore.showStatusBar = false
                     a.menu().findViewById<View>(R.id.menuDocumentFormat).performClick()
                     a.currentBottomSheet!!.findViewById<View>(R.id.rowDocLineEnding)!!.performClick()
-                    assertTrue(a.endingPopup!!.isShowing)
-                    a.endingPopup!!.dismiss()
+                    assertTrue(a.statusPopup!!.isShowing)
+                    a.statusPopup!!.dismiss()
                     a.showDocumentSheet()
                     a.currentBottomSheet!!.findViewById<View>(R.id.rowDocEncoding)!!.performClick()
                     encoding = checkNotNull(a.currentBottomSheet)
@@ -87,7 +87,7 @@ class EditorOverflowTest {
         }
     }
 
-    @Test fun displaySwitchesKeepMenuAndBackwardSelection() {
+    @Test fun wordWrapKeepsMenuAndBackwardSelection() {
         val wrap = settings.wordWrap
         val numbers = settings.showLineNumbers
         val status = settings.showStatusBar
@@ -104,16 +104,13 @@ class EditorOverflowTest {
                     assertEquals(View.GONE, menu.findViewById<View>(R.id.menuReload).visibility)
                     assertEquals(editor.theme.accent, menu.findViewById<TextView>(R.id.tvMenuSaveTitle).currentTextColor)
                     val wordWrap = menu.findViewById<MaterialSwitch>(R.id.menuWordWrap)
-                    val lineNumbers = menu.findViewById<MaterialSwitch>(R.id.menuLineNumbers)
                     assertEquals(wrap, wordWrap.isChecked)
-                    assertEquals(numbers, lineNumbers.isChecked)
                     wordWrap.performClick()
-                    lineNumbers.performClick()
                     assertSame(menu, a.lastOverflowPopupView)
                     assertEquals(!wrap, settings.wordWrap)
-                    assertEquals(!numbers, settings.showLineNumbers)
+                    assertEquals(numbers, settings.showLineNumbers)
                     assertEquals(!wrap, editor.wordWrap)
-                    assertEquals(!numbers, editor.showLineNumbers)
+                    assertEquals(numbers, editor.showLineNumbers)
                     assertEquals(5, editor.selectionManager.start)
                     assertEquals(1, editor.selectionManager.end)
                     menu.findViewById<View>(R.id.menuReplace).performClick()

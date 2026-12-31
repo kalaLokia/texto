@@ -48,10 +48,8 @@
     <string name="regex_replace">Replace with</string>
     <string name="regex_example">“trail fork” becomes “fork trail”.</string>
     <string name="recent_empty">No recent files</string>
-    <plurals name="status_tabs">
-        <item quantity="one">%1$d tab</item>
-        <item quantity="other">%1$d tabs</item>
-    </plurals>
+    <string name="tab_width_spaces">%1$d spaces</string>
+    <string name="status_tab_width">Tab: %1$d</string>
     <string name="layout_grid">Grid</string>
     <string name="layout_list">List</string>
     <string name="font_minus">Decrease editor font size</string>

@@ -255,7 +255,7 @@ class EditorSyntaxInstrumentedTest {
                 a.editorView.selectionManager.setSelection(5, 3, original.length)
                 fun choose() {
                     label.performClick()
-                    a.endingPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCrlf).performClick()
+                    a.statusPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCrlf).performClick()
                 }
                 choose()
                 a.normalizeDialog!!.cancel()
@@ -287,7 +287,7 @@ class EditorSyntaxInstrumentedTest {
             scenario.onActivity { a ->
                 a.tabManager.createNewTab(initialText = "a\nb")
                 a.showLineEndingSheet()
-                a.endingPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCr).performClick()
+                a.statusPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCr).performClick()
                 a.editorView.insertTextAtCursor("x")
             }
             scenario.awaitFileTasks()
@@ -296,7 +296,7 @@ class EditorSyntaxInstrumentedTest {
                 assertEquals("xa\nb", doc.getTextSlice(0, 4))
                 a.editorView.isEditable = false
                 a.showLineEndingSheet()
-                val row = a.endingPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCrlf)
+                val row = a.statusPopup!!.contentView.findViewById<View>(R.id.rowLineEndingCrlf)
                 assertFalse(row.isEnabled)
                 row.performClick()
                 assertEquals("LF", doc.endingLabel)

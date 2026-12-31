@@ -10,8 +10,8 @@ import xyz.kalalokia.texto.R
 
 /** Reserve the position first, then shorten syntax before collapsing the format pickers. */
 class DocumentStatusBar(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
-    private val tabs by lazy { findViewById<TextView>(R.id.statusTabs) }
-    private val gap by lazy { findViewById<View>(R.id.statusGap) }
+    private val tabWidth by lazy { findViewById<TextView>(R.id.statusTabWidth) }
+    private val tabWidthDivider by lazy { findViewById<View>(R.id.tabWidthDivider) }
     private val position by lazy { findViewById<TextView>(R.id.tvStatusPos) }
     private val encoding by lazy { findViewById<TextView>(R.id.tvStatusEncoding) }
     private val ending by lazy { findViewById<TextView>(R.id.tvStatusLineEnding) }
@@ -28,9 +28,9 @@ class DocumentStatusBar(context: Context, attrs: AttributeSet) : LinearLayout(co
         val divider = (findViewById<View>(R.id.positionDivider).layoutParams as LayoutParams)
             .let { it.width + it.leftMargin + it.rightMargin }
         val remaining = available - position.desired() - encoding.desired() - ending.desired() - divider * 3
-        val spare = remaining - syntax.desired() - tabs.desired()
-        tabs.isVisible = spare >= 12 * resources.displayMetrics.density
-        gap.visibility = if (tabs.isVisible) INVISIBLE else GONE
+        val widthCost = tabWidth.desired() + divider
+        tabWidth.isVisible = remaining >= syntax.desired() + widthCost
+        tabWidthDivider.isVisible = tabWidth.isVisible
         val compact = remaining < minOf(syntax.desired(), (44 * resources.displayMetrics.density).toInt())
         detail.forEach { it.visibility = if (compact) GONE else VISIBLE }
         format.visibility = if (compact) VISIBLE else GONE

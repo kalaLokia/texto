@@ -167,7 +167,7 @@ class MainActivity : AppCompatActivity() {
     val btnModeToggle: ImageView get() = btnModeToggleView
 
     private lateinit var statusBar: View
-    private lateinit var statusTabs: TextView
+    private lateinit var statusTabWidth: TextView
     private lateinit var tvStatusPos: TextView
     private lateinit var tvStatusEncoding: TextView
     private lateinit var tvStatusLineEnding: TextView
@@ -438,7 +438,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusBar = findViewById(R.id.statusBar)
-        statusTabs = findViewById(R.id.statusTabs)
+        statusTabWidth = findViewById(R.id.statusTabWidth)
         tvStatusPos = findViewById(R.id.tvStatusPos)
         tvStatusEncoding = findViewById(R.id.tvStatusEncoding)
         tvStatusLineEnding = findViewById(R.id.tvStatusLineEnding)
@@ -568,7 +568,7 @@ class MainActivity : AppCompatActivity() {
             showOverflowMenu(it)
         }
 
-        statusTabs.setOnClickListener { showTabSwitcher() }
+        statusTabWidth.setOnClickListener { showTabWidthPopup() }
         tvStatusPos.setOnClickListener {
             showGotoLineBar()
         }
@@ -1368,7 +1368,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindActiveTab(tab: Tab?) {
-        endingPopup?.dismiss()
+        statusPopup?.dismiss()
         normalizeDialog?.dismiss()
         currentBottomSheet?.dismiss()
         if (::gotoLineBar.isInitialized && gotoLineBar.isVisible) hideGotoLineBar()
@@ -1411,10 +1411,6 @@ class MainActivity : AppCompatActivity() {
         tvActiveTitle.text = current?.title ?: "No open files"
         tvTabCountChip.text = tabs.size.toString()
         chipTabList.contentDescription = if (tabs.size == 1) "1 open tab, show tabs" else "${tabs.size} open tabs, show tabs"
-        statusTabs.apply {
-            text = resources.getQuantityString(R.plurals.status_tabs, tabs.size, tabs.size)
-            contentDescription = chipTabList.contentDescription
-        }
         chipTabList.isSelected = tabDropdownOverlay.isVisible
         btnModeToggleView.visibility = if (current == null) View.GONE else View.VISIBLE
         if (current == null) {
@@ -1615,7 +1611,7 @@ class MainActivity : AppCompatActivity() {
         if (!isReaderOpen) applyBarContrast(palette)
         findViewById<View>(R.id.topBar).setBackgroundColor(palette.surface)
         statusBar.setBackgroundColor(palette.surface)
-        for (id in intArrayOf(R.id.positionDivider, R.id.encodingDivider,
+        for (id in intArrayOf(R.id.positionDivider, R.id.tabWidthDivider, R.id.encodingDivider,
             R.id.endingDivider, R.id.keyDivider)) {
             findViewById<View>(id).setBackgroundColor(palette.outline)
         }
@@ -1628,7 +1624,7 @@ class MainActivity : AppCompatActivity() {
         tvTabCountChip.setTextColor(palette.textPrimary)
         btnMore.setColorFilter(palette.textPrimary)
         btnCloseActiveTab.setColorFilter(palette.textSecondary)
-        for (label in listOf(tvSecondTitle, statusTabs, tvStatusPos, tvStatusEncoding, tvStatusLineEnding, tvStatusLanguage)) {
+        for (label in listOf(tvSecondTitle, statusTabWidth, tvStatusPos, tvStatusEncoding, tvStatusLineEnding, tvStatusLanguage)) {
             label.setTextColor(palette.textSecondary)
         }
         if (tvStatusLineEnding.text == "Mixed") tvStatusLineEnding.setTextColor(palette.warning)
@@ -1650,6 +1646,8 @@ class MainActivity : AppCompatActivity() {
         editorView.fontSizeSp = settingsStore.fontSizeSp
         editorView.fontFamily = settingsStore.fontFamily
         editorView.tabWidth = settingsStore.tabWidth
+        statusTabWidth.text = getString(R.string.status_tab_width, editorView.tabWidth)
+        statusTabWidth.contentDescription = "${getString(R.string.tab_width)}, ${editorView.tabWidth}"
         editorView.smartTab = settingsStore.smartTab
         editorView.smartBackspace = settingsStore.smartBackspace
         editorView.autoIndent = settingsStore.autoIndent
@@ -1732,6 +1730,23 @@ class MainActivity : AppCompatActivity() {
                 anchor?.let(editorView::restoreViewport)
             }
         }
+    }
+
+    private fun showTabWidthPopup() {
+        val options = layoutInflater.inflate(R.layout.sheet_tab_width, null) as LinearLayout
+        for (width in tabWidths) {
+            val row = layoutInflater.inflate(R.layout.item_sheet_pick, options, false)
+            row.layoutParams.height = dpToPx(48)
+            row.isSelected = width == settingsStore.tabWidth
+            row.findViewById<TextView>(R.id.tvOptionTitle).text = getString(R.string.tab_width_spaces, width)
+            row.findViewById<View>(R.id.ivOptionCheck).isVisible = row.isSelected
+            row.setOnClickListener {
+                statusPopup?.dismiss()
+                if (width != settingsStore.tabWidth) settingsStore.tabWidth = width
+            }
+            options.addView(row)
+        }
+        showStatusPopup(statusTabWidth, options, 168)
     }
 
     fun showDocumentSheet() {
@@ -1980,7 +1995,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal var endingPopup: PopupWindow? = null
+    internal var statusPopup: PopupWindow? = null
         private set
     internal var normalizeDialog: android.app.AlertDialog? = null
         private set
@@ -1993,21 +2008,9 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.sheet_line_ending, null)
         view.findViewById<TextView>(R.id.endingTitle).text =
             if (mixed) "Mixed endings · Choosing a format will normalize every line." else "Line ending"
-        endingPopup?.dismiss()
-        val width = minOf(dpToPx(276), editorView.width)
-        val popup = PopupWindow(view, width, ViewGroup.LayoutParams.WRAP_CONTENT, true)
-        endingPopup = popup
-        popup.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
-        popup.isOutsideTouchable = true
-        val originalBackground = anchor.background
-        popup.setOnDismissListener {
-            anchor.isActivated = false
-            if (anchor === tvStatusLineEnding) anchor.background = originalBackground
-            endingPopup = null
-        }
         fun current() = editorView.validDocument === doc && editorView.canEdit && doc.fileVersion() == version
         fun choose(ending: String) {
-            popup.dismiss()
+            statusPopup?.dismiss()
             if (!current() || (!mixed && ending == doc.endingLabel)) return
             if (!mixed) return normalize(doc, version, ending)
             normalizeDialog = android.app.AlertDialog.Builder(this)
@@ -2027,8 +2030,26 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { choose(ending) }
             }
         }
+        showStatusPopup(anchor, view, 276)
+    }
+
+    private fun showStatusPopup(anchor: View, view: View, widthDp: Int) {
+        val highlight = anchor === tvStatusLineEnding || anchor === statusTabWidth
+        statusPopup?.dismiss()
+        val width = minOf(dpToPx(widthDp), editorView.width)
+        val popup = PopupWindow(view, width, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        statusPopup = popup
+        if (anchor === statusTabWidth) popup.inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+        popup.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        popup.isOutsideTouchable = true
+        val originalBackground = anchor.background
+        popup.setOnDismissListener {
+            anchor.isActivated = false
+            if (highlight) anchor.background = originalBackground
+            statusPopup = null
+        }
         anchor.isActivated = true
-        if (anchor === tvStatusLineEnding) anchor.setBackgroundColor(editorView.theme.accentBg)
+        if (highlight) anchor.setBackgroundColor(editorView.theme.accentBg)
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         popup.showAsDropDown(anchor, 0, -view.measuredHeight - if (anchor === editorView) 0 else anchor.height,
             android.view.Gravity.END)
@@ -2236,7 +2257,6 @@ class MainActivity : AppCompatActivity() {
         action(R.id.menuSettings) { openSettings() }
 
         menu.findViewById<MaterialSwitch>(R.id.menuWordWrap).bindSetting(settingsStore::wordWrap, palette)
-        menu.findViewById<MaterialSwitch>(R.id.menuLineNumbers).bindSetting(settingsStore::showLineNumbers, palette)
         val hardware = resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY
         for (item in menu.descendants) {
             if (item.tag == "divider") item.setBackgroundColor(palette.outline)
@@ -2862,7 +2882,7 @@ class MainActivity : AppCompatActivity() {
         reloadError?.dismiss()
         fileTasks.close()
         readerRequest++
-        endingPopup?.dismiss()
+        statusPopup?.dismiss()
         normalizeDialog?.dismiss()
         gotoController.close()
         positionWorker.close()

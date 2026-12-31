@@ -30,12 +30,13 @@ class EditorTabsInstrumentedTest {
         draftStore.clearAllDrafts()
     }
 
-    @Test fun statusShortcutYieldsToLabelsAndOpensExistingManager() {
+    @Test fun statusTabWidthTracksPreferenceAndYieldsToLabels() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitFileTasks()
             scenario.onActivity { a ->
                 val bar = a.findViewById<View>(R.id.statusBar)
-                val shortcut = a.findViewById<TextView>(R.id.statusTabs)
+                val shortcut = a.findViewById<TextView>(R.id.statusTabWidth)
+                val originalWidth = a.settingsStore.tabWidth
                 val original = a.settingsStore.showStatusBar
                 try {
                     a.settingsStore.showStatusBar = true
@@ -51,13 +52,24 @@ class EditorTabsInstrumentedTest {
                     assertEquals(height, bar.measuredHeight)
                     a.tabManager.createNewTab()
                     resize(900)
-                    assertEquals(a.resources.getQuantityString(R.plurals.status_tabs, 2, 2), shortcut.text.toString())
-                    shortcut.performClick()
-                    assertTrue(a.findViewById<View>(R.id.tabDropdownOverlay).isShown)
-                    a.hideTabSwitcher()
+                    assertEquals("Tab: $originalWidth", shortcut.text.toString())
+                    for (width in listOf(2, 4, 8)) {
+                        shortcut.performClick()
+                        val popup = requireNotNull(a.statusPopup)
+                        assertTrue(popup.isShowing)
+                        val options = popup.contentView as android.view.ViewGroup
+                        val rows = (0 until options.childCount).map { options.getChildAt(it) }.filter { it.id == R.id.rowRoot }
+                        fun label(row: View) = row.findViewById<TextView>(R.id.tvOptionTitle).text.toString()
+                        assertEquals("${a.settingsStore.tabWidth} spaces", label(rows.single { it.isSelected }))
+                        rows.single { label(it) == "$width spaces" }.performClick()
+                        assertFalse(popup.isShowing)
+                        assertEquals("Tab: $width", shortcut.text.toString())
+                        assertEquals(width, a.editorView.tabWidth)
+                    }
                     a.settingsStore.showStatusBar = false
                     assertFalse(shortcut.isShown)
                 } finally {
+                    a.settingsStore.tabWidth = originalWidth
                     a.settingsStore.showStatusBar = original
                 }
             }

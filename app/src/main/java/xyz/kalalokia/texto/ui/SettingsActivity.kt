@@ -956,18 +956,17 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showTabWidthDialog() {
-        val widths = arrayOf(2, 4, 8)
-        val display = arrayOf("2 spaces", "4 spaces", "8 spaces")
-        val currentIdx = widths.indexOfFirst { it == settingsStore.tabWidth }.coerceAtLeast(0)
-
+        val labels = tabWidths.map { getString(R.string.tab_width_spaces, it) }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Tab width")
-            .setSingleChoiceItems(display, currentIdx) { dialog, which ->
-                settingsStore.tabWidth = widths[which]
+            .setTitle(R.string.tab_width)
+            .setSingleChoiceItems(labels, tabWidths.indexOf(settingsStore.tabWidth)) { dialog, which ->
+                settingsStore.tabWidth = tabWidths[which]
                 render()
                 dialog.dismiss()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(android.R.string.cancel, null)
             .showChoice()
     }
 }
+
+internal val tabWidths = listOf(2, 4, 8)

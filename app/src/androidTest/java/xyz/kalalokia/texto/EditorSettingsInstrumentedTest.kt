@@ -958,7 +958,6 @@ class EditorSettingsInstrumentedTest {
                     a.findViewById<View>(R.id.btnMore).performClick()
                     val menu = checkNotNull(a.lastOverflowPopupView)
                     menu.findViewById<View>(R.id.menuWordWrap).performClick()
-                    menu.findViewById<View>(R.id.menuLineNumbers).performClick()
                 }
                 val monitor = instrumentation.addMonitor(SettingsActivity::class.java.name, null, false)
                 try {
@@ -972,11 +971,11 @@ class EditorSettingsInstrumentedTest {
                         val wrapToggle = a.findViewById<CompoundButton>(R.id.switchWordWrap)
                         val numbersToggle = a.findViewById<CompoundButton>(R.id.switchLineNumbers)
                         assertEquals(!wrap, wrapToggle.isChecked)
-                        assertEquals(!numbers, numbersToggle.isChecked)
+                        assertEquals(numbers, numbersToggle.isChecked)
                         wrapToggle.performClick()
                         numbersToggle.performClick()
                         assertEquals(wrap, store.wordWrap)
-                        assertEquals(numbers, store.showLineNumbers)
+                        assertEquals(!numbers, store.showLineNumbers)
                         a.onBackPressedDispatcher.onBackPressed()
                         a.findViewById<View>(R.id.btnSettingsBack).performClick()
                     }
@@ -990,13 +989,12 @@ class EditorSettingsInstrumentedTest {
                 assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, main.state)
                 main.onActivity { a ->
                     assertEquals(wrap, a.editorView.wordWrap)
-                    assertEquals(numbers, a.editorView.showLineNumbers)
+                    assertEquals(!numbers, a.editorView.showLineNumbers)
                     assertEquals(5, a.editorView.selectionManager.start)
                     assertEquals(1, a.editorView.selectionManager.end)
                     a.findViewById<View>(R.id.btnMore).performClick()
                     val menu = checkNotNull(a.lastOverflowPopupView)
                     assertEquals(wrap, menu.findViewById<CompoundButton>(R.id.menuWordWrap).isChecked)
-                    assertEquals(numbers, menu.findViewById<CompoundButton>(R.id.menuLineNumbers).isChecked)
                 }
             }
         } finally {

@@ -68,7 +68,7 @@ class BugFixesVerificationInstrumentedTest {
                 assertEquals(listOf(R.id.menuNewTab, R.id.menuOpen, R.id.menuSave, R.id.menuSaveAs),
                     (0 until shortcuts.childCount).map { shortcuts.getChildAt(it).id })
                 assertNotNull(popup.findViewById<View>(R.id.menuWordWrap))
-                assertNotNull(popup.findViewById<View>(R.id.menuLineNumbers))
+                assertEquals(0, res.getIdentifier("menuLineNumbers", "id", pkg))
 
                 val menuNewTab = popup.findViewById<View>(R.id.menuNewTab)
                 val menuOpen = popup.findViewById<View>(R.id.menuOpen)
