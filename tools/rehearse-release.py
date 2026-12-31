@@ -12,6 +12,8 @@ import zipfile
 
 from apksigcopier import do_copy
 
+from release.prepare import active, records
+
 release = runpy.run_path(str(Path(__file__).with_name("sign-apks.py")))
 tools = release["TOOLS"]
 output = release["output"]
@@ -60,7 +62,12 @@ def main():
     code, version = release["check_apk"](apk, "universal", args.revision)
     tag = "v" + version
     notes = Path("fastlane/metadata/android/en-US/changelogs") / (code + ".txt")
-    # The public beta used build 4.
+    items = records()
+    active(version, code, items[-1].codename if items else "Aspen")
+    previous_code = items[-2].build if len(items) > 1 else (5 if items else 4)
+    published = ["v0.1.0"]
+    if items:
+        published.extend(["v1.0.0", *("v" + item.version for item in items[:-1])])
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         candidate, expected = sign(folder, "candidate")
@@ -72,11 +79,11 @@ def main():
         other, _ = sign(folder, "other")
         archive = folder / "rehearsal.zip"
 
-        def package(ref=tag, previous=4, used=("v0.1.0",), tests=True,
+        def package(ref=tag, previous=previous_code, used=published, tests=True,
                     reviewed=args.sha256, signed=candidate):
             if not tests:
                 raise ValueError("failed tests")
-            if ref != "v1.0.0" or ref != tag:
+            if ref != tag or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
                 raise ValueError("bad tag")
             if int(code) <= previous or ref in used:
                 raise ValueError("duplicate version")

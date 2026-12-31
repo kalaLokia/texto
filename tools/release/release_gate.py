@@ -1,70 +1,67 @@
-"""Read-only release checks for the first stable Aspen release. No signing key required."""
+"""Read-only validation shared by protected jobs and rehearsal."""
 import json
 import os
 from pathlib import Path
+import re
 import runpy
-import subprocess
 import sys
 
-from manifest import PREVIOUS_COMMIT, PREVIOUS_TAG, REPO, TAG, require, validate_apk, verified_tag
+from hosted import GitHub, history, verify_runs
+from manifest import (HISTORY, REPO, SHA, blob, git, require, validate_apk,
+                      verified_tag, verify_signature)
 
 
-def api(path):
-    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"]))
+def trust(revision, clean=True):
+    tools = os.environ["RELEASE_TOOLS_SHA"]
+    require(re.fullmatch(SHA, revision) and tools != revision and git("rev-parse", "HEAD") == tools,
+            "Wrong tools checkout")
+    if clean:
+        require(not git("status", "--porcelain", "--ignored"), "Dirty tools checkout")
+    key = os.environ["RELEASE_PUBLIC_KEY"].encode()
+    signer = os.environ["RELEASE_SIGNER_FINGERPRINT"]
+    verify_signature("commit", tools, key, signer)
+    return tools, key, signer
 
 
-def check_history(releases):
-    require(len(releases) == 1, "Expected only the published beta")
-    beta = releases[0]
-    require(beta["tag_name"] == PREVIOUS_TAG and beta["prerelease"] and not beta["draft"],
-            "Unexpected release history")
+def prior_history(revision, prior, key, signer):
+    for tag, (commit, oid) in HISTORY.items():
+        require(git("rev-parse", "refs/tags/" + tag) == oid and
+                git("rev-parse", oid + "^{commit}") == commit, "Moved historical tag")
+        verify_signature("tag", oid, key, signer)
+    for item in prior:
+        tag = "v" + item.version
+        commit = git("rev-parse", "refs/tags/" + tag + "^{commit}")
+        verified_tag(tag, commit, key, signer, None, historical=True)
+        path = f"docs/releases/{tag}.md"
+        require(blob(commit, path) == blob(revision, path),
+                "Changed prior release")
 
 
-def hosted_checks(data, get=api):
-    revision = data["commit"]
-    require(get("git/ref/heads/main")["object"]["sha"] == revision, "Main moved")
-    check_history(get("releases?per_page=100"))
-    tags = get("tags?per_page=100")
-    require(len(tags) == 2 and {t["name"]: t["commit"]["sha"] for t in tags} ==
-            {PREVIOUS_TAG: PREVIOUS_COMMIT, TAG: revision}, "Unexpected tag history")
-    for key, active, skipped in (
-        ("unsigned_run", "Record unsigned universal APK digest", "Exercise disposable signing and packaging"),
-        ("verify_run", "Exercise disposable signing and packaging", "Record unsigned universal APK digest"),
-    ):
-        run, attempt = data[key].split("/")
-        path = f"actions/runs/{run}/attempts/{attempt}"
-        info = get(path)
-        require(info["path"] == ".github/workflows/rehearse.yml" and
-                info["event"] == "workflow_dispatch" and info["head_branch"] == "main" and
-                info["head_sha"] == revision and info["conclusion"] == "success" and
-                info["head_repository"]["full_name"] == REPO, f"Invalid {key}")
-        jobs = get(path + "/jobs")
-        require(jobs["total_count"] == 1, "Unexpected rehearsal job count")
-        job, = jobs["jobs"]
-        expected_name = ("Unsigned build" if key == "unsigned_run" else
-                         "Verify " + data["unsigned_universal_sha256"])
-        require(job["name"] == expected_name, "Job does not match reviewed digest or mode")
-        steps = {step["name"]: step["conclusion"] for step in job["steps"]}
-        require(job["conclusion"] == "success" and steps.get(active) == "success"
-                and steps.get(skipped) == "skipped", f"Wrong mode for {key}")
+def production(client):
+    env = os.environ
+    tag, revision = env["APPROVED_TAG"], env["GITHUB_SHA"]
+    require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/tags/" + tag
+            and env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["ENABLED"] == "true"
+            and revision == env["APPROVED_SHA"], "Unexpected release event")
+    tools, key, signer = trust(revision, clean=False)
+    data, item, prior, oid = verified_tag(tag, revision, key, signer, tools)
+    prior_history(revision, prior, key, signer)
+    verify_runs(client, data)
+    history(client, revision, tag, prior, oid)
+    return data, item, prior, oid
 
 
 def main():
-    require(os.environ["GITHUB_REPOSITORY"] == REPO and
-            os.environ["GITHUB_REF"] == "refs/tags/" + TAG and
-            os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Unexpected release event")
-    data = verified_tag(TAG, os.environ["GITHUB_SHA"],
-                        os.environ["RELEASE_PUBLIC_KEY"].encode(),
-                        os.environ["RELEASE_SIGNER_FINGERPRINT"])
-    hosted_checks(data)
+    data, item, _, _ = production(GitHub())
     if len(sys.argv) == 2:
         helpers = runpy.run_path(str(Path(__file__).resolve().parents[1] / "sign-apks.py"))
         validate_apk(data, sys.argv[1], helpers["check_apk"])
-    elif len(sys.argv) != 1:
-        raise SystemExit("Expected at most one APK path")
+    else:
+        require(len(sys.argv) == 1, "Unexpected arguments")
+    Path(os.environ["RUNNER_TEMP"], "verified.json").write_text(json.dumps(data))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         print("digest=" + data["unsigned_universal_sha256"], file=out)
-    print("Verified manifest for", TAG, data["commit"], data["unsigned_universal_sha256"])
+    print("Verified", item.title, data["commit"])
 
 
 if __name__ == "__main__":

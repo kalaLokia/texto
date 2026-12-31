@@ -6,6 +6,8 @@ Run commands from the repository root after installing the [build prerequisites]
 
 On a clean disposable emulator install the candidate and check first launch, About, opening and saving synthetic text, and restart. Separately install the verified previous stable, open a CRLF file through the picker, hash its bytes, edit another tab without saving and change wrap. Record order, active tab, grants and settings. Background Texto, follow the [in-place upgrade](installation.md) and compare all state, recovered text, source bytes and picker access immediately and after cold restart. Repeat other supported paths. Use matching disposable keys for rehearsals and record production certificate verification separately. Keep instrumentation separate.
 
+For an isolated rehearsal, keep the previous signed tag and both clean candidate checkouts separate. Compare unsigned APK bytes, embedded revisions, ABIs and release Rust outputs before [signature replay](releasing.md#rehearse-stable-packaging-locally). Use one disposable signer across the previous stable and candidate, then install the exact APK verified by the simulated publisher. Record both fingerprints, the source hash and persisted grants. Remove private outputs and keys after verification. Run `EditorSettingsInstrumentedTest#aboutShowsInstalledVersionAndAccessibleCopyWithoutReset` with matching debug and test APKs in separate disposable app state.
+
 ## Aspen stable upgrade
 
 See the [historical procedure and coverage](history/aspen-1.0.0.md).

@@ -8,6 +8,9 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
+from release.record import fastlane, notes
+from release.prepare import active
+
 ALL = {"rust", "android", "release"}
 LOAD = "io::tests::test_100mb_file_load_performance"
 
@@ -21,7 +24,7 @@ def select(paths):
             selected.update(("rust", "android"))
         elif path.startswith(("app/", "gradle/", "gradlew")) or path.endswith(".gradle.kts"):
             selected.add("android")
-        elif path.startswith(("tools/release/", "tools/rehearse-release.py",
+        elif path.startswith(("docs/releases/", "tools/release/", "tools/rehearse-release.py",
                               "tools/sign-apks.py", "tools/compare-releases.py")):
             selected.add("release")
         elif not (path.endswith(".md") or path.startswith(("docs/", "fastlane/"))):
@@ -90,23 +93,11 @@ def metadata():
     heading = re.search(r"^## (.*)", Path("CHANGELOG.md").read_text(), re.M).group(1)
     require(heading.split(" — ")[0] == f"Texto {tree} {version} (build {code})",
             f"Production metadata differs from {heading}")
+    active(version, code, tree)
     root = Path("fastlane/metadata/android")
     require((root / f"en-US/changelogs/{code}.txt").is_file(), "Missing Fastlane entry")
     for file in root.glob("*/changelogs/*.txt"):
         fastlane(file.read_bytes().decode(), file)
-
-
-def fastlane(body, file="Fastlane"):
-    require(body.strip() and len(body) <= 500, f"{file}: {len(body)} characters")
-
-
-def notes(body):
-    require(not re.search(r"(?m)^ {0,3}#(?:\s|$)|^=+\s*$|<[^>]+>|\{\{|\$\{|\b(?:TODO|TBD)\b", body),
-            "Remove title or template markers")
-    parts = re.split(r"(?m)^ {0,3}#{2,6}(?=[ \t]|$)(.*)$", body)
-    require(body.strip(), "Empty body")
-    for heading, section in zip(parts[1::2], parts[2::2]):
-        require(heading.strip(" #\t") and section.strip(), "Empty heading or section")
 
 
 def run(*args):

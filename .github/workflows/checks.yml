@@ -29,4 +29,9 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt --target aarch64-linux-android,x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
           gpg --version
-      - run: python3 tools/check.py --base "$BASE"
+      - name: Run full checks on main
+        if: github.event_name == 'push'
+        run: python3 tools/check.py
+      - name: Check pull request changes
+        if: github.event_name == 'pull_request'
+        run: python3 tools/check.py --base "$BASE"

@@ -62,7 +62,14 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     revision = output("git", "rev-parse", "HEAD")
-    code, version = ("1", "1.0.0-rc1") if args.baseline else ("5", "1.0.0")
+    if args.baseline:
+        code, version = "1", "1.0.0-rc1"
+    else:
+        from release.prepare import records, active
+        items = records()
+        code, version, tree = (str(items[-1].build), items[-1].version, items[-1].codename) if items else (
+            "5", "1.0.0", "Aspen")
+        active(version, code, tree)
     if args.sign:
         if output("git", "status", "--porcelain"):
             raise SystemExit("Production signing requires a clean checkout")

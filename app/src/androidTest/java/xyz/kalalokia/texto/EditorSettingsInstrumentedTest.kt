@@ -312,7 +312,7 @@ class EditorSettingsInstrumentedTest {
                     val aboutIcon = a.findViewById<android.widget.ImageView>(R.id.aboutIcon)
                     assertTrue(aboutIcon.drawable is android.graphics.drawable.AdaptiveIconDrawable)
                     assertNull(aboutIcon.colorFilter)
-                    assertEquals("Aspen", a.findViewById<TextView>(R.id.aboutCodename).text.toString())
+                    assertEquals(a.getString(R.string.release_codename), a.findViewById<TextView>(R.id.aboutCodename).text.toString())
                     val version = a.findViewById<TextView>(R.id.aboutVersion)
                     assertEquals("Version ${info.versionName} ($build)", version.text.toString())
                     assertEquals(xyz.kalalokia.texto.ui.isPrerelease(info.versionName.orEmpty()),

@@ -51,6 +51,7 @@ jobs:
           checksum=$(sha256sum "$apk")
           printf 'Unsigned build of `%s`\n\nUniversal APK SHA-256 `%s`\n' \
             "$REVIEWED_SHA" "${checksum%% *}" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'TEXTO_UNSIGNED %s %s\n' "$REVIEWED_SHA" "${checksum%% *}"
       - name: Exercise disposable signing and packaging
         if: inputs.mode == 'verify'
         run: |

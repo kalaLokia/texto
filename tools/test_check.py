@@ -15,6 +15,7 @@ class Checks(unittest.TestCase):
             ("core-rs/Cargo.lock", {"android", "rust"}),
             ("app/core/NativeLib.kt", {"android", "rust"}),
             ("tools/release/test.py", {"release"}),
+            ("docs/releases/v1.0.1.md", {"release"}),
             ("tools/check.py", check.ALL), ("unknown", check.ALL)
         ]:
             self.assertEqual(check.select([path]), jobs)

@@ -1,119 +1,178 @@
-"""Offline tests. All tags, repositories and signing keys are temporary."""
-import os
-from pathlib import Path
+"""Only local fixtures. No environment credentials or live GitHub calls."""
+from dataclasses import replace
 import subprocess
+from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from release_gate import hosted_checks
-from manifest import PREVIOUS_COMMIT, PREVIOUS_TAG, CERT, REPO, TAG, parse, validate_apk, verified_tag
+from coordinator import coordinate
+from hosted import URL, UNSIGNED, VERIFY, history, pages, verify_runs
+from manifest import HISTORY, REPO, create, parse, serialize, validate_apk
+from record import parse as record
+from test_record import HEADER, PATH, FIX
 
-SHA = "a" * 40
-TEXT = f"""repository={REPO}
-source_ref=refs/heads/main
-commit={SHA}
-channel=stable
-tag={TAG}
-package=xyz.kalalokia.texto
-version_name=1.0.0
-version_code=5
-unsigned_universal_sha256={'b' * 64}
-unsigned_run=101/1
-verify_run=102/1
-certificate_sha256={CERT}
-"""
+SHA, PIN, DIGEST = "a"*40, "b"*40, "c"*64
+ITEM = record(PATH, HEADER + FIX)
+TAG = "v" + ITEM.version
 
 
-def fixture(path):
-    if path == "git/ref/heads/main":
-        return {"object": {"sha": SHA}}
-    if path.startswith("releases?"):
-        return [dict(tag_name=PREVIOUS_TAG, prerelease=True, draft=False)]
-    if path.startswith("tags?"):
-        return [{"name": PREVIOUS_TAG, "commit": {"sha": PREVIOUS_COMMIT}},
-                {"name": TAG, "commit": {"sha": SHA}}]
-    if path.endswith("/jobs"):
-        a, b = ("success", "skipped") if "/101/" in path else ("skipped", "success")
-        name = "Unsigned build" if "/101/" in path else "Verify " + "b" * 64
-        return {"total_count": 1, "jobs": [{"name": name, "conclusion": "success", "steps": [
-            {"name": "Record unsigned universal APK digest", "conclusion": a},
-            {"name": "Exercise disposable signing and packaging", "conclusion": b}]}]}
-    return {"path": ".github/workflows/rehearse.yml", "event": "workflow_dispatch",
-            "head_branch": "main", "head_sha": SHA, "conclusion": "success",
-            "head_repository": {"full_name": REPO}}
+class Fake:
+    def __init__(self, sha=SHA, digest=DIGEST):
+        self.sha, self.digest = sha, digest
+        self.tags = dict(HISTORY)
+        self.sent = []
+        self.releases = [dict(tag_name=t, draft=False, prerelease=t == "v0.1.0") for t in HISTORY]
+        self.event = "push"
+        self.results = 1
+        self.attempt = 1
+        self.job_digest = digest
+
+    def dispatch(self, inputs):
+        self.sent.append(inputs)
+        run = 101 if inputs["mode"] == "unsigned" else 102
+        return {"workflow_run_id": run, "html_url": URL + str(run)}
+
+    def log(self, job, number):
+        assert (job, number) == (1101, 7)
+        return f"TEXTO_UNSIGNED {self.sha} {self.digest}\n" * self.results
+
+    def get(self, path):
+        if path == "branches/main":
+            return dict(protected=True, commit=dict(sha=self.sha))
+        if path.startswith("tags?"):
+            return [dict(name=k, commit=dict(sha=v[0])) for k, v in self.tags.items()]
+        if path.startswith("git/ref/tags/"):
+            return dict(object=dict(type="tag", sha=self.tags[path.split("/")[-1]][1]))
+        if path.startswith("releases?"):
+            return self.releases
+        if path.startswith("actions/workflows/"):
+            return dict(total_count=1, workflow_runs=[dict(id=100, run_attempt=1)])
+        run = int(path.split("/")[2])
+        routine = run == 100
+        if path.endswith("/jobs"):
+            steps = [dict(name="Run full checks on main", conclusion="success")] if routine else [
+                dict(name=name, number=n, conclusion="success" if run == active else "skipped")
+                for name, n, active in [(UNSIGNED, 7, 101), (VERIFY, 8, 102)]]
+            name = {100: "check", 101: "Unsigned build", 102: "Verify " + self.job_digest}[run]
+            return dict(total_count=1, jobs=[dict(id=run+1000, run_id=run, run_attempt=1,
+                                                 conclusion="success", name=name, steps=steps)])
+        return dict(id=run, run_attempt=self.attempt, head_sha=self.sha, head_branch="main",
+                    conclusion="success", event=self.event if routine else "workflow_dispatch",
+                    repository=dict(full_name=REPO), head_repository=dict(full_name=REPO),
+                    path=".github/workflows/" + ("checks" if routine else "rehearse") + ".yml")
 
 
-class ReleaseGateTest(unittest.TestCase):
+class Gate(unittest.TestCase):
     def test_manifest(self):
-        for old, new in [(SHA, "c"*40), ("stable", "beta"), ("=5", "=4"),
-                         ("102/1", "101/2"), ("101/1", "../1"), (CERT, "0"*64),
-                         (TAG, "v0.1.0"), ("texto\nversion", "texto.device\nversion")]:
-            with self.subTest(old=old), self.assertRaises(ValueError):
-                parse(TEXT.replace(old, new, 1), SHA, TAG)
+        for item in (ITEM, replace(ITEM, version="1.1.0", build=7, codename="Elm")):
+            data = create(item, SHA, PIN, "100/1", "101/1", "102/1", DIGEST)
+            text = serialize(data)
+            tag = "v" + item.version
+            self.assertEqual(parse(text, SHA, tag, item, PIN), data)
+            for old, new in [(PIN, SHA), (SHA, PIN), ("stable", "beta"), ("102/1", "101/2"),
+                             (item.digest, "0"*64), ("manifest_format=2", ""), ("\n", "\r\n")]:
+                with self.assertRaises(ValueError):
+                    parse(text.replace(old, new), SHA, tag, item, PIN)
+            with self.assertRaises(ValueError):
+                validate_apk(data, __file__, self.fail)
+
+    def test_evidence(self):
+        data = create(ITEM, SHA, PIN, "100/1", "101/1", "102/1", DIGEST)
+        verify_runs(Fake(), data)
+        for key, value in [("event", "pull_request"), ("results", 2), ("results", 0),
+                           ("attempt", 2), ("digest", "f"*64), ("job_digest", "f"*64), ("sha", PIN)]:
+            fake = Fake()
+            setattr(fake, key, value)
+            with self.assertRaises(ValueError):
+                verify_runs(fake, data)
+
+    def test_history(self):
+        fake = Fake()
+        history(fake, SHA, TAG, [])
         with self.assertRaises(ValueError):
-            parse(TEXT + "channel=stable\n", SHA, TAG)
+            history(fake, SHA, TAG, [], PIN)
+        fake.tags[TAG] = SHA, PIN
+        history(fake, SHA, TAG, [], PIN)
+        with self.assertRaises(ValueError):
+            history(fake, SHA, TAG, [])
+        with patch.object(fake, "get", side_effect=[list(range(100)), [100]]):
+            self.assertEqual(len(pages(fake, "tags")), 101)
 
-    def test_hosted(self):
-        data = parse(TEXT, SHA, TAG)
-        hosted_checks(data, fixture)
-        with self.assertRaisesRegex(ValueError, "digest"):
-            hosted_checks(dict(data, unsigned_universal_sha256="f" * 64), fixture)
-        for path, change in [
-            ("git/ref/heads/main", {"object": {"sha": "c"*40}}),
-            ("releases?per_page=100", []),
-            ("releases?per_page=100", [dict(tag_name=PREVIOUS_TAG, prerelease=False, draft=False)]),
-            ("releases?per_page=100", fixture("releases?") * 2),
-            ("tags?per_page=100", []),
-            ("tags?per_page=100", fixture("tags?") + [{"name": "v1.0.0"}]),
-            ("actions/runs/101/attempts/1", {"conclusion": "failure"}),
-            ("actions/runs/102/attempts/1", {"head_branch": "other"}),
-            ("actions/runs/102/attempts/1/jobs", fixture("actions/runs/101/attempts/1/jobs")),
-        ]:
-            def changed(endpoint):
-                value = fixture(endpoint)
-                if endpoint != path:
-                    return value
-                return {**value, **change} if isinstance(change, dict) else change
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                hosted_checks(data, changed)
+    def test_preserve_unowned_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "manifest.txt"
+            manifest.write_text("unrelated")
+            for state in (None, "{}", "invalid"):
+                if state is not None:
+                    (root / "state.json").write_text(state)
+                for revision in (None, SHA):
+                    with self.assertRaises(ValueError):
+                        coordinate(root, Fake(), revision)
+                    self.assertEqual(manifest.read_text(), "unrelated")
 
-    def test_changed_bytes(self):
-        with self.assertRaisesRegex(ValueError, "Unreviewed"):
-            validate_apk(parse(TEXT, SHA, TAG), __file__, self.fail)
+    def test_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("coordinator.trust", return_value=(PIN, b"", "")), \
+                patch("coordinator.prior_history"), patch("coordinator.git", return_value=PATH), \
+                patch("coordinator.candidate", return_value=(ITEM, [])):
+            client = Fake()
+            root = Path(tmp)
+            with patch.object(client, "dispatch", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+                coordinate(root, client, SHA, ask=lambda _: TAG)
+            with self.assertRaisesRegex(ValueError, "Uncertain"):
+                coordinate(root, client)
+            with self.assertRaisesRegex(ValueError, "confirmed"):
+                coordinate(root, client, reconcile="101", ask=lambda _: "101")
+            coordinate(root, client, ask=lambda _: DIGEST)
+            self.assertEqual(len(client.sent), 1)
+            self.assertTrue((root / "manifest.txt").exists())
+            client.sha = PIN
+            with self.assertRaises(ValueError):
+                coordinate(root, client)
+            self.assertFalse((root / "manifest.txt").exists())
 
-    def test_signed_tag(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
-            "GNUPGHOME": folder, "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1"
-        }):
-            repo = Path(folder) / "repo"
-            repo.mkdir()
-            original = Path.cwd()
-            os.chdir(repo)
-            try:
-                def run(*args):
-                    return subprocess.check_output(args, text=True).strip()
-                run("git", "init", "-q")
-                run("git", "config", "user.name", "Test")
-                run("git", "config", "user.email", "test@example.invalid")
-                run("git", "commit", "-q", "--allow-empty", "-m", "Disposable")
-                rev = run("git", "rev-parse", "HEAD")
-                run("gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "",
-                    "--quick-generate-key", "Test <test@example.invalid>", "ed25519", "sign", "1d")
-                fp = next(line.split(":")[9] for line in run("gpg", "--with-colons",
-                          "--list-keys").splitlines() if line.startswith("fpr:"))
-                key = run("gpg", "--armor", "--export", fp).encode()
-                run("git", "tag", "-s", "-u", fp, TAG, "-m", TEXT.replace(SHA, rev))
-                self.assertEqual(verified_tag(TAG, rev, key, fp)["commit"], rev)
-                with self.assertRaises(ValueError):
-                    verified_tag(TAG, rev, key, "0"*40)
-                with self.assertRaises(ValueError):
-                    verified_tag(TAG, SHA, key, fp)
-            finally:
-                os.chdir(original)
-                run("gpgconf", "--kill", "gpg-agent")
+    def test_manual_and_cancelled(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("coordinator.trust", return_value=(PIN, b"", "")), \
+                patch("coordinator.prior_history"), patch("coordinator.git", return_value=PATH), \
+                patch("coordinator.candidate", return_value=(ITEM, [])):
+            root = Path(tmp)
+            fake = Fake()
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                coordinate(root, fake, SHA, ask=lambda _: "")
+            coordinate(root, fake, SHA, manual=["101/1", "102/1"],
+                       ask=lambda prompt: TAG if "inventory" in prompt else DIGEST)
+            self.assertFalse(fake.sent)
+            manifest = root / "manifest.txt"
+            self.assertTrue(manifest.is_file())
+            manifest.write_text("manual replacement")
+            with self.assertRaisesRegex(ValueError, "Unrecognized manifest"):
+                coordinate(root, fake)
+            self.assertEqual(manifest.read_text(), "manual replacement")
 
+    def test_transient_reads_only(self):
+        from hosted import GitHub
+        with patch("hosted.time.sleep"), patch("hosted.subprocess.check_output",
+                side_effect=[subprocess.TimeoutExpired("gh", 1), b"{}"]) as call:
+            self.assertEqual(GitHub().get("branches/main"), {})
+            self.assertEqual(call.call_count, 2)
+        with patch("hosted.subprocess.check_output", side_effect=TimeoutError) as call:
+            with self.assertRaises(TimeoutError):
+                GitHub().dispatch({"mode": "unsigned"})
+            self.assertEqual(call.call_count, 1)
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_workflow_contract(self):
+        workflows = Path(".github/workflows")
+        rehearsal = (workflows / "rehearse.yml").read_text()
+        for step in (UNSIGNED, VERIFY):
+            self.assertEqual(rehearsal.count("- name: " + step), 1)
+        self.assertEqual(rehearsal.count("TEXTO_UNSIGNED "), 1)
+        self.assertIn("Run full checks on main", (workflows / "checks.yml").read_text())
+        production = (workflows / "aspen-stable.yml").read_text()
+        self.assertEqual(production.count("contents: write"), 1)
+        self.assertIn("contents: write", production.split("\n  publish:\n")[1])
+        self.assertIn("vars.RELEASE_APPROVED_TAG", production)
+        self.assertEqual(production.count("ref: ${{ vars.RELEASE_TOOLS_SHA }}"), 3)
+        self.assertNotIn("secrets.", production.split("\n  sign:\n")[0])
+        self.assertIn("timedelta(hours=24)", production)
+        self.assertIn("*approval-window", production)
