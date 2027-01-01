@@ -19,6 +19,9 @@ class GitHub:
         if body is not None:
             return subprocess.check_output(command + ["--method", "POST", "--input", "-"],
                                            input=json.dumps(body).encode(), timeout=60)
+        if re.fullmatch(r"actions/jobs/[0-9]+/steps/[0-9]+/logs", path):
+            # Actions colors its command echo. Capture raw bytes for parsing only.
+            command.append("--allow-escape-sequences")
         for attempt in range(3):
             try:
                 return subprocess.check_output(command, timeout=60)

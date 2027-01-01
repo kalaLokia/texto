@@ -152,6 +152,20 @@ class Gate(unittest.TestCase):
                 coordinate(root, fake)
             self.assertEqual(manifest.read_text(), "manual replacement")
 
+    def test_escape_sequences_only_for_captured_step_logs(self):
+        from hosted import GitHub
+        client = GitHub()
+        flag = "--allow-escape-sequences"
+        log = f"\x1b[36;1mcommand\x1b[0m\nTEXTO_UNSIGNED {SHA} {DIGEST}\n"
+        with patch("subprocess.check_output", return_value=log.encode()) as run:
+            self.assertEqual(client.log(123, 5), log)
+            self.assertIn(flag, run.call_args.args[0])
+            run.return_value = b"{}"
+            client.get("actions/runs/123")
+            self.assertNotIn(flag, run.call_args.args[0])
+            client.dispatch({"mode": "unsigned"})
+            self.assertNotIn(flag, run.call_args.args[0])
+
     def test_transient_reads_only(self):
         from hosted import GitHub
         with patch("hosted.time.sleep"), patch("hosted.subprocess.check_output",
