@@ -7,9 +7,9 @@ permissions:
   actions: read
 
 env:
-  ENABLED: ${{ vars.ASPEN_RELEASE_ENABLED }}
+  ENABLED: ${{ vars.RELEASE_ENABLED }}
   APPROVED_TAG: ${{ vars.RELEASE_APPROVED_TAG }}
-  APPROVED_SHA: ${{ vars.ASPEN_REVIEWED_SHA }}
+  APPROVED_SHA: ${{ vars.RELEASE_REVIEWED_SHA }}
   RELEASE_TOOLS_SHA: ${{ vars.RELEASE_TOOLS_SHA }}
   RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
   RELEASE_SIGNER_FINGERPRINT: ${{ vars.RELEASE_SIGNER_FINGERPRINT }}
@@ -30,14 +30,14 @@ jobs:
       # Actions string comparisons ignore case. Gate both environments in Bash.
       - name: Require explicit release activation
         env:
-          ENABLED: ${{ vars.ASPEN_RELEASE_ENABLED }}
+          ENABLED: ${{ vars.RELEASE_ENABLED }}
         run: |
           [[ "$ENABLED" == true && "$GITHUB_REF" == "refs/tags/$APPROVED_TAG" ]] || exit 1
           [[ "$APPROVED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           [[ "$RELEASE_TOOLS_SHA" =~ ^[a-f0-9]{40}$ && "$RELEASE_TOOLS_SHA" != "$GITHUB_SHA" ]] || exit 1
       - name: Require the independently reviewed workflow revision
         env:
-          APPROVED_SHA: ${{ vars.ASPEN_REVIEWED_SHA }}
+          APPROVED_SHA: ${{ vars.RELEASE_REVIEWED_SHA }}
         run: |
           [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]] || exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,7 +103,7 @@ jobs:
           retention-days: 1
   sign:
     needs: [manifest, rebuild]
-    environment: aspen-beta-sign
+    environment: release-sign
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -142,16 +142,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          python3 - "$created" <<'PY'
-          from datetime import datetime, timedelta, timezone
-          import sys
-
-          started = datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-          age = datetime.now(timezone.utc) - started
-          if not timedelta(0) <= age < timedelta(hours=24):
-              sys.exit("Release run outside the 24-hour approval window")
-          print(f"Release run age: {age}")
+          cd tools/release
+          python3 - <<'PY'
+          import os
+          from hosted import GitHub, approval_window
+          approval_window(GitHub(), os.environ["GITHUB_RUN_ID"])
           PY
       - name: Sign and encrypt for the publisher
         id: sign
@@ -169,7 +164,7 @@ jobs:
           retention-days: 1
   publish:
     needs: sign
-    environment: aspen-beta-publish
+    environment: release-publish
     permissions:
       contents: write
       actions: read

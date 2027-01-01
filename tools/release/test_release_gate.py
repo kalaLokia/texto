@@ -2,6 +2,7 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 import subprocess
+import textwrap
 from pathlib import Path
 import tempfile
 import unittest
@@ -184,11 +185,35 @@ class Gate(unittest.TestCase):
             self.assertEqual(rehearsal.count("- name: " + step), 1)
         self.assertEqual(rehearsal.count("TEXTO_UNSIGNED "), 1)
         self.assertIn("Run full checks on main", (workflows / "checks.yml").read_text())
-        production = (workflows / "aspen-stable.yml").read_text()
+        production = (workflows / "release.yml").read_text()
         self.assertEqual(production.count("contents: write"), 1)
         self.assertIn("contents: write", production.split("\n  publish:\n")[1])
         self.assertIn("vars.RELEASE_APPROVED_TAG", production)
         self.assertEqual(production.count("ref: ${{ vars.RELEASE_TOOLS_SHA }}"), 3)
         self.assertNotIn("secrets.", production.split("\n  sign:\n")[0])
-        self.assertIn("timedelta(hours=24)", production)
+        self.assertIn('approval_window(GitHub(), os.environ["GITHUB_RUN_ID"])', production)
+        self.assertNotIn("ASPEN_", production)
+        self.assertNotIn("aspen-beta-", production)
+        self.assertEqual(production.count("vars.RELEASE_ENABLED"), 2)
+        self.assertEqual(production.count("vars.RELEASE_REVIEWED_SHA"), 2)
+        self.assertIn("environment: release-sign", production.split("\n  sign:\n")[1].split("\n  publish:")[0])
+        self.assertIn("environment: release-publish", production.split("\n  publish:\n")[1])
         self.assertIn("*approval-window", production)
+
+    def test_activation(self):
+        workflow = Path(".github/workflows/release.yml").read_text()
+        manifest = workflow.split("      - uses:", 1)[0]
+        blocks = [part.split("\n      - ", 1)[0] for part in manifest.split("        run: |\n")[1:]]
+        self.assertEqual(len(blocks), 2)
+        script = "\n".join(map(textwrap.dedent, blocks))
+        valid = dict(ENABLED="true", APPROVED_TAG=TAG, APPROVED_SHA=SHA, RELEASE_TOOLS_SHA=PIN,
+                     GITHUB_SHA=SHA, GITHUB_REF="refs/tags/" + TAG)
+        for change in ({}, {"ENABLED": "TRUE"}, {"ENABLED": "false"},
+                       {"ENABLED": "", "ASPEN_RELEASE_ENABLED": "true"},
+                       {"APPROVED_SHA": "", "ASPEN_REVIEWED_SHA": SHA},
+                       {"APPROVED_SHA": PIN}, {"GITHUB_REF": "refs/heads/main"},
+                       {"APPROVED_TAG": TAG + "-beta", "GITHUB_REF": "refs/tags/" + TAG + "-beta"},
+                       {"RELEASE_TOOLS_SHA": SHA}, {"RELEASE_TOOLS_SHA": "short"}):
+            with self.subTest(change=change):
+                result = subprocess.run(["bash", "-c", script], env={**valid, **change})
+                self.assertEqual(result.returncode == 0, not change)

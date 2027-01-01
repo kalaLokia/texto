@@ -16,6 +16,10 @@ See the [historical procedure and coverage](history/aspen-1.0.0.md).
 
 Follow the [isolated device checklist](#physical-device-checklist). Keep instrumentation on disposable emulators.
 
+## Release history and controls
+
+Run routine checks with complete Git history and all published tags. Test missing prior tags in both full and shallow clones, tagged targets, stale notes and recovery receipts. Only unsigned artifact checks and disposable packaging may omit earlier tags. Verify that the [stable workflow](../.github/workflows/release.yml) rejects missing activation, mismatched refs and expired approvals. Test protected approvals and denial separately in an authorized disposable repository. Follow the [operator checklist](releasing.md#production-safeguards) before any hosted changes.
+
 ## Routine checks
 
 Run `python3 tools/check.py` for all host checks or pass `--base <commit>` for changes since a known ancestor. Missing bases fall back to all checks. Use `--body <file>` for plain candidate Markdown without metadata or generated footer. Historical notes are excluded. See the [tool index](../tools/README.md).
