@@ -72,6 +72,8 @@ python3 -B tools/release/manage.py resume --state-dir "$STATE"
 
 Check the private build inventory before confirming the tag. Wait for each pending run and resume using the same directory. Compare the unsigned SHA-256 with the summary at the reported URL before entering it. The helper verifies the protected main push, both exact dispatches and their attempts, including the unsigned step log. Review `manifest.txt` outside Git. No tag is created by the helper.
 
+Use a GitHub CLI that lists `--allow-escape-sequences` in `gh api --help` on the coordinator and production runners. The verifier captures formatted step logs for checksum parsing. Keep raw logs out of the terminal. If the tools pin or protected main revision changes, preserve the old evidence, start with a new private state directory and repeat both approved rehearsals.
+
 If a dispatch response is lost, inspect the request and Actions history. Only after identifying exactly one matching completed run, resume with `--reconcile RUN_ID`. Stop on ambiguity. Never blindly retry a mutation. A moved main, failed run, changed tools or expired evidence requires a new review and fresh state. Discard stale manifests. Never copy state between candidates.
 
 **Manual fallback.** After approval to enable and run Actions, dispatch the [manual workflow](../.github/workflows/rehearse.yml) twice on protected `main`. Both runs need the same full lowercase commit SHA. The workflow requests read access to contents, disables persisted checkout credentials and has no upload or release step. A skipped job provides no evidence.
