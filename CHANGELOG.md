@@ -1,5 +1,11 @@
 # Changelog
 
+## Texto Aspen 1.0.1 (build 6) — 1 January 2027
+
+- Use the new results button in Find to show or hide matches. Tooltips explain the search controls.
+- Tap the tab width in the status bar to choose 2, 4 or 8 spaces.
+- To show or hide line numbers, go to Settings → Editor.
+
 ## Texto Aspen 1.0.0 (build 5) — 30 December 2026
 
 - Carries forward the editor, recovery and offline Reader from the public beta. Settings → About displays the stable version without a Beta badge.
