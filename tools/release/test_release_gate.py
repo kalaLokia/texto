@@ -1,5 +1,6 @@
 """Only local fixtures. No environment credentials or live GitHub calls."""
 from dataclasses import replace
+from datetime import datetime, timezone
 import subprocess
 from pathlib import Path
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from coordinator import coordinate
-from hosted import URL, UNSIGNED, VERIFY, history, pages, verify_runs
+from hosted import approval_window, URL, UNSIGNED, VERIFY, history, pages, verify_runs
 from manifest import HISTORY, REPO, create, parse, serialize, validate_apk
 from record import parse as record
 from test_record import HEADER, PATH, FIX
@@ -160,6 +161,21 @@ class Gate(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 GitHub().dispatch({"mode": "unsigned"})
             self.assertEqual(call.call_count, 1)
+
+    def test_approval_window(self):
+        client = Fake()
+        now = datetime(2030, 1, 2, tzinfo=timezone.utc)
+        with patch("hosted.datetime", wraps=datetime) as clock, patch.object(client, "get") as get:
+            clock.now.return_value = now
+            get.return_value = dict(created_at="2030-01-01T00:00:01Z", run_attempt=2)
+            approval_window(client, "123")
+            get.assert_called_once_with("actions/runs/123")
+            for created in ("2030-01-01T00:00:00Z", "2029-12-31T23:59:59Z",
+                            "2030-01-02T00:00:01Z", "invalid", "", None):
+                get.return_value = dict(created_at=created, run_attempt=2,
+                                        run_started_at="2030-01-01T23:59:59Z")
+                with self.assertRaises(ValueError):
+                    approval_window(client, "123")
 
     def test_workflow_contract(self):
         workflows = Path(".github/workflows")

@@ -69,7 +69,7 @@ def main():
         items = records()
         code, version, tree = (str(items[-1].build), items[-1].version, items[-1].codename) if items else (
             "5", "1.0.0", "Aspen")
-        active(version, code, tree)
+        active(version, code, tree, artifact_only=not args.sign)
     if args.sign:
         if output("git", "status", "--porcelain"):
             raise SystemExit("Production signing requires a clean checkout")

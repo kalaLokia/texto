@@ -118,7 +118,7 @@ class Publisher(Fake):
     def get(self, path):
         if path == "actions/runs/123":
             return dict(created_at="2000-01-01T00:00:00Z" if self.failure == "expired"
-                        else datetime.now(timezone.utc).isoformat())
+                        else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         if path == "releases/latest":
             return self.releases[-1]
         return super().get(path)

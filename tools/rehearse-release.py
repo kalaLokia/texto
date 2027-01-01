@@ -63,7 +63,7 @@ def main():
     tag = "v" + version
     notes = Path("fastlane/metadata/android/en-US/changelogs") / (code + ".txt")
     items = records()
-    active(version, code, items[-1].codename if items else "Aspen")
+    active(version, code, items[-1].codename if items else "Aspen", artifact_only=True)
     previous_code = items[-2].build if len(items) > 1 else (5 if items else 4)
     published = ["v0.1.0"]
     if items:

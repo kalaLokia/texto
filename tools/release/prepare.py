@@ -60,24 +60,36 @@ def store_path(code):
     return STORE / f"en-US/changelogs/{code}.txt"
 
 
-def check_history(items):
-    # A tag freezes both the record and the generated store text.
-    for tag in git("tag", "--list", "v*").splitlines():
+def check_tags(items, *, artifact_only=False):
+    # Candidate builds may have only one commit. Still honor every visible tag.
+    tags = set(git("tag", "--list", "v*").splitlines())
+    if not artifact_only:
+        require(git("rev-parse", "--is-shallow-repository") == "false",
+                "Complete release history required. Fetch full history and published tags.")
+        for item in items[:-1]:
+            require("v" + item.version in tags,
+                    f"Missing tag for v{item.version}. Check published history or reconcile a stale draft.")
+    for tag in sorted(tags):
         if tag in ("v0.1.0", "v1.0.0"):
             continue
         require(re.fullmatch("v" + VERSION, tag), f"Unexpected tag {tag}")
         path = RECORDS / f"{tag}.md"
         frozen = subprocess.check_output(["git", "show", f"refs/tags/{tag}:{path}"]).decode()
         require(read(path) == frozen, f"Published record changed or missing: {tag}")
+    return tags
+
+
+def check_generated(items):
     log = read(LOG)
     for item in items:
         require(read(store_path(item.build)) == item.store, f"Stale store entry {item.build}")
         require(log.count(item.changelog) == 1, f"Stale changelog for {item.version}")
 
 
-def active(version, code, tree):
+def active(version, code, tree, *, artifact_only=False):
     items = records()
-    check_history(items)
+    check_tags(items, artifact_only=artifact_only)
+    check_generated(items)
     if not items:
         require((version, code, tree) == ("1.0.0", "5", "Aspen"), "Missing release record")
         return
@@ -126,8 +138,9 @@ def plan(path, checking=False):
     items = records()
     require(items and str(path) == f"docs/releases/v{items[-1].version}.md", "Expected newest record")
     item = items[-1]
-    require(not git("tag", "-l", "v" + item.version), "Cannot prepare a published version")
-    check_history(items[:-1])
+    tags = check_tags(items)
+    require("v" + item.version not in tags, "Cannot prepare a tagged version")
+    check_generated(items[:-1])
     for file in STORE.glob("*/changelogs/*.txt"):
         if file.stem.isdecimal() and int(file.stem) > item.build:
             raise ValueError(f"Later store build already exists: {file}")

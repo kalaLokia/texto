@@ -1,12 +1,11 @@
 """Publisher only. Never retry a mutation or reuse an existing draft."""
-from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-from hosted import GitHub, history
+from hosted import GitHub, history, approval_window
 from manifest import REPO, require
 from package_release import filename, unpack
 from release_gate import production
@@ -16,12 +15,6 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True)
 
 
-def window(client, run):
-    created = client.get(f"actions/runs/{run}")["created_at"]
-    age = datetime.now(timezone.utc) - datetime.fromisoformat(created.replace("Z", "+00:00"))
-    require(timedelta() <= age < timedelta(hours=24), "Approval expired")
-
-
 def publish(folder, verified, run, client, command=gh):
     data, item, prior, oid = verified
     revision, tag = data["commit"], data["tag"]
@@ -29,7 +22,7 @@ def publish(folder, verified, run, client, command=gh):
     assets = [folder / filename(data), folder / "SHA256SUMS"]
 
     def inspect(draft, expected=None):
-        window(client, run)
+        approval_window(client, run)
         release = history(client, revision, tag, prior, oid, draft)
         if draft is None:
             return

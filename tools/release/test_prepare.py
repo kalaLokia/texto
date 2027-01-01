@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
+import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -45,12 +47,92 @@ class Preparation(unittest.TestCase):
             self.assertTrue(LOG.read_bytes().endswith(original.split(b"\n\n", 1)[1]))
             self.assertIn('if (upgradeBaseline) "1.0.0-rc1"', GRADLE.read_text())
         self.commit()
-        second = "docs/releases/v1.1.0.md"
-        Path(second).write_text(HEADER.replace("1.0.1", "1.1.0").replace("6", "7")
-                                .replace("Aspen", "Elm") + FIX)
+        self.tag("v1.0.1")
+        second = self.minor()
         apply(*plan(second))
         active("1.1.0", "7", "Elm")
         self.assertIn("Elm", ABOUT.read_text())
+        self.commit()
+        self.tag("v1.1.0")
+        active("1.1.0", "7", "Elm")
+        for checking in (False, True):
+            with self.assertRaisesRegex(ValueError, "tagged"):
+                plan(second, checking)
+
+    def tag(self, name):
+        subprocess.run(["git", "-c", "tag.gpgSign=false", "tag", name], check=True)
+
+    def minor(self):
+        second = "docs/releases/v1.1.0.md"
+        Path(second).write_text(HEADER.replace("1.0.1", "1.1.0").replace("6", "7")
+                                .replace("Aspen", "Elm") + FIX)
+        return second
+
+    def test_missing_prior_tag(self):
+        apply(*plan(PATH))
+        self.commit()
+        second = self.minor()
+
+        def snapshot():
+            paths = [GRADLE, ABOUT, LOG, store_path(6), store_path(7), *Path(".git").glob("texto-*")]
+            return {p: p.read_bytes() if p.exists() else None for p in paths}
+
+        before = snapshot()
+        for checking in (False, True):
+            with self.assertRaisesRegex(ValueError, "Missing tag for v1.0.1"):
+                plan(second, checking)
+        with self.assertRaisesRegex(ValueError, "Missing tag for v1.0.1"):
+            active("1.1.0", "7", "Elm")
+        self.assertEqual(before, snapshot())
+
+    def test_missing_middle_tag(self):
+        apply(*plan(PATH))
+        self.commit()
+        self.tag("v1.0.1")
+        apply(*plan(self.minor()))
+        self.commit()
+        third = RECORDS / "v1.1.1.md"
+        third.write_text(HEADER.replace("1.0.1", "1.1.1").replace("build: 6", "build: 8")
+                         .replace("Aspen", "Elm") + FIX)
+        with self.assertRaisesRegex(ValueError, "Missing tag for v1.1.0"):
+            plan(third)
+        self.assertFalse(store_path(8).exists())
+
+    def test_artifact_checkouts(self):
+        apply(*plan(PATH))
+        self.commit()
+        self.tag("v1.0.1")
+        second = self.minor()
+        apply(*plan(second))
+        self.commit()
+        root = Path.cwd()
+        script = Path(__file__).resolve().parents[1] / "sign-apks.py"
+        run = subprocess.run
+
+        def git_only(command, **kwargs):
+            self.assertEqual(command[0], "git")
+            return run(command, **kwargs)
+
+        for name, flags, reason in [("full", [], "Missing tag"), ("shallow", ["--depth=1"], "Complete")]:
+            subprocess.run(["git", "clone", "-q", "--no-tags", *flags, root.as_uri(), name], check=True)
+            os.chdir(name)
+            try:
+                active("1.1.0", "7", "Elm", artifact_only=True)
+                for check in (False, True):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        plan(second, check)
+                with self.assertRaisesRegex(ValueError, reason):
+                    active("1.1.0", "7", "Elm")
+                with patch.object(sys, "argv", [str(script), "--sign"]), patch("os.umask"), \
+                        patch.dict(sys.modules, {"release.prepare": sys.modules["prepare"]}), \
+                        patch("subprocess.run", side_effect=git_only):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        runpy.run_path(str(script), run_name="__main__")
+                store_path(6).write_text("Stale notes")
+                with self.assertRaisesRegex(ValueError, "Stale"):
+                    active("1.1.0", "7", "Elm", artifact_only=True)
+            finally:
+                os.chdir(root)
 
     def test_conflict(self):
         apply(*plan(PATH))
@@ -99,8 +181,11 @@ class Preparation(unittest.TestCase):
         self.commit()
         subprocess.run(["git", "-c", "tag.gpgSign=false", "tag", "v1.0.1"], check=True)
         active("1.0.1", "6", "Aspen")
-        with self.assertRaisesRegex(ValueError, "published"):
+        with self.assertRaisesRegex(ValueError, "tagged"):
             plan(PATH)
+        Path(PATH).write_text(HEADER + "Changed notes.")
+        with self.assertRaisesRegex(ValueError, "Published record"):
+            active("1.0.1", "6", "Aspen", artifact_only=True)
         Path(PATH).unlink()
         with self.assertRaisesRegex(ValueError, "Published record"):
             active("1.0.0", "5", "Aspen")
@@ -158,6 +243,10 @@ class Preparation(unittest.TestCase):
                     rev = git("rev-parse", "HEAD")
                     item, _ = candidate(rev, tag)
                     data = create(item, rev, pin, "1/1", "2/1", "3/1", "c"*64)
+                    from package_release import filename
+                    self.assertEqual(item.title, f"Texto {tree} {version}")
+                    self.assertIn(f"/blob/{tag}/docs/installation.md", item.preview(rev, 3))
+                    self.assertEqual(filename(data), f"Texto-{tag}.apk")
                     git("tag", "-s", "-u", fp, tag, "-m", serialize(data))
                     self.assertEqual(verified_tag(tag, rev, public, fp, pin)[0], data)
                     for signer, target, tools in [("0"*40, rev, pin), (fp, pin, pin), (fp, rev, "a"*40)]:

@@ -1,4 +1,5 @@
 """GitHub reads are retryable. Mutations are always single-shot."""
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import subprocess
@@ -35,6 +36,17 @@ class GitHub:
 
     def log(self, job, step):
         return self.request(f"actions/jobs/{job}/steps/{step}/logs").decode("utf-8-sig")
+
+
+def approval_window(client, run):
+    # A rerun has the same run ID and creation time as the original dispatch.
+    created = client.get(f"actions/runs/{run}").get("created_at")
+    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+    require(isinstance(created, str) and re.fullmatch(timestamp, created),
+            "Invalid release creation time")
+    started = datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - started
+    require(timedelta() <= age < timedelta(hours=24), "Approval expired")
 
 
 def pages(client, path, key=None):
