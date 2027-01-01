@@ -129,6 +129,8 @@ For release changes, build debug and release in both orders. Check the packaged 
 
 ## Large-file benchmarks
 
+For baseline comparisons follow the [matched Android 17 session order](performance.md#matched-android-17-comparison). Compare Find after file tests and Find alone against their [separate baselines](performance.md#accepted-baselines). Keep every sample, including stalls, and report the median and range after excluding warm-up 0. If the intermittent Find delay recurs, record a separate diagnostic trace.
+
 Use the Android debug harness with optimized Rust. Reinstall both debug APKs using the steps above after this build. Release and debug native outputs are separate.
 
 ```sh

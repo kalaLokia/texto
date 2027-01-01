@@ -1,17 +1,33 @@
 # Performance measurements
 
+## Accepted baselines
+
+On 2 January 2027 the maintainer accepted the following local medians for matched comparisons. The measurements were taken on 1 January. The ranges show observed variability. Existing absolute limits still apply. The [Android 8 Reader exception](#android-8-long-word-investigation) covers only its long-word timing target.
+
+| Workload | Revision | Samples | Accepted median (range), ms |
+| --- | --- | ---: | ---: |
+| Host Rust loader, debug | `a65009b` | 5 | 1,012.878 (1,010.393–1,045.848) |
+| Host Rust loader, release | `a65009b` | 5 | 35.571 (35.364–36.049) |
+| API 37, 100 MB first matching draw | `91aaf53` | 30 | 48.5 (39–92) |
+| API 37, 100 MB save to clean | `91aaf53` | 30 | 67 (49–155) |
+| API 37, Find through EOF after file tests | `91aaf53` | 30 | 149.5 (123–593) |
+| API 37, Find through EOF alone | `91aaf53` | 10 | 145 (144–157) |
+
+**Find remains under monitoring.** The 593 ms stall is unexplained. The accepted median includes the slow sessions. On each matched rerun, retain the individual timings, compare both [session orders and isolated Find](#matched-android-17-comparison), and report the maximum alongside each median. If stalls recur, capture main-thread scheduling and search worker timings in a separate diagnostic run. Keep the baseline unchanged until review.
+
 ## Current comparisons
 
-No performance baseline has been accepted yet. The Android 8 Reader exception applies only to the timing target for the long-word fixture. References below are historical. A dash means no comparable delta. Missing run details are unknown. See the dated tables below for conditions and individual samples.
+The latest measurements above establish the initial baselines. Android 17 changes below compare them with Phase 0 rebuilt on the same image. Other rows retain historical evidence. A dash means no comparable delta. See the dated tables for conditions and individual samples.
 
 | Workload | Historical reference | Latest evidence | Change |
 | --- | --- | --- | --- |
-| Host Rust loader, 101,000,000 bytes | Unmeasured here | Unmeasured here | — |
-| API 37 optimized 100 MB first draw | Phase 0, 41 ms | Phase 10, 53 ms | +12 ms (+29%), investigate OS and keyboard differences |
-| API 37 save to clean | 66 ms | 66 ms | 0 ms |
+| [Host Rust loader](#host-rust-loader), debug / release | Unmatched | 1,012.878 / 35.571 ms | — |
+| API 37 optimized 100 MB first draw | Phase 0, 41 ms (47 ms on rerun) | [48.5 ms](#matched-android-17-comparison) | +1.5 ms (+3.2%) on matched image |
+| API 37 save to clean | 66 ms (67 ms on rerun) | 67 ms | 0 ms on matched image |
+| API 37 Find UI through EOF after file tests | 146 ms (147.5 ms on rerun) | 149.5 ms | +2 ms (+1.4%), intermittent stalls |
+| API 37 Find UI through EOF alone | 146 ms on rerun | 145 ms | −1 ms (−0.7%) |
 | Android 15 first draw / save | Unmatched | 49 / 100 ms | — |
 | Pixel 9a picker tap to visible title | Unmatched | 917 ms | — |
-| API 37 Find UI through EOF | 146 ms | Phase 10, 161 ms | +15 ms, repeat matched |
 | Reader article header | Phase 9 B before, 114 ms | Optimized B, 20.7 ms | −93.3 ms |
 | Reader article page | Phase 9 B before, 222 ms | Optimized B, 231 ms | +9 ms |
 | Android 8 long words | 12,737 and 13,759 ms | [12,352 ms](#android-8-long-word-investigation) | Accepted legacy limitation, above 8 s |
@@ -28,7 +44,7 @@ For a new 100 MB run use the [file matrix](verification.md#large-file-benchmarks
 
 The v1.0.0 [performance archive](https://github.com/kalaLokia/texto/blob/v1.0.0/docs/performance.md) and [verification archive](https://github.com/kalaLokia/texto/blob/v1.0.0/docs/verification.md) preserve the original records. The tag dates the archive only.
 
-Maintain the rolling baseline and selected release milestones here. Keep intermediate results in Git history and retain the four existing raw CSVs as evidence. Use [verification.md](verification.md) for commands and targets.
+Maintain the rolling baseline and selected release milestones here. Keep intermediate results in Git history and retain the raw benchmark CSVs as evidence. Use [verification.md](verification.md) for commands and targets.
 
 For each workload, show the accepted baseline, latest comparable run and change. Record the revision, date, device, Android version, packaged Rust profile, fixture, timing boundaries and sample method. Separate runs when these conditions make comparisons misleading. Report absolute differences when the baseline is zero.
 
@@ -38,6 +54,34 @@ Compare each new result before replacing the baseline. Keep regressions visible 
 
 - Follow the existing workload protocol first. For new latency tests, use one warm-up and at least five measured runs, reporting median and range. For scrolling, report per-pass p95, slow intervals and worst stalls from the prescribed frame samples. Keep memory, size and correctness criteria separate.
 - For latency without a specific budget, use the Reader investigation rule provisionally. Flag a slowdown exceeding both 10% and 2 ms versus the baseline. For zero baselines use the absolute threshold. Repeat a matched series before calling a relative slowdown a regression. Record inconsistent results as inconclusive. Always flag missed absolute targets and correctness failures, even within that band.
+
+## Host Rust loader
+
+On 1 January 2027, revision `a65009b` passed 89 other Rust tests and the [isolated loader checks](verification.md#routine-checks) on Apple M4 Pro, macOS 27.2.1 arm64, Rust 1.100.0. Cargo ran offline with the lockfile and a private temporary directory per invocation. Each run wrote one million 101-byte UTF-8 records with LF (101,000,000 bytes), without flushing the OS cache. Only `FileIO::load_file` was timed. Android drawing is measured separately.
+
+| Profile | Excluded warm-up (ms) | Runs 1–5 (ms) | Local limit (ms) |
+| --- | ---: | --- | ---: |
+| Debug | 1024.794 | 1012.878, 1020.952, 1010.393, 1012.168, 1045.848 | < 1,500 |
+| Release | 35.876 | 35.571, 35.471, 36.049, 35.364, 35.576 | < 1,000 |
+
+All samples passed. The complete debug series replaces an earlier passing run whose output was truncated.
+
+## Matched Android 17 comparison
+
+On 1 January 2027 we rebuilt Phase 0 (`6056454`) and current main (`91aaf53`) on the same Apple M4 Pro running macOS 27.2.1. Each universal debug APK used optimized Rust. Both packaged ABIs matched their stripped Cargo release libraries. A single fresh headless Google APIs ARM64 emulator ran both revisions without snapshots. Android 17 API 37 build CE2A.260420.051.A3/16571990, 16 KiB pages, 4 cores, 4 GiB RAM, SwiftShader, 1080 × 2424 at 420 dpi and 60 Hz, Gboard 17.2.2.895242737 with hardware keyboard IME display initially off. These results compare the two named revisions. The original Phase 10 working tree was not tested.
+
+For each session reinstall the app and test APKs on the verified disposable emulator. Wait the indicated time, start logcat and allow one further second. Use the [large-file procedure](verification.md#large-file-benchmarks) with `FilePerformanceTest#openDrawEditAndSave` followed by `SearchSafetyTest#findLatencyAndConcurrentEdit` in one invocation, or only the second method for isolated Find. The file test runs through 1, 10, 50 and 100 MB. We report 100 MB only. Open ends at the first draw callback for the requested URI. Find measures query entry through observed search completion including the 100 ms debounce, with one match at offset 100,000,000. All 12 file and 16 Find tests passed, including byte comparisons and the EOF match check.
+
+[Raw measurements](benchmarks/android17-files-find.csv) include warm-up 0. Each row below pools runs 1–5 from two sessions per revision, giving ten samples per cell in ms, median (range). A denotes Phase 0 and B denotes current main. No slow samples were removed.
+
+| Sessions and order | Workload and wait | Draw A | Draw B | Find A | Find B |
+| --- | --- | --- | --- | --- | --- |
+| 1–4 ABBA | Files then Find, 3 s | 54.5 (44–70) | 58 (41–92) | 150.5 (137–180) | 292.5 (200–593) |
+| 5–8 BAAB | Files then Find, 10 s | 46 (41–54) | 49 (45–62) | 145 (143–151) | 147 (141–165) |
+| 9–12 BAAB | Find alone, 3 s | — | — | 146 (143–162) | 145 (144–157) |
+| 13–16 BAAB | Files then Find, 3 s | 44.5 (40–54) | 45 (39–55) | 150 (142–162) | 147 (123–166) |
+
+The combined workload pools 30 measured runs per revision. Isolated Find uses ten separate runs per revision. First draw stayed below one second in every measured run. The historical 12 ms increase did not repeat. Find exceeded the investigation threshold in the first group only. Even the 3 s repeat did not reproduce the stalls. The inconsistent slowdown remains [under monitoring](#accepted-baselines).
 
 ## Historical evidence
 
