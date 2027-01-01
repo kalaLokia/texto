@@ -5,7 +5,7 @@
 3. [Run local and CI checks](#build-and-verify) on the reviewed revision. Test a [fresh install and upgrade](verification.md#installation-and-upgrades) from the previous stable on a disposable emulator. Include other supported upgrade paths as needed. Use matched disposable signing keys for rehearsal and record actual certificate verification separately.
 4. Obtain approval for [hosted rehearsal](#rehearse-on-github-actions). Run unsigned and digest verification on the same protected revision. Review evidence, pinned tools and readiness before requesting permission to sign and push the tag. Restart if inputs change.
 5. [Verify the signed manifest](#signed-tag-and-approvals), remote tag and commit. Follow the existing workflow controls, mapping recovery check, 24-hour window and separate signing and publication approvals.
-6. Independently [verify the public APK](installation.md), checksum, signer, build, release links and channel placement. Record the outcome and unresolved issues.
+6. [Disable production](#return-production-to-idle) after every attempt. After publication, independently [verify the public APK](installation.md), checksum, signer, build, release links and channel placement. Repeat the [upgrade checks](verification.md#installation-and-upgrades) with the official previous and new APKs on a separate disposable emulator. Record the outcome and unresolved issues, then clear candidate approvals with permission.
 
 For a failed attempt, stop and inspect the tag, draft, artifacts and approvals before retrying. For a bad public release, pause further promotion, preserve evidence, identify affected users and prepare a warning and workaround for maintainer approval. Ship a reviewed fix with a new version and higher code through the same checks. Never move a published tag or replace published assets.
 
@@ -89,11 +89,15 @@ Before provisioning credentials, test separate build, signing and publishing job
 
 ### Stable release setup
 
-See the [Aspen inventory and tag history](history/aspen-1.0.0.md). The two legacy tag objects are pinned. Each subsequent stable release requires its own record and signed format 2 manifest. Before adoption review workflow identity, rulesets, allowed actions, pins, tag restrictions and reviewers.
+Use the same [manual stable workflow](../.github/workflows/release.yml) and protected environments across codenames. The [first two tag objects](history/aspen-1.0.0.md) are pinned. Each later stable release requires its own record and signed format 2 manifest.
 
-Keep `RELEASE_ENABLED=false` during preparation. Confirm the legacy switch `ASPEN_RELEASE_ENABLED=false` before migration and leave it disabled for historical refs. Keep the old protected environments intact until separately approved retirement. Check for pending runs, drafts, variable overrides, external trust policies and saved dispatch paths. Before merging the renamed workflow, create both protected replacements without credentials, restricted to an approved exact nonexistent tag while idle. Confirm the original signing certificate offline. Before provisioning, verify both selectors are tags matching only the approved version. Review [F-Droid packaging](fdroid.md) independently of GitHub approval.
+After verifying [v1.0.1](https://github.com/kalaLokia/texto/releases/tag/v1.0.1), the maintainer retired the Aspen-specific environments and variables. Leave them absent. Historical workflows require explicit activation and cannot pass that check with the old switch unset.
 
-1. Review and pin a signed commit containing the release tools before integrating the workflow in a later commit. Set repository variable `RELEASE_TOOLS_SHA` to that earlier full SHA. Review all differences between those tools and the final candidate. Keep the release key out of build jobs. Only the pinned tooling checkout may run in jobs with secrets.
+Keep `RELEASE_ENABLED=false` during preparation. Check for pending runs, deployments, drafts, variable overrides, external trust policies and saved dispatch paths. Review workflow identity, rulesets, allowed actions and reviewers. Review [F-Droid packaging](fdroid.md) independently of GitHub approval.
+
+For each candidate, obtain approval to replace the previous exact tag restriction in both environments. Read back each policy and confirm that only the intended tag is allowed before creating it. Verify secret names and scopes without exposing values. Reuse the protected credentials and reviewed tools pin while they remain valid. Confirm the original signing certificate offline before provisioning credentials.
+
+1. Set `RELEASE_TOOLS_SHA` to the full SHA of a reviewed, signed tools commit that precedes the candidate. Review all differences between that pin and the final candidate. If the pin changes, verify its signature and successful main checks before updating it with approval. Repeat both [hosted rehearsals](#rehearse-on-github-actions) against the new pin. Keep the release key out of build jobs. Only the pinned tooling checkout may run in jobs with secrets.
 2. Protect main, workflow changes and release tags first. Verify the owner is the only authorized tag creator and updates and deletion are blocked. Configure `release-sign` and `release-publish` for the exact tag only. Require a manual reviewer in both, disable administrator bypass and explicitly allow self-review if operating alone. Check for other workflows that can request these environments. A workflow naming a missing environment can create one without protections. Never rely on the name alone.
 3. Before provisioning real credentials, test approval, rejection, unauthorized refs, stale inputs and expired approvals in an isolated rehearsal repository using disposable secrets and synthetic artifacts. The offline tests cannot verify GitHub enforcement. For local testing, build the unsigned APK at HEAD and run `python3 -B -m unittest discover -s tools/release -v` with GnuPG, Git, JDK and Build Tools 37.0.0 available. The tests use temporary keys and a simulated publisher.
 4. Only after approval, store the base64 representation of the password-protected Android keystore as `KEYSTORE_BASE64` and its password as `KEYSTORE_PASSWORD` exclusively in the signing environment. Base64 provides no encryption. The signing alias is `texto-release` and both passwords must match. Store a separate random, single-line `TRANSFER_SECRET` of at least 32 bytes in both environments for the encrypted handoff. Keep the GPG private key offline. Never print secrets, pass them as command arguments or put them in repository files.
@@ -127,9 +131,7 @@ Use UTF-8 and LF including the final newline. The static digest covers the title
 
 After separate authorization, create the annotated tag with `git tag -s "$TAG" -F "$MANIFEST" "$REVIEWED_COMMIT"` and verify it with `git verify-tag "$TAG"`. Push only that tag when authorized. The tag message becomes public. Check that Actions and the release gates are ready before pushing an immutable tag.
 
-After verifying the remote tag and main commit and obtaining separate authorization, set `RELEASE_ENABLED=true`, verify readback and start it manually with `gh workflow run release.yml --ref "$TAG"`. A tag push alone does not start production. The unsigned APK is a workflow artifact that may be downloadable by readers. The signed APK travels encrypted to the publisher. Both APK artifacts expire after one day.
-
-After success, failure or cancellation, set `RELEASE_ENABLED=false` with authorization and verify both switches read back as false. Check outstanding runs, deployments, drafts and assets before clearing `RELEASE_APPROVED_TAG` and `RELEASE_REVIEWED_SHA` with approval. Retain the approved tools pin. Disabling a switch cannot cancel a queued run. Reconcile uncertain dispatches before retrying. Keep protections in place during recovery and use a reviewed revert if necessary.
+Verify the remote tag and main commit. Obtain separate authorization for activation, dispatch and switch-off before starting. Set `RELEASE_ENABLED=true`, verify readback and start it manually with `gh workflow run release.yml --ref "$TAG"`. A tag push alone does not start production. The unsigned APK is a workflow artifact that may be downloadable by readers. The signed APK travels encrypted to the publisher. Both APK artifacts expire after one day.
 
 Signing and publication share one 24-hour window from the GitHub workflow run's
 original creation time. Allow time for both reviews and job setup. After each
@@ -153,6 +155,12 @@ Match the tag, commit and unsigned APK digest in `release.txt` to the approved m
 **Before publication**, record the tag, commit, APK filename and signed SHA-256 from the signing job summary. Check the tag and commit against the approved manifest. Approve publication separately. The publisher must have write access to see drafts. Stop on any existing draft, partial upload or uncertain API response and inspect remote state before retrying. The publisher verifies the signed APK, stages a draft, compares both downloaded assets and publishes the stable release as Latest. Compare the public download with the recorded signed digest and the published checksum.
 
 If anything fails, withhold approval and inspect the remote state. Leave tags and existing assets intact. A draft or expired artifact needs manual reconciliation. Do not blindly rerun failed jobs, move a tag or overwrite a release. Verify the public download independently after publication.
+
+### Return production to idle
+
+After success, failure or cancellation, set `RELEASE_ENABLED=false` and verify the repository value reads back as `false`. Disabling the switch cannot cancel a queued run. Check outstanding runs, deployments, drafts and assets. Reconcile uncertain dispatches before retrying.
+
+After verifying the public assets and official upgrade, or reconciling a failed attempt, obtain approval to remove `RELEASE_APPROVED_TAG` and `RELEASE_REVIEWED_SHA`. Verify both are absent and production remains disabled. Retain `RELEASE_TOOLS_SHA`, trust records and both protected environments with their exact tag restrictions. Keep protections in place during recovery and use a reviewed revert if necessary.
 
 ## Optional local build comparison
 
