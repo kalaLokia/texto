@@ -295,7 +295,7 @@ See [upgrade coverage](history/aspen-1.0.0.md#recorded-coverage), [reference mea
 
 ## Benchmarks and limits
 
-Check the [file and Reader results](performance.md#android-15-files-and-android-8-reader). Repeat the Android 8 long-word workload against the 8 s target on a disposable emulator with optimized debug and matching test APKs. Check immediate cancellation, content height, Find and source integrity after closing 5 MiB of long words.
+Check the [file and Reader results](performance.md#android-15-files-and-android-8-reader). Repeat the long-word workload on disposable Android 8, 15 and 17 emulators with optimized debug and matching test APKs. Run one warm-up and five measured invocations per image. Record the WebView version, median and range against the 8 s target. The [accepted legacy limitation](performance.md#android-8-long-word-investigation) covers only the Android 8.0 / WebView 58 timing miss for this fixture. Cancel the first open immediately. On reopening the 5 MiB fixture, check that content height exceeds 1,000 and Find is enabled. Compare the full source after closing Reader.
 
 ```sh
 adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e readerPerf longWords \

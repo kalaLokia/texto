@@ -2,7 +2,7 @@
 
 ## Current comparisons
 
-No maintainer acceptance is recorded here. References below are historical. A dash means no comparable delta. Missing run details are unknown. See the dated tables below for conditions and individual samples.
+No performance baseline has been accepted yet. The Android 8 Reader exception applies only to the timing target for the long-word fixture. References below are historical. A dash means no comparable delta. Missing run details are unknown. See the dated tables below for conditions and individual samples.
 
 | Workload | Historical reference | Latest evidence | Change |
 | --- | --- | --- | --- |
@@ -14,7 +14,8 @@ No maintainer acceptance is recorded here. References below are historical. A da
 | API 37 Find UI through EOF | 146 ms | Phase 10, 161 ms | +15 ms, repeat matched |
 | Reader article header | Phase 9 B before, 114 ms | Optimized B, 20.7 ms | −93.3 ms |
 | Reader article page | Phase 9 B before, 222 ms | Optimized B, 231 ms | +9 ms |
-| Android 8 long words | 12,737 ms | 13,759 ms | +1,022 ms, both miss 8 s |
+| Android 8 long words | 12,737 and 13,759 ms | [12,352 ms](#android-8-long-word-investigation) | Accepted legacy limitation, above 8 s |
+| Android 15 / 17 long words | Unmatched | 2,151 / 1,236 ms | Both within 8 s |
 | Resize UI call | Synchronous 15.423 ms | Background 0.084 ms | −15.339 ms |
 | Phase 6 Replace All | Phase 0, 20 ms | 20 ms | 0 ms |
 | Syntax mixed p95 interval, wrap off / on | 16.67 / 16.67 ms | Repeat 16.67 / 16.67 ms | 0 ms, see stalls below |
@@ -626,3 +627,29 @@ The subsequent Find refresh and editor redraw are outside that timer.
 The Android 15 optimized debug file matrix opened, edited, saved and compared every byte at 1, 10, 50 and 100 decimal MB. After one warm-up the 100 MB first matching draw was 49 ms median (44–54), save-to-clean 100 ms (85–101). These local synthetic measurements precede the final cursor-menu fix. They exclude display presentation and cloud provider latency.
 
 The legacy Reader benchmark cancels an immediate open, reopens 5 MiB of long words, waits for content height and Find and compares all source characters after closing. Android 8 took 12,737 ms on the first candidate and 13,759 ms on the final rerun, above the 8 s target. Both preserved the source. CSS and additional word-break experiments did not establish an acceptable equivalent layout within budget. Keep this workload on the release checklist. The existing delayed progress feedback and immediate Back path remain available. See the [rerun procedure](verification.md#benchmarks-and-limits).
+
+### Android 8 long-word investigation
+
+1 January 2027, revision `a65009b`, Apple M4 Pro, macOS 27.2.1. Disposable Android 8.0 API 26 ARM64 Google APIs emulator, WebView 58.0.3029.125, 4 cores, 2 GiB RAM, 48 MiB app heap, 1080 × 1920 at 420 dpi, headless SwiftShader. Universal debug APK with both packaged libraries matched to stripped Rust release builds. Run the [longWords test](verification.md#benchmarks-and-limits) in a fresh process each time. It cancels the first open and times the second until content height exceeds 1,000 and Find is enabled. It checks the full source after close.
+
+| Configuration | Warm-up (ms) | Measured runs (ms) | Median (range), ms |
+| --- | ---: | --- | --- |
+| Unmodified | 12,411 | 12,352, 12,318, 12,355, 12,355, 12,256 | 12,352 (12,256–12,355) |
+| Temporary body monospace override with timing probes | 6,275 | 6,240, 6,177, 6,296, 6,215, 6,404 | 6,240 (6,177–6,404) |
+
+All twelve runs passed the readiness and source checks. Only the experimental font met the 8 s goal. Neither series is an accepted baseline.
+
+**Where the time goes.** One instrumented original run took 12,193 ms. From the second open, HTML was ready at 113 ms, WebView submission returned at 186 ms and `onPageFinished` arrived at 12,180 ms. A second original run took 12,228 ms. The timing and controls point to WebView layout of repeated overlong words under forced wrapping. These traces do not isolate a specific Chromium function.
+
+**Diagnostic controls.** Single runs changing only the HTML sent to WebView. The original 5 MiB fixture has 5,120 lines of 1,023 letters each. Using spaces to make 15-letter words at the same byte count took 853 ms. Words of 127 letters still took 12,698 ms. Splitting the original paragraph every 16 lines took 12,204 ms. Disabling forced wrapping took 3,334 ms but clipped text. Break-all took 9,841 ms. Adding optional breaks every 64 characters took 10,907 ms and every 32 exhausted the heap during WebView loading. Early probes retaining duplicate HTML also exhausted the heap and were excluded.
+
+**Modern WebView checks, 1 January 2027.** Same revision, host, optimized build profile, fixture, timing boundaries, CPU count, RAM, display and graphics settings. Each disposable ARM64 Google APIs emulator ran separately. Each row excludes the warm-up from the median and includes all five measured runs.
+
+| Android and image | WebView | Warm-up (ms) | Measured runs (ms) | Median (range), ms |
+| --- | --- | ---: | --- | --- |
+| 15, API 35, AE3A.240806.043/12960925, 4 KiB pages | 124.0.6367.219 | 3,021 | 2,982, 2,938, 2,151, 2,085, 1,809 | 2,151 (1,809–2,982) |
+| 17, API 37, CE2A.260420.051.A3/16571990, 16 KiB pages | 145.0.7632.218 | 2,199 | 1,455, 1,378, 1,088, 1,009, 1,236 | 1,236 (1,009–1,455) |
+
+All twelve runs met the 8 s target and preserved the source. These results apply to the tested images. Android and WebView versions changed together.
+
+**Decision, 1 January 2027.** Accept the Android 8.0 / WebView 58 delay for this 5 MiB long-word fixture as a non-blocking legacy limitation. Keep the existing typography. The experimental monospace override increased page height from 3,594,319 to 4,009,039 (+11.5%) and the two newer images already met the target. Keep tracking the 8 s target on the release checklist. Revisit if the slowdown spreads to ordinary documents or newer WebViews. Cancellation, readiness and source integrity remain required on every version.
